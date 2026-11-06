@@ -82,25 +82,18 @@ class SoundManager:
         self._fire_pan       = 0.0   # current smoothed -1 (left) .. +1 (right)
 
         # ── Lava (see lava.py) ────────────────────────────────────────
-        # Ambient bubbling loop near lava: same idea as the fire loop above (its own reserved
-        # channel, volume follows the distance to the nearest lava), plus one-shots made by
-        # tools/make_lava_sounds.py. Every file is optional -- a missing one is just silent.
-        self.sfx_lava_loop   = self._load_sound("lava_sound_like.wav")
+        # Lava has no ambient loop any more: it sounds alive through random bubble pops near a
+        # pool (lava_bubble_1 / lava_bubble_4 / lava_pop, one chosen at random each time) plus the one-shots made
+        # by tools/make_lava_sounds.py.  Every file is optional -- a missing one is just silent.
         self.sfx_lava_pop    = self._load_sound("lava_pop.wav")      # bubble bursting
+        # Each pop near lava plays one of these at random: the two kept bubble clips plus the
+        # original lava_pop.wav.  Any missing file is simply skipped.
+        self.sfx_lava_bubbles = [b for b in (self._load_sound("lava_bubble_1.wav"),
+                                             self._load_sound("lava_bubble_4.wav"),
+                                             self.sfx_lava_pop) if b is not None]
         self.sfx_lava_hiss   = self._load_sound("lava_hiss.wav")     # water meets lava / fire put out
         self.sfx_lava_burn   = self._load_sound("lava_burn.wav")     # item burns up / you catch fire
         self.sfx_lava_bucket = self._load_sound("lava_bucket.wav")   # lava bucket filled / emptied
-        self.LAVA_CHANNEL_ID = 8                    # one above the fire channel
-        self._lava_channel   = None
-        try:
-            if pygame.mixer.get_num_channels() <= self.LAVA_CHANNEL_ID:
-                pygame.mixer.set_num_channels(self.LAVA_CHANNEL_ID + 1)
-            self._lava_channel = pygame.mixer.Channel(self.LAVA_CHANNEL_ID)
-        except Exception:
-            self._lava_channel = None
-        self._lava_playing = False
-        self._lava_volume  = 0.0
-        self._lava_pan     = 0.0
 
         # Where the listener (the player) is, so any sound can be played "at"
         # a world position -- see set_listener() / play_at().
@@ -207,7 +200,7 @@ class SoundManager:
                   self.sfx_door, self.sfx_fanfare, self.sfx_break, self.sfx_place,
                   self.sfx_drink, self.sfx_open_inv, self.sfx_item_break,
                   self.sfx_splash, self.sfx_lava_pop, self.sfx_lava_hiss,
-                  self.sfx_lava_burn, self.sfx_lava_bucket]
+                  self.sfx_lava_burn, self.sfx_lava_bucket, *self.sfx_lava_bubbles]
         for s in sounds:
             if s:
                 try: s.set_volume(v)
@@ -217,7 +210,6 @@ class SoundManager:
         # settings change mid-loop takes effect on the very next frame
         # rather than needing the fire to restart.
         self._apply_fire_channel_volume()
-        self._apply_lava_channel_volume()
 
     def stop_music(self):
         """Stop all music (e.g. game-over / victory)."""
@@ -256,7 +248,7 @@ class SoundManager:
         "place": ("sfx_place",      2.0, 14.0),
         "chest": ("sfx_treasure",   2.0, 12.0),
         "pickup": ("sfx_pickup",    2.0, 10.0),
-        "lava_pop":  ("sfx_lava_pop",  1.5, 9.0),    # a bubble bursting on a lava pool
+        "lava_pop":  ("sfx_lava_bubbles", 1.5, 9.0),    # a bubble bursting on a lava pool
         "lava_hiss": ("sfx_lava_hiss", 2.0, 12.0),   # water met lava (obsidian / cobblestone)
         "lava_burn": ("sfx_lava_burn", 2.0, 12.0),   # an item / mob burning up in lava
         "splash": ("sfx_splash",    1.0, 6.0),    # something entering / leaving water (short range: a
@@ -319,7 +311,10 @@ class SoundManager:
         attr, full, far = prof
         dx, dy = self._offset_tiles(x_px, y_px)
         vol = self._distance_falloff((dx * dx + dy * dy) ** 0.5, full, far)
-        self._play_spatial(getattr(self, attr, None), vol, self._pan_from_dx(dx))
+        snd = getattr(self, attr, None)
+        if isinstance(snd, (list, tuple)):          # several variants: pick one at random
+            snd = random.choice(snd) if snd else None
+        self._play_spatial(snd, vol, self._pan_from_dx(dx))
 
     # ------------------------------------------------------------------
     # Fire ambience — looping crackle, volume follows distance to the
@@ -452,63 +447,15 @@ class SoundManager:
         self._fire_playing = False
 
     # ------------------------------------------------------------------
-    # Lava ambience -- the same smoothed, panned, reserved-channel loop as the fire
-    # crackle, but with its own range: you hear a pool bubbling from ~11 tiles away
-    # and it swells as you get close. (Minecraft: lava is audible well before you see it.)
+    # Lava sounds: random bubble pops (see play_at("lava_pop")), no ambient loop.
     # ------------------------------------------------------------------
-    LAVA_FULL_VOLUME_TILES = 2.5
-    LAVA_MAX_RANGE_TILES   = 11.0
-    LAVA_MAX_VOLUME        = 0.8
+    LAVA_MAX_RANGE_TILES = 11.0     # lava farther than this makes no sound (pops are skipped)
 
-    def _apply_lava_channel_volume(self):
-        if self._lava_channel is None:
-            return
-        try:
-            v = self._lava_volume * self._sfx_volume
-            l, r = self._pan_gains(self._lava_pan)
-            self._lava_channel.set_volume(v * l, v * r)
-        except Exception:
-            pass
-
-    def update_lava_ambience(self, dt: float, nearest_distance_tiles: float | None,
-                             dx_tiles: float = 0.0):
-        """Call once per frame with the distance (TILES) to the nearest lava, or None when
-        there is none in range.  Starts / fades / stops the loop by itself."""
-        if self.sfx_lava_loop is None or self._lava_channel is None:
-            return
-        if nearest_distance_tiles is None:
-            target = 0.0
-        else:
-            target = self.LAVA_MAX_VOLUME * self._distance_falloff(
-                nearest_distance_tiles, self.LAVA_FULL_VOLUME_TILES, self.LAVA_MAX_RANGE_TILES)
-            self._lava_pan += (self._pan_from_dx(dx_tiles) - self._lava_pan) * min(1.0, 8.0 * dt)
-        if target != self._lava_volume:
-            self._lava_volume += (target - self._lava_volume) * min(1.0, self.FIRE_VOLUME_SMOOTH_RATE * dt)
-            if abs(target - self._lava_volume) < 0.003:
-                self._lava_volume = target
-        if self._lava_volume > 0.0 and not self._lava_playing:
-            try:
-                self._lava_channel.play(self.sfx_lava_loop, loops=-1)
-                self._lava_playing = True
-            except Exception:
-                pass
-        self._apply_lava_channel_volume()
-        if self._lava_volume <= 0.0 and self._lava_playing:
-            try:
-                self._lava_channel.stop()
-            except Exception:
-                pass
-            self._lava_playing = False
+    def update_lava_ambience(self, dt: float, nearest_distance_tiles=None, dx_tiles: float = 0.0):
+        """Kept so callers need no change; there is no lava loop to update any more."""
 
     def stop_lava_ambience(self):
-        """Hard-stop the lava loop (game over, respawn, back to the menu)."""
-        self._lava_volume = 0.0
-        if self._lava_channel is not None and self._lava_playing:
-            try:
-                self._lava_channel.stop()
-            except Exception:
-                pass
-        self._lava_playing = False
+        """Kept so callers need no change; there is no lava loop to stop any more."""
 
     def play_lava_bucket(self):
         """A bucket scooping up or pouring out lava (thick molten gurgle)."""
