@@ -387,16 +387,21 @@ class LavaSim:
             ent = self._plan.get((x, y))
             if ent is None:
                 nb = tuple(world.shore_styles(x, y))
-                ent = self._plan[(x, y)] = (nb, (x * 7 + y * 13) % 4, flow_dir(world, x, y))
-            nb, variant, (fdx, fdy) = ent
+                lvl = self.flow.get((x, y), 0) if world.rows[y][x] == HOLE else 0
+                ent = self._plan[(x, y)] = (nb, (x * 7 + y * 13) % 4, flow_dir(world, x, y), lvl)
+            nb, variant, (fdx, fdy), lvl = ent
             f = (frame + variant) % 4
             shift = int(self._clock * 6.0) % 16 if (fdx or fdy) else 0
-            key = (nb, f, fdx, fdy, shift)
+            key = (nb, f, fdx, fdy, shift, lvl)
             ov = self._ovs.get(key)
             if ov is None:
                 mask = shore.water_mask(LAVA, nb) if shore is not None else None
-                ov = self._ovs[key] = self._build_overlay(mask, f, fdx, fdy, shift, tile_size)
-                if len(self._ovs) > 600:
+                if lvl:      # flowing lava: its own darker, streaky look (not a copy of the source)
+                    ov = self._build_flow_overlay(mask, f, fdx, fdy, shift, lvl, tile_size)
+                else:
+                    ov = self._build_overlay(mask, f, fdx, fdy, shift, tile_size)
+                self._ovs[key] = ov
+                if len(self._ovs) > 1500:
                     self._ovs.clear()
             screen.blit(ov, (px, py))
 
@@ -412,6 +417,30 @@ class LavaSim:
         if tile_size != 16:
             surf = pygame.transform.scale(surf, (tile_size, tile_size))
         return surf
+
+
+    def _build_flow_overlay(self, mask, frame, fdx, fdy, shift, lvl, tile_size):
+        """Flowing lava: same colour as the source, plus light streaks that slide along
+        the current (like the ripples on flowing water).  Fewer streaks toward the tip."""
+        surf = pygame.Surface((16, 16), pygame.SRCALPHA)
+        look = max(0, min(MAX_FLOW - lvl, MAX_FLOW - 1))          # 0 = next to source ... tip
+        horiz = not fdy                                            # streak axis = flow axis
+        keep = (9, 7, 5)[look]
+        for i, (sx, sy, ln) in enumerate(_flow_streaks()[:keep]):
+            col = (255, 214, 80, 255) if i % 2 else (255, 236, 150, 255)
+            for k in range(ln):
+                x = (sx + (k if horiz else 0) + fdx * shift) % 16
+                y = (sy + (0 if horiz else k) + fdy * shift) % 16
+                if mask is None or mask[y][x]:
+                    surf.set_at((x, y), col)
+        if tile_size != 16:
+            surf = pygame.transform.scale(surf, (tile_size, tile_size))
+        return surf
+
+
+def _flow_streaks():
+    rnd = random.Random(31)
+    return [(rnd.randrange(16), rnd.randrange(16), rnd.randint(3, 5)) for _ in range(9)]
 
 
 def _make_specks():
