@@ -75,8 +75,9 @@ BURN_TICK = 1.5             # seconds between burn damage ticks
 BURN_DAMAGE = 1
 LAMP_SPACING = 2            # a light only every ~2 tiles inside a big pool (speed)
 FIRE_TICK = 1.0             # seconds between fire-spread rolls
-FIRE_SAMPLES = 6            # lava cells sampled per roll
-FIRE_IGNITE_CHANCE = 0.30   # chance per sampled lava cell to ignite a flammable neighbour
+FIRE_IGNITE_CHANCE = 0.50   # chance per roll that a flammable thing touching lava catches fire
+                            # (every flammable neighbour rolls on its own: a tree next to lava
+                            # is alight within a few seconds, wherever it is in a big pool)
 BURN_OUT_TIME = (1.6, 3.2)  # how long a burning object lasts before it is destroyed
 
 # Objects that lava can set on fire (wood things and plants; NOT chests / beds /
@@ -304,16 +305,21 @@ class LavaSim:
         self._acc_fire += dt
         if self._acc_fire >= FIRE_TICK:
             self._acc_fire = 0.0
-            cells = self.cells_for(world)
-            if cells:
-                for (x, y) in self.rng.sample(cells, min(FIRE_SAMPLES, len(cells))):
-                    if self.rng.random() > FIRE_IGNITE_CHANCE:
-                        continue
-                    dx, dy = self.rng.choice(_N8)
+            # Look at what TOUCHES the lava, not at random lava cells: sampling a few random
+            # cells of a big pool and then one random neighbour made a tree beside the lava
+            # take minutes to catch (and sometimes never seem to).  Each flammable object next
+            # to any lava cell (8 directions) now rolls once per tick.
+            objects = world.objects
+            touching: set = set()
+            for (x, y) in self.cells_for(world):
+                for dx, dy in _N8:
                     pos = (x + dx, y + dy)
-                    if world.objects.get(pos) in FLAMMABLE_OBJECTS and pos not in self.burning:
-                        self.burning[pos] = self.rng.uniform(*BURN_OUT_TIME)
-                        out.append(("ignite", pos[0], pos[1], world.objects[pos]))
+                    if pos not in self.burning and objects.get(pos) in FLAMMABLE_OBJECTS:
+                        touching.add(pos)
+            for pos in sorted(touching):             # sorted: same seed -> same fires
+                if self.rng.random() < FIRE_IGNITE_CHANCE:
+                    self.burning[pos] = self.rng.uniform(*BURN_OUT_TIME)
+                    out.append(("ignite", pos[0], pos[1], objects[pos]))
         return out
 
     # ── internals ─────────────────────────────────────────────────────
