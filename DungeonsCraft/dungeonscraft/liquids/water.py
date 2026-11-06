@@ -47,6 +47,7 @@ SRC = "~"
 HOLE = "H"
 MAX_FLOW = 7
 _N4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
+GROUND = frozenset(".x9MNO")      # plain walkable ground a bucket can be poured onto
 
 # -- how FLOWING water looks (WaterSim.draw_flow) ---------------------------
 FLOW_ANIM = True                  # False: ripples stand still
@@ -118,6 +119,25 @@ def can_pour_into(world, x: int, y: int) -> bool:
             and world.rows[y][x] == HOLE and (x, y) not in world.objects)
 
 
+def can_pour_on_ground(world, x: int, y: int) -> bool:
+    """A bucket (water or lava) can also be poured straight onto bare ground: that tile
+    becomes a source.  (Water still only FLOWS through holes, so it stays a pond unless
+    you dig a trench next to it.)"""
+    return (inside(world, x, y) and world.rows[y][x] in GROUND
+            and (x, y) not in world.objects)
+
+
+def next_to_lava(world, x: int, y: int) -> bool:
+    """Is a 4-neighbour of (x, y) lava (a source or a flowing cell)?"""
+    lf = getattr(world, "lava_flow", ())
+    for dx, dy in _N4:
+        nx, ny = x + dx, y + dy
+        if (nx, ny) in lf or (0 <= nx < world.w and 0 <= ny < world.h
+                              and world.rows[ny][nx] == "A"):
+            return True
+    return False
+
+
 def _holes(world):
     for y in range(1, world.h - 1):
         row = world.rows[y]
@@ -131,8 +151,20 @@ def compute_target(world) -> dict:
     """Steady-state flow: {(x, y): level 1..7} for every hole water reaches."""
     target: dict = {}
     q = deque()
+    objects = world.objects
+    lava_flow = getattr(world, "lava_flow", {})
+    existing = getattr(world, "flow", {})
+
+    def open_hole(x, y):
+        """Water may flood this hole: no block sits in it, lava has not got there first,
+        and (for a NEW cell) it does not touch lava -- water never creeps up to lava, the
+        two meet in a hole that turns to stone instead (see lava.py)."""
+        if (x, y) in objects or (x, y) in lava_flow:
+            return False
+        return (x, y) in existing or not next_to_lava(world, x, y)
+
     for x, y in _holes(world):
-        if count_sources(world, x, y) >= 1:
+        if count_sources(world, x, y) >= 1 and open_hole(x, y):
             target[(x, y)] = MAX_FLOW
             q.append((x, y))
     while q:
@@ -143,6 +175,7 @@ def compute_target(world) -> dict:
         for dx, dy in _N4:
             nx, ny = cx + dx, cy + dy
             if (inside(world, nx, ny) and world.rows[ny][nx] == HOLE
+                    and open_hole(nx, ny)
                     and target.get((nx, ny), 0) < lvl - 1):
                 target[(nx, ny)] = lvl - 1
                 q.append((nx, ny))
@@ -162,6 +195,7 @@ class WaterSim:
         self._row_refs: list = []
         self._acc = 0.0
         self._dirty = True
+        self._obj_n = -1                # len(world.objects) last seen: a block placed in / removed
         self._frames: list = []
         self._frames_ts = None
         self._clock = 0.0               # drives the flow streaks (stops when paused)
@@ -214,6 +248,11 @@ class WaterSim:
             if done:
                 self._plan = None
                 world.mark_water_dirty([(f[0], f[1]) for f in done])
+
+        n = len(world.objects)          # a block now sits in (or left) a hole: re-check the flow
+        if n != self._obj_n:
+            self._obj_n = n
+            self._dirty = True
 
         self._acc += dt
         if self._acc >= self.STEP:

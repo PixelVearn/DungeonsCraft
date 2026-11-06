@@ -5063,9 +5063,12 @@ class GamePanel:
         if item_name == "bucket":
             return water.is_source(self.world, tx, ty) or lava.is_source(self.world, tx, ty)
         if item_name == "lava_bucket":
-            return lava.can_pour_into(self.world, tx, ty)
-        # water: into a hole, or straight onto a lava source (-> obsidian)
-        return water.can_pour_into(self.world, tx, ty) or lava.is_source(self.world, tx, ty)
+            return (lava.can_pour_into(self.world, tx, ty)
+                    or water.can_pour_on_ground(self.world, tx, ty))
+        # water: into a hole, onto bare ground, or straight onto a lava source (-> obsidian)
+        return (water.can_pour_into(self.world, tx, ty)
+                or water.can_pour_on_ground(self.world, tx, ty)
+                or lava.is_source(self.world, tx, ty))
 
     def _scoop_water(self):
         """RMB with an empty bucket on a water SOURCE: take the water. Flowing
@@ -5105,7 +5108,8 @@ class GamePanel:
             self.lava.poke()
             self.player.start_placing()
             return
-        if not water.can_pour_into(self.world, tx, ty):
+        if not (water.can_pour_into(self.world, tx, ty)
+                or water.can_pour_on_ground(self.world, tx, ty)):
             return
         self.world.lava_flow.pop((tx, ty), None)       # water replaces flowing lava in this hole
         self.lava.poke()
@@ -5129,6 +5133,15 @@ class GamePanel:
         """Water met lava: persist the new tile (obsidian "Q" / cobblestone "#")."""
         self.world.set_tile(x, y, ch)
         self._record_tile_edit(x, y, ch)
+
+    def _lava_place_rock(self, x: int, y: int):
+        """Cobblestone generator: lava met water in a hole, so a rock-wall block forms ON the
+        hole.  The hole stays under it, so mining the block leaves a hole that still touches
+        both liquids and a new block forms (see lava.py).  Objects persist like any placed wall."""
+        self.world.objects[(x, y)] = "Wr"
+        wkey = self._wkey((x, y))
+        self._object_hp.pop(wkey, None)
+        self._object_hit_ms.pop(wkey, None)
 
     def _lava_water_fx(self, tx: int, ty: int, kind: str):
         """Steam + hiss where water met lava."""
@@ -5163,7 +5176,8 @@ class GamePanel:
         if tile is None:
             return
         tx, ty = tile
-        if not lava.can_pour_into(self.world, tx, ty):
+        if not (lava.can_pour_into(self.world, tx, ty)
+                or water.can_pour_on_ground(self.world, tx, ty)):
             return
         self.world.set_tile(tx, ty, lava.LAVA)
         self._record_tile_edit(tx, ty, lava.LAVA)
@@ -5188,7 +5202,7 @@ class GamePanel:
         if world is None:
             return
         ts = self.tile_size
-        for kind, x, y in self.lava.update(world, dt, self._lava_convert):
+        for kind, x, y in self.lava.update(world, dt, self._lava_convert, self._lava_place_rock):
             self._lava_water_fx(x, y, kind)
 
         # fire spread: lava sets neighbouring trees / doors / fences / plants alight

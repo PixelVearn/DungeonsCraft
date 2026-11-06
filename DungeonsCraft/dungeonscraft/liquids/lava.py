@@ -21,8 +21,16 @@ Rules (the real ones, flattened to 2D):
     Nether's 7 is not used).
   * NO infinite lava.  Unlike water, two sources never make a third one, so a
     bucket really takes the lava away.
-  * WATER + LAVA:  water touching a lava SOURCE turns it into OBSIDIAN;
-    water touching FLOWING lava turns that cell into COBBLESTONE (a rock wall).
+  * WATER + LAVA (the cobblestone generator):
+      - water touching a lava SOURCE turns it into OBSIDIAN;
+      - water touching FLOWING lava turns that cell into COBBLESTONE;
+      - a hole that touches BOTH lava and water hardens into cobblestone.
+    The stone is a rock-wall BLOCK sitting in the hole (the hole stays under it), so when
+    you mine it the hole is empty again, still touches both liquids, and a new block forms:
+    an endless cobblestone generator, exactly like Minecraft's.
+    The two liquids never mix: water will not flood a hole next to lava and lava will not
+    flood a hole next to water, so water cannot "dive" through a lava channel and turn a
+    far-away source into obsidian -- they meet at the border and make stone there.
   * Lava is not a wall: you can walk (wade) into it, very slowly, and it
     hurts (see update_entity).  Mobs treat it as a wall for pathfinding so
     they do not walk into it on purpose.
@@ -124,14 +132,36 @@ def _sources(world):
             x = row.find(LAVA, x + 1)
 
 
+def _next_to_water(world, x: int, y: int) -> bool:
+    wf = getattr(world, "flow", ())
+    for dx, dy in _N4:
+        nx, ny = x + dx, y + dy
+        if (nx, ny) in wf or (0 <= nx < world.w and 0 <= ny < world.h
+                              and world.rows[ny][nx] == water.SRC):
+            return True
+    return False
+
+
 def compute_target(world) -> dict:
     """Steady-state flow {(x, y): level 1..MAX_FLOW} of every hole lava reaches."""
     target: dict = {}
     q = deque()
+    objects = world.objects
+    water_flow = getattr(world, "flow", {})
+    existing = getattr(world, "lava_flow", {})
+
+    def open_hole(x, y):
+        """Lava may flood this hole: no block sits in it, water has not got there first,
+        and (for a NEW cell) it does not touch water -- they meet as stone instead."""
+        if (x, y) in objects or (x, y) in water_flow:
+            return False
+        return (x, y) in existing or not _next_to_water(world, x, y)
+
     for sx, sy in _sources(world):
         for dx, dy in _N4:
             nx, ny = sx + dx, sy + dy
             if (water.inside(world, nx, ny) and world.rows[ny][nx] == HOLE
+                    and open_hole(nx, ny)
                     and (nx, ny) not in target):
                 target[(nx, ny)] = MAX_FLOW
                 q.append((nx, ny))
@@ -143,6 +173,7 @@ def compute_target(world) -> dict:
         for dx, dy in _N4:
             nx, ny = cx + dx, cy + dy
             if (water.inside(world, nx, ny) and world.rows[ny][nx] == HOLE
+                    and open_hole(nx, ny)
                     and target.get((nx, ny), 0) < lvl - 1):
                 target[(nx, ny)] = lvl - 1
                 q.append((nx, ny))
@@ -181,6 +212,7 @@ class LavaSim:
         self._acc_i = 0.0
         self._acc_fire = 0.0
         self._dirty = True
+        self._obj_n = -1                 # len(world.objects) last seen (a block placed / mined)
         self._clock = 0.0
         self._cells: list | None = None  # every lava cell (sources + flooded holes)
         self._lamps: list | None = None  # thinned-out cells that emit light
@@ -232,8 +264,10 @@ class LavaSim:
         return [c for c in self.cells_for(world)
                 if (c[0] - tx) ** 2 + (c[1] - ty) ** 2 <= r2]
 
-    def update(self, world, dt: float, convert) -> list:
+    def update(self, world, dt: float, convert, place_rock=None) -> list:
         """Advance the lava.  `convert(x, y, ch)` must set + persist a tile.
+        `place_rock(x, y)` puts a rock-wall block on a hole (the generator's stone); without
+        it the cell is turned into a "#" tile instead.
         Returns events: ("obsidian", x, y) / ("cobble", x, y) when water met lava."""
         events: list = []
         if world is None:
@@ -247,10 +281,15 @@ class LavaSim:
             self._dirty = True
             self._cells = self._lamps = self._plan = None
 
+        n = len(world.objects)           # a block was placed in / mined out of a hole
+        if n != self._obj_n:
+            self._obj_n = n
+            self._dirty = True
+
         self._acc_i += dt
         if self._acc_i >= INTERACT_EVERY:
             self._acc_i = 0.0
-            events += self._interact(world, convert)
+            events += self._interact(world, convert, place_rock)
 
         self._acc += dt
         if self._acc >= STEP:
@@ -301,10 +340,20 @@ class LavaSim:
         self._dirty = True
         self._cells = self._lamps = self._plan = None
 
-    def _interact(self, world, convert) -> list:
-        """Water meets lava.  Source + water -> obsidian; flowing lava + water -> cobblestone."""
+    def _interact(self, world, convert, place_rock=None) -> list:
+        """Water meets lava (see the module docstring):
+          lava source + water            -> obsidian
+          flowing lava + water           -> cobblestone (in that cell)
+          a hole touching lava AND water -> cobblestone (the generator's stone)"""
         events: list = []
         changed = False
+
+        def rock(x, y):
+            if place_rock is not None:
+                place_rock(x, y)             # block on the hole: mine it and it grows back
+            else:
+                convert(x, y, COBBLE)
+
         for (x, y) in list(self.cells_for(world)):
             if not _near_water(world, x, y) and not water.is_water(world, x, y):
                 continue
@@ -312,12 +361,30 @@ class LavaSim:
                 convert(x, y, OBSIDIAN)
                 events.append(("obsidian", x, y))
             elif (x, y) in self.flow and world.rows[y][x] == HOLE:
-                convert(x, y, COBBLE)
+                rock(x, y)
                 self.flow.pop((x, y), None)
                 events.append(("cobble", x, y))
             else:
                 continue
             changed = True
+
+        # a free hole that touches lava on one side and water on another hardens into stone
+        done: set = set()
+        for (x, y) in list(self.cells_for(world)):
+            if not is_lava(world, x, y):
+                continue
+            for dx, dy in _N4:
+                nx, ny = x + dx, y + dy
+                if ((nx, ny) in done or not water.inside(world, nx, ny)
+                        or world.rows[ny][nx] != HOLE or (nx, ny) in world.objects
+                        or is_lava(world, nx, ny) or water.is_water(world, nx, ny)):
+                    continue
+                if _near_water(world, nx, ny):
+                    done.add((nx, ny))
+                    rock(nx, ny)
+                    events.append(("cobble", nx, ny))
+                    changed = True
+
         if changed:
             self._row_refs = list(world.rows)
             self._cells = self._lamps = self._plan = None
