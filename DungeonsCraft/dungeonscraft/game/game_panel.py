@@ -1419,6 +1419,7 @@ class GamePanel:
         self._viewport_iw = IW
         self._viewport_ih = IH
         self._viewport_r = r
+        self._sync_open_sources(settle=True)
 
         # ── Spawn monsters for NEW chunks only ────────────────────────
         monsters_dir = self.project_dir / "assets" / "monster"
@@ -1523,11 +1524,14 @@ class GamePanel:
         if self.world is not None:
             self.world.liquid_src.add((gx, gy))
 
-    def _sync_open_sources(self):
+    def _sync_open_sources(self, settle: bool = False):
         """Rebuild world.liquid_src (the sources that flow over floors) from the tile cache
-        whenever the world was re-stitched (a new WorldMap) or a source was poured."""
+        whenever the world was re-stitched (a new WorldMap) or a source was poured.
+        settle=True: the world was JUST rebuilt (_build_world already adopted it, but with an
+        empty liquid_src because the viewport info is only known afterwards) -> re-settle the
+        flow now, so puddles are there at once instead of vanishing and slowly re-growing."""
         world = self.world
-        if world is None:
+        if world is None or not hasattr(self, "_viewport_r"):
             return
         stamp = (id(world.rows), getattr(self, "_open_src_version", 0), self.current_depth)
         if getattr(world, "_open_src_stamp", None) == stamp:
@@ -1553,6 +1557,9 @@ class GamePanel:
             world.mark_water_dirty(list(changed))       # floor puddles lose / gain their shore look
             self.water.poke()
             self.lava.poke()
+            if settle:
+                self.water._hard_reset(world)
+                self.lava._hard_reset(world)
 
     def _apply_tile_cache_to_chunk(self, chunk, tile_edits: dict):
         """
@@ -2106,6 +2113,7 @@ class GamePanel:
         self._viewport_iw = IW
         self._viewport_ih = IH
         self._viewport_r  = r
+        self._sync_open_sources(settle=True)
 
         # ── Spawn monsters for newly exposed strip chunk(s) ────────────
 
@@ -2257,6 +2265,7 @@ class GamePanel:
         self._viewport_iw = IW
         self._viewport_ih = IH
         self._viewport_r  = r
+        self._sync_open_sources(settle=True)
 
         # Spawn monsters for new chunks only
         monsters_dir = self.project_dir / "assets" / "monster"
@@ -2861,6 +2870,10 @@ class GamePanel:
         # The grid just slid: the water sim's flow is still in the OLD coordinates.
         # Recompute it now, before this frame is drawn, or the canals flash black
         # (and their ripples show up in the wrong place) until the next update().
+        # Floor puddles: re-derive world.liquid_src for the NEW grid first.  It still holds the old
+        # (slid) coordinates, and adopt() flows from it -- without this the puddles vanished on
+        # every chunk crossing and slowly re-grew from nothing.
+        self._sync_open_sources()
         self.water.adopt(self.world)
         self.lava.adopt(self.world)
 
