@@ -97,7 +97,7 @@ def is_source(world, x: int, y: int) -> bool:
 
 def is_flowing(world, x: int, y: int) -> bool:
     return ((x, y) in getattr(world, "lava_flow", ())
-            and 0 <= y < world.h and 0 <= x < world.w and world.rows[y][x] == HOLE)
+            and 0 <= y < world.h and 0 <= x < world.w and world.rows[y][x] in water.FLOODABLE)
 
 
 def is_lava(world, x: int, y: int) -> bool:
@@ -143,41 +143,30 @@ def _next_to_water(world, x: int, y: int) -> bool:
 
 
 def compute_target(world) -> dict:
-    """Steady-state flow {(x, y): level 1..MAX_FLOW} of every hole lava reaches."""
-    target: dict = {}
-    q = deque()
+    """Steady-state flow {(x, y): level 1..MAX_FLOW} of every cell lava reaches."""
     objects = world.objects
     water_flow = getattr(world, "flow", {})
     existing = getattr(world, "lava_flow", {})
+    open_src = getattr(world, "liquid_src", ())
 
-    def open_hole(x, y):
-        """Lava may flood this hole: no block sits in it, water has not got there first,
+    def open_cell(x, y):
+        """Lava may flood this cell: no block sits in it, water has not got there first,
         and (for a NEW cell) it does not touch water -- they meet as stone instead."""
         if (x, y) in objects or (x, y) in water_flow:
             return False
         return (x, y) in existing or not _next_to_water(world, x, y)
 
+    seeds: dict = {}
     for sx, sy in _sources(world):
+        fl = (sx, sy) in open_src                # poured on the floor -> may flow over floors
         for dx, dy in _N4:
             nx, ny = sx + dx, sy + dy
-            if (water.inside(world, nx, ny) and world.rows[ny][nx] == HOLE
-                    and open_hole(nx, ny)
-                    and (nx, ny) not in target):
-                target[(nx, ny)] = MAX_FLOW
-                q.append((nx, ny))
-    while q:
-        cx, cy = q.popleft()
-        lvl = target[(cx, cy)]
-        if lvl <= 1:
-            continue
-        for dx, dy in _N4:
-            nx, ny = cx + dx, cy + dy
-            if (water.inside(world, nx, ny) and world.rows[ny][nx] == HOLE
-                    and open_hole(nx, ny)
-                    and target.get((nx, ny), 0) < lvl - 1):
-                target[(nx, ny)] = lvl - 1
-                q.append((nx, ny))
-    return target
+            if not water.inside(world, nx, ny) or not open_cell(nx, ny):
+                continue
+            ch = world.rows[ny][nx]
+            if ch == HOLE or (fl and ch in water.GROUND):
+                seeds[(nx, ny)] = (MAX_FLOW, seeds.get((nx, ny), (0, False))[1] or fl)
+    return water.flood(world, seeds, MAX_FLOW, open_cell)
 
 
 def flow_dir(world, x: int, y: int):
@@ -360,7 +349,7 @@ class LavaSim:
             if world.rows[y][x] == LAVA:
                 convert(x, y, OBSIDIAN)
                 events.append(("obsidian", x, y))
-            elif (x, y) in self.flow and world.rows[y][x] == HOLE:
+            elif (x, y) in self.flow and world.rows[y][x] in water.FLOODABLE:
                 rock(x, y)
                 self.flow.pop((x, y), None)
                 events.append(("cobble", x, y))
@@ -376,7 +365,7 @@ class LavaSim:
             for dx, dy in _N4:
                 nx, ny = x + dx, y + dy
                 if ((nx, ny) in done or not water.inside(world, nx, ny)
-                        or world.rows[ny][nx] != HOLE or (nx, ny) in world.objects
+                        or world.rows[ny][nx] not in water.FLOODABLE or (nx, ny) in world.objects
                         or is_lava(world, nx, ny) or water.is_water(world, nx, ny)):
                     continue
                 if _near_water(world, nx, ny):
@@ -414,7 +403,7 @@ class LavaSim:
             lvl = self.flow[c]
             feeds = lvl > 1 and any(self.flow.get((x + dx, y + dy), -1) == lvl - 1
                                     for dx, dy in _N4)
-            if world.rows[y][x] != HOLE or not feeds:
+            if world.rows[y][x] not in water.FLOODABLE or not feeds or c in world.objects:
                 del self.flow[c]
                 changed.append(c)
         if changed:
@@ -455,7 +444,7 @@ class LavaSim:
             ent = self._plan.get((x, y))
             if ent is None:
                 nb = tuple(world.shore_styles(x, y))
-                lvl = self.flow.get((x, y), 0) if world.rows[y][x] == HOLE else 0
+                lvl = self.flow.get((x, y), 0) if world.rows[y][x] in water.FLOODABLE else 0
                 ent = self._plan[(x, y)] = (nb, (x * 7 + y * 13) % 4, flow_dir(world, x, y), lvl)
             nb, variant, (fdx, fdy), lvl = ent
             f = (frame + variant) % 4

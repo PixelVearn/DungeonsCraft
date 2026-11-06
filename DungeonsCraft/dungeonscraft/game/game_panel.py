@@ -1508,6 +1508,49 @@ class GamePanel:
         if key not in self._chunk_tile_cache:
             self._chunk_tile_cache[key] = {}
         self._chunk_tile_cache[key][(local_lx, local_ly)] = new_char
+        if self.world is not None:
+            self.world.liquid_src.discard((gx, gy))     # any ordinary edit ends an "open" source
+
+    def _record_open_source(self, gx: int, gy: int, ch: str):
+        """A water ("~") / lava ("A") source the player poured on bare FLOOR.  Saved in the tile
+        cache as "w" / "a" (applied back to "~" / "A" when the chunk loads) so it keeps flowing
+        over floors after a save or a chunk change.  Sources poured into a dug hole are saved as
+        plain "~" / "A" and stay contained in holes, exactly as before."""
+        ccx, ccy, local_lx, local_ly = self._composite_to_chunk_local(gx, gy)
+        key = (ccx, ccy, self.current_depth)
+        self._chunk_tile_cache.setdefault(key, {})[(local_lx, local_ly)] = "w" if ch == "~" else "a"
+        self._open_src_version = getattr(self, "_open_src_version", 0) + 1
+        if self.world is not None:
+            self.world.liquid_src.add((gx, gy))
+
+    def _sync_open_sources(self):
+        """Rebuild world.liquid_src (the sources that flow over floors) from the tile cache
+        whenever the world was re-stitched (a new WorldMap) or a source was poured."""
+        world = self.world
+        if world is None:
+            return
+        stamp = (id(world.rows), getattr(self, "_open_src_version", 0), self.current_depth)
+        if getattr(world, "_open_src_stamp", None) == stamp:
+            return
+        world._open_src_stamp = stamp
+        r, IW, IH = self._viewport_r, self._viewport_iw, self._viewport_ih
+        found = set()
+        for (ccx, ccy, d), edits in self._chunk_tile_cache.items():
+            if d != self.current_depth:
+                continue
+            ix, iy = ccx - self._cx + r, ccy - self._cy + r
+            if not (0 <= ix <= 2 * r and 0 <= iy <= 2 * r):
+                continue
+            for (lx, ly), ch in edits.items():
+                if ch in ("w", "a"):
+                    gx, gy = 1 + ix * IW + (lx - 1), 1 + iy * IH + (ly - 1)
+                    if 0 <= gx < world.w and 0 <= gy < world.h and world.rows[gy][gx] in "~A":
+                        found.add((gx, gy))
+        if found != world.liquid_src:
+            world.liquid_src.clear()
+            world.liquid_src.update(found)
+            self.water.poke()
+            self.lava.poke()
 
     def _apply_tile_cache_to_chunk(self, chunk, tile_edits: dict):
         """
@@ -1523,6 +1566,7 @@ class GamePanel:
             row = rows[local_ly]
             if not (0 <= local_lx < len(row)):
                 continue
+            new_char = {"w": "~", "a": "A"}.get(new_char, new_char)   # w / a = source poured on the FLOOR
             if row[local_lx] == new_char:
                 continue
             rows[local_ly] = row[:local_lx] + new_char + row[local_lx + 1:]
@@ -5082,8 +5126,9 @@ class GamePanel:
         if not water.is_source(self.world, tx, ty):
             return
         if water.count_sources(self.world, tx, ty) < 2:
-            self.world.set_tile(tx, ty, "H")
-            self._record_tile_edit(tx, ty, "H")
+            left = "M" if (tx, ty) in self.world.liquid_src else "H"   # floor pour -> dirt, hole -> hole
+            self.world.set_tile(tx, ty, left)
+            self._record_tile_edit(tx, ty, left)
             self.world.rebuild_blocked()
         self._remove_item_from_slot(self._selected_slot, 1)
         self._add_item("water_bucket", 1)
@@ -5114,7 +5159,12 @@ class GamePanel:
         self.world.lava_flow.pop((tx, ty), None)       # water replaces flowing lava in this hole
         self.lava.poke()
         shown = water.is_flowing(self.world, tx, ty) and (tx, ty) not in self.water.hold
+        # Bare ground was never a pit, so no "fill the hole" splash (it draws a pit for a moment)
+        on_floor = water.can_pour_on_ground(self.world, tx, ty)
+        shown = shown or on_floor
         self._water_convert(tx, ty)
+        if on_floor:                                   # poured on the floor: it flows over floors
+            self._record_open_source(tx, ty, "~")
         self.world.flow.pop((tx, ty), None)
         if not shown:     # a flooded hole already looks like water: no pit-flash
             self.water.splash(self.world, tx, ty)
@@ -5126,6 +5176,7 @@ class GamePanel:
         self.player.start_placing()
 
     def _tick_water(self, dt: float):
+        self._sync_open_sources()
         self.water.update(self.world, dt, self._water_convert)
 
     # ── Lava (see lava.py) ───────────────────────────────────────────────
@@ -5161,8 +5212,9 @@ class GamePanel:
         tx, ty = tile
         if not lava.is_source(self.world, tx, ty):
             return
-        self.world.set_tile(tx, ty, "H")
-        self._record_tile_edit(tx, ty, "H")
+        left = "M" if (tx, ty) in self.world.liquid_src else "H"       # floor pour -> dirt, hole -> hole
+        self.world.set_tile(tx, ty, left)
+        self._record_tile_edit(tx, ty, left)
         self.world.rebuild_blocked()
         self._remove_item_from_slot(self._selected_slot, 1)
         self._add_item("lava_bucket", 1)
@@ -5179,8 +5231,12 @@ class GamePanel:
         if not (lava.can_pour_into(self.world, tx, ty)
                 or water.can_pour_on_ground(self.world, tx, ty)):
             return
+        on_floor = water.can_pour_on_ground(self.world, tx, ty)
         self.world.set_tile(tx, ty, lava.LAVA)
-        self._record_tile_edit(tx, ty, lava.LAVA)
+        if on_floor:                                   # poured on the floor: it flows over floors
+            self._record_open_source(tx, ty, lava.LAVA)
+        else:
+            self._record_tile_edit(tx, ty, lava.LAVA)
         self.world.lava_flow.pop((tx, ty), None)
         self.world.rebuild_blocked()
         self._remove_item_from_slot(self._selected_slot, 1)

@@ -16,7 +16,9 @@ Rules (the real Minecraft ones, flattened to 2D):
   * A source pushes water into the 4 neighbouring holes at strength 7, and
     every flowing cell passes strength-1 on, so water travels 7 tiles along a
     trench of holes (dig a canal from a lake with a shovel!).
-  * Water only ever fills holes - the surface ground is "higher".
+  * Water fills holes.  A source the player poured onto bare FLOOR is an OPEN source
+    (world.liquid_src): its water also flows over floors, like Minecraft.  Natural lakes and
+    sources poured into a dug hole never leave their holes.  Same for lava (3 tiles).
   * Take the source away and the flow drains back, tip first.
   * INFINITE WATER: a hole touching 2 or more sources becomes a source
     itself.  So a lake never runs out, and two buckets poured with a one-hole
@@ -147,39 +149,74 @@ def _holes(world):
             x = row.find(HOLE, x + 1)
 
 
-def compute_target(world) -> dict:
-    """Steady-state flow: {(x, y): level 1..7} for every hole water reaches."""
+FLOODABLE = GROUND | {HOLE}      # cells a liquid can occupy (floors only for OPEN sources)
+
+
+def flood(world, seeds: dict, max_flow: int, open_cell) -> dict:
+    """Spread a liquid.  `seeds` = {(x, y): (level, floor_ok)}.  A cell may be a hole always;
+    bare floor only when the liquid reached it from an OPEN source (one poured on the floor),
+    so natural lakes and dungeon lava pools never creep over the land.
+    Returns {(x, y): level 1..max_flow}."""
     target: dict = {}
+    floor: dict = {}
     q = deque()
+    for c, (lvl, fl) in seeds.items():
+        target[c] = lvl
+        floor[c] = fl
+        q.append(c)
+    while q:
+        c = q.popleft()
+        lvl, fl = target[c], floor[c]
+        if lvl <= 1:
+            continue
+        cx, cy = c
+        for dx, dy in _N4:
+            nx, ny = cx + dx, cy + dy
+            if not inside(world, nx, ny):
+                continue
+            ch = world.rows[ny][nx]
+            if not (ch == HOLE or (fl and ch in GROUND)) or not open_cell(nx, ny):
+                continue
+            old = target.get((nx, ny), 0)
+            if old < lvl - 1:
+                target[(nx, ny)] = lvl - 1
+                floor[(nx, ny)] = fl
+                q.append((nx, ny))
+            elif old == lvl - 1 and fl and not floor[(nx, ny)]:
+                floor[(nx, ny)] = True          # same strength, but this way can also cross floors
+                q.append((nx, ny))
+    return target
+
+
+def compute_target(world) -> dict:
+    """Steady-state flow: {(x, y): level 1..7} for every cell water reaches."""
     objects = world.objects
     lava_flow = getattr(world, "lava_flow", {})
     existing = getattr(world, "flow", {})
+    open_src = getattr(world, "liquid_src", ())
 
-    def open_hole(x, y):
-        """Water may flood this hole: no block sits in it, lava has not got there first,
+    def open_cell(x, y):
+        """Water may flood this cell: no block sits in it, lava has not got there first,
         and (for a NEW cell) it does not touch lava -- water never creeps up to lava, the
-        two meet in a hole that turns to stone instead (see lava.py)."""
+        two meet in a cell that turns to stone instead (see lava.py)."""
         if (x, y) in objects or (x, y) in lava_flow:
             return False
         return (x, y) in existing or not next_to_lava(world, x, y)
 
+    seeds: dict = {}
     for x, y in _holes(world):
-        if count_sources(world, x, y) >= 1 and open_hole(x, y):
-            target[(x, y)] = MAX_FLOW
-            q.append((x, y))
-    while q:
-        cx, cy = q.popleft()
-        lvl = target[(cx, cy)]
-        if lvl <= 1:
+        if count_sources(world, x, y) >= 1 and open_cell(x, y):
+            fl = any((x + dx, y + dy) in open_src for dx, dy in _N4)
+            seeds[(x, y)] = (MAX_FLOW, fl)
+    for (sx, sy) in open_src:                    # a bucket poured on the floor flows over floors
+        if not is_source(world, sx, sy):
             continue
         for dx, dy in _N4:
-            nx, ny = cx + dx, cy + dy
-            if (inside(world, nx, ny) and world.rows[ny][nx] == HOLE
-                    and open_hole(nx, ny)
-                    and target.get((nx, ny), 0) < lvl - 1):
-                target[(nx, ny)] = lvl - 1
-                q.append((nx, ny))
-    return target
+            nx, ny = sx + dx, sy + dy
+            if (inside(world, nx, ny) and world.rows[ny][nx] in GROUND
+                    and open_cell(nx, ny)):
+                seeds[(nx, ny)] = (MAX_FLOW, True)
+    return flood(world, seeds, MAX_FLOW, open_cell)
 
 
 class WaterSim:
@@ -454,7 +491,8 @@ class WaterSim:
                 self.flow.get((x + dx, y + dy), 0) >= lvl + 1 for dx, dy in _N4)
             if fed:
                 self.flow[c] = lvl
-                self.splash(w, x, y)       # (the splash cell also gives swimmers a surge shove)
+                if w.rows[y][x] == HOLE:   # (bare floor was never a pit: no fill splash)
+                    self.splash(w, x, y)   # (the splash cell also gives swimmers a surge shove)
                 flooded_set_changed = True
 
         # 3. drain tip first; also forget cells that are no longer holes
@@ -463,9 +501,9 @@ class WaterSim:
                 continue
             x, y = c
             lvl = self.flow[c]
-            is_hole = w.rows[y][x] == HOLE
+            is_hole = w.rows[y][x] in FLOODABLE      # a hole, or floor an open source flooded
             feeds = lvl > 1 and any(self.flow.get((x + dx, y + dy), -1) == lvl - 1 for dx, dy in _N4)
-            if not is_hole or not feeds:
+            if not is_hole or not feeds or c in w.objects:   # (a block built in the water ends it)
                 del self.flow[c]
                 self.hold.discard(c)
                 changed.append(c)

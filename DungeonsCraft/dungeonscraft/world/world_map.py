@@ -4,6 +4,7 @@ from dungeonscraft.entities.pathfinding import inflate_blocked
 from dungeonscraft.rendering import shadow
 from dungeonscraft.rendering.wall_autotile import WallAutotiler, SIDE_OFFSETS, DIAG_OFFSETS
 from dungeonscraft.rendering.shore_autotile import LIQUID_CHARS, style_of, liquid_variant
+from dungeonscraft.liquids.water import GROUND as _FLOOR_CHARS   # bare floors a liquid can flood
 
 # ── Wall fusing (see wall_autotile.py) ─────────────────────────────────
 # Touching walls of the same material lose the light edge frame between
@@ -77,6 +78,8 @@ class WorldMap:
         self.water_hold = set()
         # Lava (see lava.py): flooded holes {(x, y): level}.  "A" tiles are lava sources.
         self.lava_flow = {}
+        # Sources the player poured on bare FLOOR (they flow over floors; see water.flood).
+        self.liquid_src = set()
         self._water_dirty = []
         self._wall_cache_owner = None
         self._invalidate_wall_cache()
@@ -113,6 +116,9 @@ class WorldMap:
         """Water look changed on these cells (flooded / drained / splash done):
         repaint them in the cached tile layer."""
         self._water_dirty.extend(cells)
+        # a flooded floor tile also changes the shore bands of the liquid tiles around it
+        self._water_dirty.extend((x + dx, y + dy) for (x, y) in cells
+                                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
         self._invalidate_wall_cache()
 
     def rebuild_blocked(self):
@@ -185,14 +191,14 @@ class WorldMap:
         if not (0 <= tx < self.w and 0 <= ty < self.h):
             return False
         ch = self.rows[ty][tx]
-        return ch == "~" or (ch == "H" and (tx, ty) in self.flow)
+        return ch == "~" or ((ch == "H" or ch in _FLOOR_CHARS) and (tx, ty) in self.flow)
 
     def is_lava_tile(self, tx: int, ty: int) -> bool:
         """Lava: an "A" source, or a hole that lava has flooded right now."""
         if not (0 <= tx < self.w and 0 <= ty < self.h):
             return False
         ch = self.rows[ty][tx]
-        return ch == "A" or (ch == "H" and (tx, ty) in self.lava_flow)
+        return ch == "A" or ((ch == "H" or ch in _FLOOR_CHARS) and (tx, ty) in self.lava_flow)
 
     # --- shared reachability (connected components) ---
     #
@@ -363,12 +369,25 @@ class WorldMap:
 
     # --- shores (water + holes) ---
 
+    def eff_char(self, tx: int, ty: int) -> str:
+        """The tile char as it LOOKS: a floor tile that flowing water / lava covers counts as
+        that liquid (so neighbours draw no shore band against it)."""
+        ch = self.rows[ty][tx]
+        if ch in _FLOOR_CHARS:
+            if (tx, ty) in self.flow:
+                return "~"
+            if (tx, ty) in self.lava_flow:
+                return "A"
+        return ch
+
     def _ground_surface(self, tx: int, ty: int, ch: str, tileset):
         """Surface for a plain ground tile. Water ("~") and holes ("H") are
         drawn together with a shore band on every side that touches land,
         each band in the ground type of the neighbour on that side (grass,
         dirt, road, sand...) — see shore_autotile.py. Everything else is just
         its flat tile image."""
+        if ch in _FLOOR_CHARS:                       # floor under flowing water / lava
+            ch = self.eff_char(tx, ty)
         if ch in LIQUID_CHARS:
             # A flooded hole looks like water; a source whose splash is still
             # playing looks like the empty pit underneath it.
@@ -383,7 +402,7 @@ class WorldMap:
                 rows = self.rows
                 w, h = self.w, self.h
                 styles = self.shore_styles(tx, ty)
-                sides = [rows[ty + dy][tx + dx]
+                sides = [self.eff_char(tx + dx, ty + dy)
                          for dx, dy in _SHORE_OFFSETS[:4]
                          if 0 <= tx + dx < w and 0 <= ty + dy < h]
                 return shore.tile(liquid_variant(ch, sides), styles)
@@ -401,7 +420,7 @@ class WorldMap:
             # The outermost ring of a stitched viewport is filler, not
             # real ground — never draw a shore against it.
             if 0 < nx < w - 1 and 0 < ny < h - 1:
-                styles.append(style_of(rows[ny][nx]))
+                styles.append(style_of(self.eff_char(nx, ny)))
             else:
                 styles.append(None)
         return styles
