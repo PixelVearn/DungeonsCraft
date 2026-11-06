@@ -1547,8 +1547,10 @@ class GamePanel:
                     if 0 <= gx < world.w and 0 <= gy < world.h and world.rows[gy][gx] in "~A":
                         found.add((gx, gy))
         if found != world.liquid_src:
+            changed = found ^ world.liquid_src
             world.liquid_src.clear()
             world.liquid_src.update(found)
+            world.mark_water_dirty(list(changed))       # floor puddles lose / gain their shore look
             self.water.poke()
             self.lava.poke()
 

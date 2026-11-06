@@ -381,6 +381,17 @@ class WorldMap:
                 return "A"
         return ch
 
+    def is_flat_liquid(self, tx: int, ty: int) -> bool:
+        """Liquid lying on bare FLOOR (a bucket poured on the ground, or water / lava that
+        flowed over it).  It is a puddle, not a hole filled with liquid, so it is drawn flat:
+        no shore bands (see shore_styles)."""
+        if not (0 <= tx < self.w and 0 <= ty < self.h):
+            return False
+        ch = self.rows[ty][tx]
+        if ch in _FLOOR_CHARS:
+            return (tx, ty) in self.flow or (tx, ty) in self.lava_flow
+        return ch in ("~", "A") and (tx, ty) in self.liquid_src
+
     def _ground_surface(self, tx: int, ty: int, ch: str, tileset):
         """Surface for a plain ground tile. Water ("~") and holes ("H") are
         drawn together with a shore band on every side that touches land,
@@ -415,6 +426,8 @@ class WorldMap:
         the liquid char this is the exact key the shore tile is built from."""
         rows = self.rows
         w, h = self.w, self.h
+        if self.is_flat_liquid(tx, ty):         # a puddle on the floor has no shore at all
+            return [None] * 8
         styles = []
         for dx, dy in _SHORE_OFFSETS:
             nx, ny = tx + dx, ty + dy

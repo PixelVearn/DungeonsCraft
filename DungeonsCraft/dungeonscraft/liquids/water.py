@@ -62,6 +62,13 @@ _CELL = 16
 _FULL_MASK = tuple((True,) * _CELL for _ in range(_CELL))
 _MAX_LOOKS = 150                          # distinct overlay looks cached before a reset
 
+# -- water poured on bare FLOOR (an "open" source) --------------------------
+# Water dug into holes keeps the normal canal behaviour above.  Water poured on the floor is a
+# puddle: it creeps out slowly and stops after a few tiles (a 7-tile diamond is ~110 tiles of
+# flood from one bucket, which looked like an explosion).
+FLOOR_REACH = 4                   # max tiles water spreads over bare floor from its source
+FLOOR_STEP = 0.6                  # seconds per ring of floor puddle (a hole canal uses WaterSim.STEP)
+
 
 def inside(world, x: int, y: int) -> bool:
     """Playable interior of the stitched map (the outer ring is filler)."""
@@ -152,10 +159,12 @@ def _holes(world):
 FLOODABLE = GROUND | {HOLE}      # cells a liquid can occupy (floors only for OPEN sources)
 
 
-def flood(world, seeds: dict, max_flow: int, open_cell) -> dict:
+def flood(world, seeds: dict, max_flow: int, open_cell, floor_min: int = 1) -> dict:
     """Spread a liquid.  `seeds` = {(x, y): (level, floor_ok)}.  A cell may be a hole always;
     bare floor only when the liquid reached it from an OPEN source (one poured on the floor),
     so natural lakes and dungeon lava pools never creep over the land.
+    A bare-floor cell is only entered while its level stays >= floor_min (limits how far a
+    puddle spreads; holes are not limited).
     Returns {(x, y): level 1..max_flow}."""
     target: dict = {}
     floor: dict = {}
@@ -176,6 +185,8 @@ def flood(world, seeds: dict, max_flow: int, open_cell) -> dict:
                 continue
             ch = world.rows[ny][nx]
             if not (ch == HOLE or (fl and ch in GROUND)) or not open_cell(nx, ny):
+                continue
+            if ch != HOLE and lvl - 1 < floor_min:      # too far over bare floor
                 continue
             old = target.get((nx, ny), 0)
             if old < lvl - 1:
@@ -216,7 +227,7 @@ def compute_target(world) -> dict:
             if (inside(world, nx, ny) and world.rows[ny][nx] in GROUND
                     and open_cell(nx, ny)):
                 seeds[(nx, ny)] = (MAX_FLOW, True)
-    return flood(world, seeds, MAX_FLOW, open_cell)
+    return flood(world, seeds, MAX_FLOW, open_cell, floor_min=MAX_FLOW + 1 - FLOOR_REACH)
 
 
 class WaterSim:
@@ -231,6 +242,7 @@ class WaterSim:
         self._rows_obj = None
         self._row_refs: list = []
         self._acc = 0.0
+        self._floor_t = 0.0             # time since the floor puddle last grew a ring
         self._dirty = True
         self._obj_n = -1                # len(world.objects) last seen: a block placed in / removed
         self._frames: list = []
@@ -481,14 +493,23 @@ class WaterSim:
         changed = []
         flooded_set_changed = False
 
-        # 2. grow one ring per step
+        # 2. grow ONE ring per step.  "Fed" is judged on the flow as it was at the START of the
+        # step: judging it on self.flow while adding to it let every ring feed the next one in
+        # the same loop, so the whole puddle appeared in a single frame (112 tiles at once).
+        before = dict(self.flow)
+        self._floor_t += self.STEP
+        floor_turn = self._floor_t >= FLOOR_STEP        # bare floor grows slower than a canal
+        if floor_turn:
+            self._floor_t = 0.0
         for c, lvl in target.items():
             if c in self.flow:
                 self.flow[c] = lvl
                 continue
             x, y = c
+            if w.rows[y][x] != HOLE and not floor_turn:
+                continue
             fed = count_sources(w, x, y) >= 1 or any(
-                self.flow.get((x + dx, y + dy), 0) >= lvl + 1 for dx, dy in _N4)
+                before.get((x + dx, y + dy), 0) >= lvl + 1 for dx, dy in _N4)
             if fed:
                 self.flow[c] = lvl
                 if w.rows[y][x] == HOLE:   # (bare floor was never a pit: no fill splash)
