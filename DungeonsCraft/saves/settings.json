@@ -2,7 +2,7 @@
   "music_volume": 0.0,
   "sfx_volume": 1.0,
   "fullscreen": true,
-  "display_scale": 1,
+  "display_scale": 2,
   "keyboard_layout": "azerty",
   "keybindings": {
     "move_up": 122,

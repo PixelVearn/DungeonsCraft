@@ -95,7 +95,8 @@ def _rescue_from_pit(ent, world) -> None:
     tx, ty = ent.rect.centerx // ts, ent.rect.centery // ts
     if not (0 <= tx < world.w and 0 <= ty < world.h):
         return
-    if world.rows[ty][tx] != "H" or world.is_water_tile(tx, ty):
+    if (world.rows[ty][tx] != "H" or world.is_water_tile(tx, ty)
+            or world.is_lava_tile(tx, ty)):          # flowing lava is wadeable too (lava.py)
         return                                    # not standing in a dry pit
     here = pygame.Vector2(ent.rect.center)
     best, best_d = None, 1e18
