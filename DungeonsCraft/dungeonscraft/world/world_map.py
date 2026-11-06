@@ -14,10 +14,10 @@ from dungeonscraft.rendering.shore_autotile import LIQUID_CHARS, style_of, liqui
 FUSE_ACROSS_MATERIALS = True    # EXPERIMENT: all wall types blend together. Set back to False to restore separate materials.
 
 # Placed wall OBJECTS (sandbox) -> wall sprite
-_WALL_OBJECT_SPRITE = {"Wr": "rock", "Ws": "stone", "Ww": "wood", "Wm": "smooth"}
+_WALL_OBJECT_SPRITE = {"Wr": "rock", "Ws": "stone", "Ww": "wood", "Wm": "smooth", "Wo": "obsidian"}
 # Map-tile characters that are walls (besides "#", whose material depends on
 # the depth / nearby wood floor — see _local_wall_type) -> wall sprite
-_WALL_CHAR_SPRITE = {"S": "stone", "g": "gold", "i": "iron", "b": "coal"}
+_WALL_CHAR_SPRITE = {"S": "stone", "g": "gold", "i": "iron", "b": "coal", "Q": "obsidian"}
 
 _NEIGHBOUR_OFFSETS = SIDE_OFFSETS + DIAG_OFFSETS
 
@@ -90,7 +90,7 @@ class WorldMap:
         # here) is intentionally absent: the wall it's mounted on is
         # already solid, same reasoning that already keeps "L" (torch)
         # and "Lv" (lever) out of this set.
-        self.blocking_objects = {"h", "t", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co"}
+        self.blocking_objects = {"h", "t", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co"}
         # Solid objects you can still SEE through (a fence is just bars): line of sight ignores
         # them (see pathfinding.has_line_of_sight / SEE_THROUGH); walking is still blocked.
         self.see_through_objects = {"F"}
@@ -350,9 +350,11 @@ class WorldMap:
             mask = 0
             for bit, dx, dy in _NEIGHBOUR_OFFSETS:
                 nsid = self._wall_sprite(tx + dx, ty + dy, default_wall)
+                nmat = WallAutotiler.material_of(nsid) if nsid is not None else None
+                # Obsidian only fuses with obsidian: its purple frame stays against rock etc.
                 if nsid is not None and (
-                        FUSE_ACROSS_MATERIALS
-                        or WallAutotiler.material_of(nsid) == material):
+                        nmat == material
+                        or (FUSE_ACROSS_MATERIALS and "obsidian" not in (material, nmat))):
                     mask |= bit
             pos = (tx, ty)
             if self.abs_pos_fn is not None:

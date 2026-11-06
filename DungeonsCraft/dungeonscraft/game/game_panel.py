@@ -94,7 +94,7 @@ class GamePanel:
     # NOTE: "wood" (the log item) is deliberately NOT placeable -- it used to
     # spawn a tree. Trees are grown from "sapling" only.
     PLACEABLE_ITEMS = frozenset((
-        "rock", "stone", "smooth_stone", "wood_block", "rail",
+        "rock", "stone", "smooth_stone", "obsidian", "wood_block", "rail",
         "crafting_table", "furnace", "anvil", "chest", "torch",
         "door", "dungeon_door", "wood_floor", "stone_floor",
         "grass", "sand", "dirt", "sapling", "fence", "lever", "campfire", "bed",
@@ -5695,7 +5695,7 @@ class GamePanel:
     # The object each free-standing placeable becomes (see _place_block). Only the ones that end
     # up in world.blocking_objects are solid, and only those are refused over an entity.
     _PLACED_SYMBOL = {
-        "rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "wood_block": "Ww", "crafting_table": "Tc", "furnace": "Fu",
+        "rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww", "crafting_table": "Tc", "furnace": "Fu",
         "anvil": "An", "chest": "c", "torch": "L", "fence": "F", "lever": "Lv", "campfire": "K",
         "composter": "Co", "table": "t", "door": "|", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
     }
@@ -5770,12 +5770,12 @@ class GamePanel:
             # is no free-standing bell, so anything that isn't a free wall
             # tile is simply not a legal spot.
             is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             return (is_natural_wall or is_placed_wall) and (tx, ty) not in self.world.wall_torches
 
         if item_name in ("torch", "lever", "sign"):
             is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             if is_natural_wall or is_placed_wall:
                 return (tx, ty) not in self.world.wall_torches
             # Not a wall — falls through to the general rule below,
@@ -5880,7 +5880,7 @@ class GamePanel:
         # set breakables.py already treats as "wall_*" kinds.
         if item_name == "torch":
             is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             if is_natural_wall or is_placed_wall:
                 if (tx, ty) in self.world.wall_torches:
                     return  # already has a torch — nothing to do
@@ -5910,7 +5910,7 @@ class GamePanel:
         # world_map.py/world_state.py), same natural-or-placed-wall check.
         if item_name == "lever":
             is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             if is_natural_wall or is_placed_wall:
                 if (tx, ty) in self.world.wall_torches:
                     return  # already has a torch or lever here
@@ -5928,7 +5928,7 @@ class GamePanel:
         # dungeon wall or a player-built wall, and never on open ground).
         if item_name == "bell":
             is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             if not (is_natural_wall or is_placed_wall):
                 return
             if (tx, ty) in self.world.wall_torches:
@@ -5950,7 +5950,7 @@ class GamePanel:
         # it again just to start writing on a sign they just put down.
         if item_name == "sign":
             is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             if is_natural_wall or is_placed_wall:
                 if (tx, ty) in self.world.wall_torches:
                     return  # already has a torch/lever/sign here
@@ -6043,8 +6043,8 @@ class GamePanel:
         if self._entity_blocks_placement(tx, ty, item_name):
             return  # something is standing there: a solid block can't be placed inside it
 
-        if item_name in ("rock", "stone", "smooth_stone", "wood_block"):
-            wall_symbol = {"rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "wood_block": "Ww"}[item_name]
+        if item_name in ("rock", "stone", "smooth_stone", "obsidian", "wood_block"):
+            wall_symbol = {"rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww"}[item_name]
             self.world.objects[(tx, ty)] = wall_symbol
             # Walls sit on a dirt base, not grass — match what breaking leaves behind.
             if self.world.rows[ty][tx] == ".":

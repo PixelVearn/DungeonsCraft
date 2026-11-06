@@ -65,7 +65,7 @@ _ITEM_TILES1_CELL = {
     "water_bucket": (11, 12),   # bucket full of water
     "milk_bucket":  (11, 12),   # water bucket art, liquid recoloured to milk (see _ITEM_TINT)
     "lava_bucket":  (11, 12),   # water bucket art, liquid recoloured to lava (see _ITEM_TINT)
-    "obsidian":     (13, 12),   # painted by lava.paint_art (free cell of the sheet)
+    "obsidian":     (7, 5),     # Obsidian (c7,r5) in Tiles1
     "cauldron":     (16, 11),
     "composter":    (17, 11),
     "table":        (10, 6),     # plain furniture table (NOT the Crafting Table at 9,7)
@@ -335,6 +335,7 @@ _ITEM_USE_HINT = {
     "rock":           "RMB: Place",
     "stone":          "RMB: Place",
     "smooth_stone":   "RMB: Place",
+    "obsidian":       "RMB: Place",
     "wood_block":     "RMB: Place",
     "wood_floor":     "RMB: Place",
     "stone_floor":    "RMB: Place",

@@ -169,7 +169,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "t", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co"}
+        self.blocking_objects = {"h", "t", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co"}
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / "DungeonsCraft_Tiles1.png"
@@ -195,6 +195,7 @@ class ObjectRegistry:
         wall_dungeon = from_tiles1(8, 6)
         wall_wood    = from_tiles1(8, 7)
         wall_smooth  = from_tiles1(8, 5)   # Wm = smooth stone (c8r5)
+        wall_obsidian = from_tiles1(7, 5)  # Wo = obsidian (c7r5)
 
         self.images: dict[str, pygame.Surface] = {
             "|": from_tiles1(11, 10),   # door (closed)
@@ -213,6 +214,7 @@ class ObjectRegistry:
             "Ws": wall_dungeon,
             "Ww": wall_wood,
             "Wm": wall_smooth,
+            "Wo": wall_obsidian,
             # ── Crafting system objects ──
             "Tc": from_tiles1(9, 7),    # Crafting Table (functional, 3x3 grid)
             "Fu": from_tiles1(9, 6),    # Furnace (functional, smelting)

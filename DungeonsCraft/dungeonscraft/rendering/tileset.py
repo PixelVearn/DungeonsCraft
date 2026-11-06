@@ -99,6 +99,7 @@ class TileSet:
         tile_wall_dungeon = t(8, 6)   # Stone wall — deep dungeon depth 2
         tile_wall_wood    = t(8, 7)   # Wood wall  — mineshaft
         tile_wall_smooth  = t(8, 5)   # Smooth stone — smelted from rock in a furnace
+        tile_wall_obsidian = t(7, 5)  # Obsidian — drawn in Tiles1 (c7,r5)
 
         # ── Ore wall tiles (Tiles1) ────────────────────────────────────
         tile_ore_gold = t(6, 6)   # Gold ore (c6,r6)
@@ -111,6 +112,7 @@ class TileSet:
             "stone": tile_wall_dungeon,
             "wood":  tile_wall_wood,
             "smooth": tile_wall_smooth,
+            "obsidian": tile_wall_obsidian,
         }
 
         # Fused-wall variants: same artwork, but the light edge frame is
@@ -169,6 +171,7 @@ class TileSet:
             "Ws": tile_wall_dungeon,
             "Ww": tile_wall_wood,
             "Wm": tile_wall_smooth,
+            "Wo": tile_wall_obsidian,
 
             # Stairs
             "u": tile_stair_u,

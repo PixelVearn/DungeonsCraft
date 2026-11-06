@@ -38,6 +38,7 @@ PARTICLE_COLORS: dict[str, list[tuple[int, int, int]]] = {
     "wall_rock": [(128, 128, 128), (96, 96, 96)],   # grey stone chips
     "wall_stone": [(110, 110, 120), (80, 80, 90)],  # cooler bluish-grey chips
     "wall_smooth": [(109, 118, 118), (147, 150, 150)],  # pale smooth-stone chips
+    "wall_obsidian": [(24, 12, 40), (74, 40, 118), (132, 92, 186)],   # obsidian chips
     "wall_wood": [(101, 67, 33), (134, 96, 60)],    # wood brown chips
     "rail": [(160, 160, 160), (101, 67, 33)],       # metal grey, wood brown
     "ore_coal": [(30, 30, 30), (90, 90, 90)],       # black coal flecks

@@ -53,7 +53,7 @@ _N8 = _N4 + ((1, 1), (1, -1), (-1, 1), (-1, -1))
 
 # Spritesheet cells we paint ourselves (both were empty in DungeonsCraft_Tiles1.png)
 LAVA_CELL = (12, 12)
-OBSIDIAN_CELL = (13, 12)
+OBSIDIAN_CELL = (7, 5)    # drawn in Tiles1 (c7,r5); lava.paint_art only fills it if it is empty
 
 # ── tuning ────────────────────────────────────────────────────────────────
 STEP = 1.5                  # seconds per flow step (Minecraft: 1.5 s in the Overworld)

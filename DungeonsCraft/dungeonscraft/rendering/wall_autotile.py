@@ -152,6 +152,22 @@ _RECIPES: dict[str, dict] = {
                        "SE": [((15, 13), (15, 13)), ((15, 14), (15, 11)), ((15, 15), (15, 12))],
                    }),
 
+    # Obsidian (placed block "Wo" and the "Q" tile water leaves on lava): same layout as
+    # smooth stone - a 1px stippled frame (row 0, row 13, col 0, col 15) around a body, with a
+    # 2px dark lip (rows 14-15).  Fusing turns the purple frame into body colours.
+    "obsidian": dict(cell=(7, 5), material="obsidian",
+                     light={(74, 40, 118), (132, 92, 186), (37, 20, 59)},
+                     fill=[((44, 22, 72), 5), ((41, 21, 66), 2), ((38, 20, 61), 1)],
+                     bottom_rows={14: "fill", 15: "fill"},
+                     edge_ref_row=12,
+                     bands=(0, 13, 0, 15),
+                     corner_px={
+                         "NW": [((0, 0), (0, 0))],
+                         "NE": [((15, 0), (15, 0))],
+                         "SW": [((0, 13), (0, 13)), ((0, 14), (0, 11)), ((0, 15), (0, 12))],
+                         "SE": [((15, 13), (15, 13)), ((15, 14), (15, 11)), ((15, 15), (15, 12))],
+                     }),
+
     # Stone bricks: light frame is only ~12 levels brighter than the brick
     # body, so just blend it to body.  Row 13 is a light bevel line sitting on
     # top of the mortar course — turn it into brick shading and let any

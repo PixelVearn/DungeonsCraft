@@ -54,7 +54,7 @@ from dungeonscraft.world.plants import PLANT_KIND_BY_SYMBOL, PLANT_HP, PLANT_DRO
 
 # Sandbox wall object symbol -> wall kind suffix
 _WALL_OBJECT_KIND = {"Wr": "wall_rock", "Ws": "wall_stone", "Ww": "wall_wood",
-                     "Wm": "wall_smooth"}
+                     "Wm": "wall_smooth", "Wo": "wall_obsidian"}
 
 # Map-tile ore wall symbol -> ore kind
 # "Q" = obsidian (water met a lava source, see lava.py): mined like an ore, but only with an IRON pickaxe
@@ -284,6 +284,7 @@ WALL_MIN_TIER: dict[str, str] = {
     "wall_rock": "wood",
     "wall_smooth": "stone",
     "wall_stone": "iron",
+    "wall_obsidian": "iron",     # like the natural obsidian tile: iron pickaxe only
 }
 
 
@@ -347,7 +348,7 @@ MINING_SPEED_MULTIPLIER: dict[str, int] = {"wood": 2, "stone": 4, "iron": 6, "go
 # lever/sign/bed (single-hit instant-break objects, per BREAKABLE_HP,
 # where a speed multiplier has no meaningful effect to model at all).
 MINING_TOOL_CATEGORY: dict[str, str] = {
-    "wall_rock": "pickaxe", "wall_stone": "pickaxe", "wall_smooth": "pickaxe",
+    "wall_rock": "pickaxe", "wall_stone": "pickaxe", "wall_smooth": "pickaxe", "wall_obsidian": "pickaxe",
     "ore_coal": "pickaxe", "ore_iron": "pickaxe", "ore_gold": "pickaxe",
     "ore_obsidian": "pickaxe",
     "station_furnace": "pickaxe", "station_anvil": "pickaxe",
@@ -540,6 +541,7 @@ BREAKABLE_HP: dict[str, int] = {
     "tree": 6,
     "wall_rock": 6,
     "wall_smooth": 12,
+    "wall_obsidian": 40,         # same as the natural obsidian tile
     "wall_stone": 24,
     "wall_wood": 6,
     "rail": 2,
@@ -582,6 +584,7 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "wall_rock": ("rock", 1),
     "wall_stone": ("stone", 1),
     "wall_smooth": ("smooth_stone", 1),
+    "wall_obsidian": ("obsidian", 1),
     "wall_wood": ("wood_block", 1),
     "rail": ("rail", 1),
     "ore_coal": ("coal", 1),
