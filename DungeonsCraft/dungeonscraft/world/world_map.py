@@ -350,11 +350,9 @@ class WorldMap:
             mask = 0
             for bit, dx, dy in _NEIGHBOUR_OFFSETS:
                 nsid = self._wall_sprite(tx + dx, ty + dy, default_wall)
-                nmat = WallAutotiler.material_of(nsid) if nsid is not None else None
-                # Obsidian only fuses with obsidian: its purple frame stays against rock etc.
                 if nsid is not None and (
-                        nmat == material
-                        or (FUSE_ACROSS_MATERIALS and "obsidian" not in (material, nmat))):
+                        FUSE_ACROSS_MATERIALS
+                        or WallAutotiler.material_of(nsid) == material):
                     mask |= bit
             pos = (tx, ty)
             if self.abs_pos_fn is not None:
