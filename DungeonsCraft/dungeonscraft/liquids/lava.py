@@ -59,6 +59,7 @@ OBSIDIAN_CELL = (13, 12)
 STEP = 1.5                  # seconds per flow step (Minecraft: 1.5 s in the Overworld)
 INTERACT_EVERY = 0.25       # how often water<->lava contact is checked
 LAVA_SPEED_MULT = 0.35      # walking speed multiplier while in lava
+LAVA_CURRENT_PUSH = 0.5      # tiles / second a full-strength lava flow carries you (water: 1.6)
 LAVA_HIT_DAMAGE = 2         # HP per hit (player has 10 HP: Minecraft's 4 of 20)
 LAVA_HIT_INTERVAL = 0.5     # seconds between hits while standing in lava
 BURN_SECONDS = 8.0          # how long you keep burning after touching lava
@@ -487,6 +488,12 @@ def update_entity(ent, world, dt: float, immune: bool = False) -> list:
         ent.swim_mult = min(getattr(ent, "swim_mult", 1.0), LAVA_SPEED_MULT)
         ent.swim_t = getattr(ent, "swim_t", 0.0) + dt
         ent.swim_ring = (255, 150, 30)
+        fdx, fdy = flow_dir(world, tx, ty)                 # flowing lava drifts you, slowly
+        if (fdx or fdy) and hasattr(ent, "sweep_move"):
+            lvl = world.lava_flow.get((tx, ty), 0)
+            strength = 0.45 + 0.55 * min(lvl, MAX_FLOW) / MAX_FLOW
+            ent.sweep_move(pygame.Vector2(fdx, fdy) * (LAVA_CURRENT_PUSH * ts * strength * dt),
+                           world.colliders_for_rect, ())
         if not was:
             ev.append("enter")
             ent._lava_hit_t = 0.0
