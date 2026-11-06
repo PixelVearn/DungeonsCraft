@@ -1,0 +1,38 @@
+"""
+undead_monster.py
+-----------------
+Undead: always hostile, tougher than a slime, and fights with its weapon
+instead of touching you. See melee_monster.py for how it swings and
+positions itself.
+
+Art: monster/undead/move/undead1-12.png            (down, right, up, left x 3 frames)
+     monster/undead/attack/undead_att_d&u1-6.png   (1-3 down, 4-6 up)
+     monster/undead/attack/undead_att_l&r1-6.png   (1-3 left, 4-6 right)
+     monster/undead/death/undead_death1-4.png
+"""
+from dungeonscraft.entities.melee_monster import MeleeMonster
+
+
+class Undead(MeleeMonster):
+    SPRITE_NAME = "undead"
+    DIRECTIONAL_MOVE = True
+    MOVE_FRAME_COUNT = 12
+    DEATH_FRAME_COUNT = 4
+
+    MAX_HP = 5
+    SPEED = 50
+    AGGRO_TILES = 9
+
+    ATTACK_DAMAGE = 3
+    # Slow, heavy swing: long wind-up so it can be seen coming.
+    ATTACK_FRAME_TIMES = (0.30, 0.12, 0.18)
+    ATTACK_COOLDOWN = 0.85
+    # In the left/right art the slash arc is already on screen from the very
+    # first frame, but the hit used to wait for frame 2 (0.30s) -- so the sword
+    # visibly swung and only then did it hurt. Land it shortly after the swing
+    # starts for sideways swings. Up/down art shows its arc on frame 2, so those
+    # already line up and keep the default.
+    ATTACK_HIT_START = {"left": 0.10, "right": 0.10}
+    # Its weapon is long: it reaches further sideways than up or down.
+    ATTACK_REACH_TILES = {"down": 0.62, "up": 0.90, "left": 0.82, "right": 0.82}
+    ATTACK_WIDTH_TILES = 0.70

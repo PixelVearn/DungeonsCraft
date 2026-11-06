@@ -1,0 +1,628 @@
+"""
+village_generator.py
+--------------------
+Elf villages: WHERE they are, WHAT they look like, and WHO lives in them.
+
+Everything here is a pure function of the world seed (SeededRNG branches), so
+a village is rebuilt identically every time its chunk is generated -- exactly
+like trees, lakes and dungeon stairs. Player edits to the village (broken
+walls, opened doors, ...) persist the same way every other edit does: through
+the chunk object/tile caches. Nothing in this file touches pygame or the
+running game.
+
+Layout (chunk-local coordinates, interior tiles 1..38 x 1..28)
+--------------------------------------------------------------
+                    x=19 (north-south road)
+      NW1 | NW2   |  |   | NE1 | NE2        rows  3..10  houses (door faces S)
+   -------------- yard (rows 11..13) --------------
+   ==========[  plaza 5x5, campfire  ]==========   row 14  main road (E-W)
+   -------------- yard (rows 15..17) --------------
+      SW1 | SW2   |  |   | SE1 | SE2        rows 18..26  houses (door faces N)
+
+Eight building slots surround a central plaza (campfire + four torches) and a
+village sign. A village always has a forge (smith), a farm plot (farmer), a
+barracks (guard posts) and at least one home; the remaining slots are drawn from
+workshop / alchemist hut / mine house / more homes. Every resident owns a bed
+and (specialists) a job-site block, which the game uses for their daily
+schedule and for restocking their trades.
+
+Villages only ever generate in plain grass chunks, never in chunk (0, 0) (the
+spawn chunk), are at least VILLAGE_SPACING chunks apart, and one is
+GUARANTEED within a few chunks of spawn so a new player can find trading early.
+"""
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, field
+
+from dungeonscraft.worldgen.seed_generator import SeededRNG
+
+# ── Geometry ────────────────────────────────────────────────────────────
+IX0, IX1 = 1, 38           # walkable interior of a 40x30 chunk
+IY0, IY1 = 1, 28
+VX0, VX1 = 3, 36           # the part of the chunk a village may rewrite
+VY0, VY1 = 3, 26
+PLAZA = (19, 14)           # plaza centre (campfire)
+ROAD_Y = 14                # main east-west road row
+ROAD_X = 19                # main north-south road column
+
+VILLAGE_CHANCE = 0.20      # chance a grass chunk is a village candidate
+VILLAGE_SPACING = 2        # no two villages within this many chunks (Chebyshev)
+
+# slot name -> (x0, y0, x1, y1) inclusive region, and which road it faces
+_SLOTS = {
+    "NW1": (3, 3, 10, 10, "N"),
+    "NW2": (11, 4, 17, 10, "N"),
+    "NE1": (22, 4, 28, 10, "N"),
+    "NE2": (29, 3, 36, 10, "N"),
+    "SW1": (3, 18, 10, 26, "S"),
+    "SW2": (11, 18, 17, 25, "S"),
+    "SE1": (22, 18, 28, 25, "S"),
+    "SE2": (29, 18, 36, 26, "S"),
+}
+
+# building kind -> (width, height)
+_SIZES = {
+    "home": (6, 5), "home_l": (8, 5), "forge": (7, 5), "workshop": (7, 5),
+    "alchemist": (6, 5), "minehouse": (6, 5), "barracks": (8, 5), "farm": (7, 6),
+}
+
+# job-site block each profession works at, and where the farmer/others stand
+_KIND_PROFESSION = {
+    "forge": "smith", "workshop": "builder", "alchemist": "alchemist",
+    "minehouse": "prospector", "farm": "farmer",
+}
+
+# Wood-wall object / door / bed / etc. -- see object_registry.py
+WALL, DOOR, BED, CHEST, TABLE, TORCH = "Ww", "|", "Bd", "c", "t", "L"
+BELL = "Bl"       # wall-mounted bell (see object_registry.py)
+BARRACKS_SIGN = ["Barracks"]     # the only building sign a village has
+# (doors are deliberately NOT here: villagers open them, so for reachability they are floor)
+SOLID_OBJECTS = {"Ww", "Bd", "c", "t", "T", "F", "K", "An", "Fu", "Tc", "Sg", "h", "C", "cm", "cs", "Ck", "Co"}
+
+_VILLAGE_PRE = ["Silver", "Moon", "Star", "Oak", "Willow", "Dawn", "Amber", "Frost", "Ember",
+                "Sun", "Mist", "Thorn", "Ever", "Glimmer", "Bright", "Fern", "Dusk", "Wren"]
+_VILLAGE_SUF = ["leaf", "glade", "brook", "haven", "wood", "vale", "hollow", "reach", "mere",
+                "dell", "fall", "ford", "holm", "rest"]
+_NAME_A = ["Ael", "Ari", "Cael", "Eli", "Fae", "Gil", "Ily", "Lor", "Mir", "Nim", "Rhi", "Sil",
+           "Thal", "Vael", "Yl", "Ela", "Fen", "Isil", "Kael", "Ner"]
+_NAME_B = ["andra", "wen", "thil", "orn", "iel", "dor", "ara", "indel", "ion", "eth", "wyn", "las",
+           "ia", "orin", "ael"]
+
+
+# ── Data ────────────────────────────────────────────────────────────────
+
+@dataclass
+class VillagerSpec:
+    """One resident, as the generator defines them. Immutable world data --
+    mutable per-villager state (trade stock, xp, ...) lives in the game's
+    VillageManager keyed by `key`."""
+    key: str
+    profession: str                      # farmer smith builder alchemist prospector guard commoner
+    name: str
+    bed: tuple[int, int]                 # chunk-local tile of their bed
+    home_stand: tuple[int, int]          # free tile beside the bed
+    work_stand: tuple[int, int] | None   # where they stand to work
+    jobsite: tuple[int, int] | None      # the job-site block tile
+    jobsite_symbol: str | None
+
+
+@dataclass
+class VillageData:
+    cx: int
+    cy: int
+    name: str
+    plaza: tuple[int, int]
+    sign_tile: tuple[int, int]
+    rect: tuple[int, int, int, int]      # (x0, y0, x1, y1) inclusive, chunk-local
+    residents: list[VillagerSpec] = field(default_factory=list)
+    patrol: list[tuple[int, int]] = field(default_factory=list)
+    doors: list[tuple[int, int]] = field(default_factory=list)
+    buildings: list[dict] = field(default_factory=list)
+    # Torches MOUNTED ON WOOD WALLS (house walls, plaza pillars, street-lamp posts) and the village bell:
+    # chunk-local tile -> symbol. Goes into ChunkData.wall_torches, not `objects`.
+    wall_torches: dict[tuple[int, int], str] = field(default_factory=dict)
+    # Owner signs beside each house door: chunk-local wall tile -> sign lines.
+    # The tile itself is also in wall_torches as "Sw" (a wall-mounted sign);
+    # VillageManager writes these lines into the game's sign text.
+    house_signs: dict[tuple[int, int], list[str]] = field(default_factory=dict)
+    # Where the OLD per-house name signs used to hang (wall tile -> the lines the old generator
+    # wrote). Nothing is stamped there any more; only used to remove them from older worlds.
+    legacy_signs: dict[tuple[int, int], list[str]] = field(default_factory=dict)
+    # The barracks sign tile (chunk-local) if the barracks has one.
+    barracks_sign: tuple[int, int] | None = None
+    # The village bell: chunk-local tile of the wood pillar on the plaza that
+    # carries it (the bell itself is a wall-mounted "Bl" in wall_torches, the
+    # same slot a pillar torch uses). Ringing it alarms the whole village.
+    bell_tile: tuple[int, int] | None = None
+
+    @property
+    def vid(self) -> str:
+        return f"{self.cx},{self.cy}"
+
+
+# ── Where do villages go? ───────────────────────────────────────────────
+
+class VillagePlanner:
+    """Decides, deterministically, which chunks hold a village."""
+
+    def __init__(self, root_rng: SeededRNG, biome_fn):
+        self.root_rng = root_rng
+        self._biome_fn = biome_fn
+        self._starter = "unset"
+        self._cache: dict[tuple[int, int], bool] = {}
+
+    def _is_grass(self, cx: int, cy: int) -> bool:
+        return self._biome_fn(cx, cy) == "grass"
+
+    def _score(self, cx: int, cy: int) -> float:
+        return self.root_rng.branch(f"village_roll_{cx}_{cy}").random()
+
+    def _raw_candidate(self, cx: int, cy: int) -> bool:
+        return (cx, cy) != (0, 0) and self._is_grass(cx, cy) and self._score(cx, cy) < VILLAGE_CHANCE
+
+    def starter_chunk(self):
+        """A village is guaranteed close to the spawn chunk."""
+        if self._starter != "unset":
+            return self._starter
+        self._starter = None
+        for r in (1, 2, 3):
+            ring = [(dx, dy) for dx in range(-r, r + 1) for dy in range(-r, r + 1)
+                    if max(abs(dx), abs(dy)) == r]
+            self.root_rng.branch(f"village_starter_{r}").shuffle(ring)
+            for c in ring:
+                if self._is_grass(*c):
+                    self._starter = c
+                    return c
+        return None
+
+    def is_village_chunk(self, cx: int, cy: int) -> bool:
+        key = (cx, cy)
+        if key in self._cache:
+            return self._cache[key]
+        result = self._compute(cx, cy)
+        self._cache[key] = result
+        return result
+
+    def _compute(self, cx: int, cy: int) -> bool:
+        if (cx, cy) == (0, 0):
+            return False
+        st = self.starter_chunk()
+        if st is not None:
+            if (cx, cy) == st:
+                return True
+            if max(abs(cx - st[0]), abs(cy - st[1])) <= VILLAGE_SPACING:
+                return False
+        if not self._raw_candidate(cx, cy):
+            return False
+        mine = (self._score(cx, cy), cx, cy)
+        for dy in range(-VILLAGE_SPACING, VILLAGE_SPACING + 1):
+            for dx in range(-VILLAGE_SPACING, VILLAGE_SPACING + 1):
+                if dx == 0 and dy == 0:
+                    continue
+                nx, ny = cx + dx, cy + dy
+                if self._raw_candidate(nx, ny) and (self._score(nx, ny), nx, ny) < mine:
+                    return False
+        return True
+
+
+# ── Building templates ──────────────────────────────────────────────────
+
+def house_torch_spots(w: int, h: int) -> list[tuple[int, int]]:
+    """The 4 wall tiles that carry a torch on a w x h house, for the template
+    orientation (door on the BOTTOM wall; the caller mirrors it for houses whose
+    door faces down the other way). Spread round the house so every corner of the
+    inside is lit: two on the far wall (about a quarter and three quarters across,
+    never on a corner) and one on each side wall by the entrance end. Row h-2 is
+    clear of the fence-panel \"windows\" (row 2), and nothing here touches the door
+    wall, where the owner sign goes."""
+    left = round((w - 1) * 0.28)
+    right = round((w - 1) * 0.72)
+    return [(left, 0), (right, 0), (0, h - 2), (w - 1, h - 2)]
+
+
+def house_torch_tiles(b: dict, door) -> list[tuple[int, int]]:
+    """Chunk-local torch tiles for an ALREADY PLACED building dict
+    {kind, x, y, w, h} whose door is at chunk-local `door` -- lets villages that
+    were generated before the 4-torch layout be brought up to date."""
+    if b["kind"] == "farm" or door is None:
+        return []
+    w, h = b["w"], b["h"]
+    flipped = door[1] == b["y"] and door[1] != b["y"] + h - 1
+    out = []
+    for (dx, dy) in house_torch_spots(w, h):
+        out.append((b["x"] + dx, b["y"] + (h - 1 - dy if flipped else dy)))
+    return out
+
+
+def _make_building(kind: str, door_dx: int):
+    """Template for one building with its door on the BOTTOM wall.
+
+    Returns (tiles, meta) where tiles maps (dx, dy) -> (ground_char, object|None)
+    and meta carries door / beds / bed stands / jobsite / job stand. South-side
+    buildings are mirrored vertically by the caller so the door faces the road."""
+    w, h = _SIZES[kind]
+    t: dict[tuple[int, int], tuple[str, str | None]] = {}
+    beds: list[tuple[int, int]] = []
+    meta = {"kind": kind, "w": w, "h": h, "beds": beds, "jobsite": None, "job_stand": None,
+            "wall_torches": []}
+
+    if kind == "farm":
+        # Fenced garden. Interior x1..5, y1..4; gate in the bottom fence.
+        for dx in range(w):
+            for dy in range(h):
+                edge = dx in (0, w - 1) or dy in (0, h - 1)
+                t[(dx, dy)] = (".", "F") if edge else ("M", None)
+        gate = (3, h - 1)
+        t[gate] = ("M", None)
+        for dy in (1, 3):
+            for dx in (1, 2, 4, 5):
+                t[(dx, dy)] = ("M", "Y")
+        t[(5, 4)] = ("M", "Co")       # composter = the farmer's job block
+        meta.update(door=gate, jobsite=(5, 4), job_stand=(4, 4), jobsite_symbol="Co")
+        return t, meta
+
+    for dx in range(w):
+        for dy in range(h):
+            edge = dx in (0, w - 1) or dy in (0, h - 1)
+            t[(dx, dy)] = (".", WALL) if edge else ("N", None)
+    door = (door_dx, h - 1)
+    t[door] = ("N", DOOR)
+    meta["door"] = door
+
+    def put(dx, dy, obj):
+        t[(dx, dy)] = ("N", obj)
+
+    # A couple of fence-panel "windows" in the side walls (solid, see-through look).
+    if w >= 7:
+        t[(0, 2)] = (".", "F")
+        t[(w - 1, 2)] = (".", "F")
+
+    last = w - 2
+    if kind in ("home", "alchemist", "minehouse", "forge", "workshop"):
+        put(1, 1, BED); beds.append((1, 1))
+        if kind == "home":
+            put(last, 1, CHEST)
+            put(last, 2, TABLE)
+        elif kind == "forge":
+            put(last, 1, "An")
+            meta.update(jobsite=(last, 1), job_stand=(last, 2), jobsite_symbol="An")
+            put(3, 1, CHEST)
+        elif kind == "workshop":
+            put(last, 1, "Tc")
+            meta.update(jobsite=(last, 1), job_stand=(last, 2), jobsite_symbol="Tc")
+            put(3, 1, CHEST)
+        elif kind == "alchemist":
+            put(last, 1, "Ck")            # cauldron over a campfire = alchemist job block
+            meta.update(jobsite=(last, 1), job_stand=(last, 2), jobsite_symbol="Ck")
+            put(2, 1, CHEST)
+        elif kind == "minehouse":
+            put(last, 1, "Fu")
+            meta.update(jobsite=(last, 1), job_stand=(last, 2), jobsite_symbol="Fu")
+            put(2, 1, CHEST)
+    elif kind == "home_l":
+        put(1, 1, BED); beds.append((1, 1))
+        put(last, 1, BED); beds.append((last, 1))
+        put(3, 1, CHEST)
+        put(4, 1, TABLE)          # NOT on row 3: that row holds the entry tile
+    elif kind == "barracks":
+        put(1, 1, BED); beds.append((1, 1))
+        put(2, 1, BED); beds.append((2, 1))
+        put(last, 1, CHEST)
+        put(last, 3, TABLE)
+    meta["wall_torches"] = house_torch_spots(w, h)       # 4 torches, spread round the walls
+    return t, meta
+
+
+def _flip(tiles, meta, h):
+    """Mirror a template vertically (door ends up on the TOP wall)."""
+    ft = {(dx, h - 1 - dy): v for (dx, dy), v in tiles.items()}
+
+    def fp(p):
+        return None if p is None else (p[0], h - 1 - p[1])
+    fm = dict(meta)
+    fm["door"] = fp(meta["door"])
+    fm["beds"] = [fp(b) for b in meta["beds"]]
+    fm["jobsite"] = fp(meta["jobsite"])
+    fm["job_stand"] = fp(meta["job_stand"])
+    fm["wall_torches"] = [fp(p) for p in meta.get("wall_torches", [])]
+    return ft, fm
+
+
+# ── Stamping ────────────────────────────────────────────────────────────
+
+def _passable(grid, objs, x, y) -> bool:
+    if not (IX0 <= x <= IX1 and IY0 <= y <= IY1):
+        return False
+    if grid[y][x] in ("~", "#"):
+        return False
+    o = objs.get((x, y))
+    return o is None or o not in SOLID_OBJECTS
+
+
+def _reachable(grid, objs, start, targets) -> set:
+    seen = {start}
+    dq = deque([start])
+    while dq:
+        x, y = dq.popleft()
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if (nx, ny) not in seen and _passable(grid, objs, nx, ny):
+                seen.add((nx, ny))
+                dq.append((nx, ny))
+    return {t for t in targets if t in seen}
+
+
+def _village_name(rng: SeededRNG) -> str:
+    return rng.choice(_VILLAGE_PRE) + rng.choice(_VILLAGE_SUF)
+
+
+def _elf_name(rng: SeededRNG, used: set) -> str:
+    for _ in range(30):
+        n = rng.choice(_NAME_A) + rng.choice(_NAME_B)
+        if n not in used:
+            used.add(n)
+            return n
+    return rng.choice(_NAME_A) + rng.choice(_NAME_B)
+
+
+def stamp_village(rng: SeededRNG, rows: list[str], objects: dict, cx: int, cy: int):
+    """Rewrite part of an overworld chunk into an elf village.
+
+    `rows` / `objects` are the freshly generated chunk (rows are strings, objects
+    maps (lx, ly) -> symbol). Returns (new_rows, new_objects, VillageData)."""
+    grid = [list(r) for r in rows]
+    objs = dict(objects)
+
+    # 1) Clear the village area completely (trees, lakes, stray roads, ...).
+    for y in range(VY0, VY1 + 1):
+        for x in range(VX0, VX1 + 1):
+            grid[y][x] = "."
+            objs.pop((x, y), None)
+
+    # 2) Roads: main E-W road and N-S road run right to the chunk's edge.
+    for x in range(IX0, IX1 + 1):
+        grid[ROAD_Y][x] = "9"
+        objs.pop((x, ROAD_Y), None)
+    for y in range(IY0, IY1 + 1):
+        grid[y][ROAD_X] = "9"
+        objs.pop((ROAD_X, y), None)
+
+    # 3) Plaza 5x5 with a campfire in the middle and a wood-wall pillar (with a torch
+    #    mounted on it) at each corner.
+    px, py = PLAZA
+    for y in range(py - 2, py + 3):
+        for x in range(px - 2, px + 3):
+            grid[y][x] = "9"
+            objs.pop((x, y), None)
+    objs[(px, py)] = "K"
+
+    village = VillageData(
+        cx=cx, cy=cy, name=_village_name(rng.branch("name")),
+        plaza=PLAZA, sign_tile=(px - 3, ROAD_Y - 1),
+        rect=(VX0, VY0, VX1, VY1),
+    )
+    for tx, ty in ((px - 2, py - 2), (px + 2, py - 2), (px - 2, py + 2), (px + 2, py + 2)):
+        objs[(tx, ty)] = WALL
+        village.wall_torches[(tx, ty)] = TORCH
+    objs[village.sign_tile] = "Sg"
+    # The village bell hangs on its own pillar on the plaza's north edge, just
+    # off the N-S road (x=19) and clear of every door path and plaza spot.
+    village.bell_tile = (px + 1, py - 2)
+    objs[village.bell_tile] = WALL
+    village.wall_torches[village.bell_tile] = BELL
+
+    # 4) Choose which slot gets which building.
+    brng = rng.branch("buildings")
+    slot_names = list(_SLOTS)
+    brng.shuffle(slot_names)
+    n_buildings = brng.randint(6, 8)
+    used_slots = slot_names[:n_buildings]
+
+    # mandatory kinds first, then random fillers
+    mandatory = ["forge", "farm", "barracks", "home"]
+    fillers = ["workshop", "alchemist", "minehouse", "home", "home_l", "home"]
+    brng.shuffle(fillers)
+    kinds = (mandatory + fillers)[:n_buildings]
+
+    # Wide kinds need a wide slot: assign them first.
+    def slot_w(name):
+        x0, _, x1, _, _ = _SLOTS[name]
+        return x1 - x0 + 1
+
+    placed: list[dict] = []
+    free_slots = list(used_slots)
+    order = sorted(kinds, key=lambda k: -_SIZES[k][0])
+    for kind in order:
+        w, h = _SIZES[kind]
+        fitting = [s for s in free_slots if slot_w(s) >= w and (_SLOTS[s][3] - _SLOTS[s][1] + 1) >= h]
+        if not fitting:
+            # fall back to any unused slot of the whole set that fits
+            fitting = [s for s in slot_names if s not in [p["slot"] for p in placed]
+                       and slot_w(s) >= w and (_SLOTS[s][3] - _SLOTS[s][1] + 1) >= h]
+            if not fitting:
+                continue
+        slot = brng.choice(fitting)
+        if slot in free_slots:
+            free_slots.remove(slot)
+        x0s, y0s, x1s, y1s, side = _SLOTS[slot]
+        bx = x0s + brng.randint(0, slot_w(slot) - w)
+        if side == "N":
+            by = y1s - h + 1 - brng.randint(0, 1)
+            by = max(by, y0s)
+        else:
+            by = y0s + brng.randint(0, 1)
+            by = min(by, y1s - h + 1)
+        door_dx = brng.choice([w // 2 - 1, w // 2]) if kind != "farm" else 3
+        door_dx = max(2, min(w - 3, door_dx)) if kind != "farm" else 3
+        tiles, meta = _make_building(kind, door_dx)
+        if side == "S":
+            tiles, meta = _flip(tiles, meta, h)
+        placed.append({"kind": kind, "slot": slot, "side": side, "x": bx, "y": by,
+                       "w": w, "h": h, "tiles": tiles, "meta": meta})
+
+    # 5) Stamp buildings + connect each entrance to the main road.
+    for b in placed:
+        bx, by = b["x"], b["y"]
+        for (dx, dy), (ground, obj) in b["tiles"].items():
+            x, y = bx + dx, by + dy
+            grid[y][x] = ground
+            if obj is None:
+                objs.pop((x, y), None)
+            else:
+                objs[(x, y)] = obj
+        for (tdx, tdy) in b["meta"].get("wall_torches", []):
+            village.wall_torches[(bx + tdx, by + tdy)] = TORCH
+        door = b["meta"]["door"]
+        dxw, dyw = bx + door[0], by + door[1]
+        if b["kind"] != "farm":
+            village.doors.append((dxw, dyw))
+        # carve a path from just outside the entrance to the E-W road
+        if b["side"] == "N":
+            ys = range(dyw + 1, ROAD_Y)
+        else:
+            ys = range(dyw - 1, ROAD_Y, -1)
+        for y in ys:
+            if grid[y][dxw] != "N":
+                grid[y][dxw] = "9"
+            if objs.get((dxw, y)) in ("T",):
+                objs.pop((dxw, y), None)
+
+    # 6) Street lamps along the main road (a wood-wall post with a torch on it), then a
+    #    few trees in empty ground.
+    for x in (6, 12, 26, 32):
+        if grid[ROAD_Y - 1][x] == "." and (x, ROAD_Y - 1) not in objs:
+            objs[(x, ROAD_Y - 1)] = WALL
+            village.wall_torches[(x, ROAD_Y - 1)] = TORCH
+    for x in (9, 15, 29, 35):
+        if grid[ROAD_Y + 1][x] == "." and (x, ROAD_Y + 1) not in objs:
+            objs[(x, ROAD_Y + 1)] = WALL
+            village.wall_torches[(x, ROAD_Y + 1)] = TORCH
+
+    keep_clear = set()
+    for b in placed:
+        for dx in range(-1, b["w"] + 1):
+            for dy in range(-1, b["h"] + 1):
+                keep_clear.add((b["x"] + dx, b["y"] + dy))
+    trng = rng.branch("trees")
+    for y in range(VY0, VY1 + 1):
+        for x in range(VX0, VX1 + 1):
+            if (x, y) in keep_clear or (x, y) in objs or grid[y][x] != ".":
+                continue
+            if ROAD_Y - 3 <= y <= ROAD_Y + 3:       # keep the yards open
+                continue
+            if abs(x - ROAD_X) <= 1:
+                continue
+            if trng.random() < 0.07:
+                objs[(x, y)] = "T"
+
+    # 7) Residents.
+    nrng = rng.branch("names")
+    used_names: set[str] = set()
+    residents: list[VillagerSpec] = []
+    home_beds: list[tuple[tuple[int, int], tuple[int, int]]] = []   # (bed, stand) pool for the farmer & commoners
+
+    def world(b, p):
+        return (b["x"] + p[0], b["y"] + p[1])
+
+    def bed_stand(b, bed):
+        """The tile directly beside the bed that is free floor."""
+        bx_, by_ = bed
+        step = 1 if b["side"] == "N" else -1
+        return (bx_, by_ + step)
+
+    owners: dict[int, list[VillagerSpec]] = {}     # building index -> who lives there
+    for bi, b in enumerate(placed):
+        m = b["meta"]
+        kind = b["kind"]
+        if kind == "farm":
+            continue
+        for bed in m["beds"]:
+            wb = world(b, bed)
+            ws = world(b, bed_stand(b, bed))
+            prof = _KIND_PROFESSION.get(kind)
+            if prof and bed == m["beds"][0]:
+                site = world(b, m["jobsite"])
+                stand = world(b, m["job_stand"])
+                spec = VillagerSpec(
+                    key="", profession=prof, name=_elf_name(nrng, used_names),
+                    bed=wb, home_stand=ws, work_stand=stand,
+                    jobsite=site, jobsite_symbol=m["jobsite_symbol"])
+                residents.append(spec)
+                owners.setdefault(bi, []).append(spec)
+            elif kind == "barracks":
+                # Nobody is born a guard (Minecraft-style): the barracks beds are guard POSTS
+                # and start out lived in by ordinary unemployed villagers, who take up the
+                # post once the village has a bell (see VillageManager._guard_conversion).
+                spec = VillagerSpec(
+                    key="", profession="commoner", name=_elf_name(nrng, used_names),
+                    bed=wb, home_stand=ws, work_stand=None, jobsite=None, jobsite_symbol=None)
+                residents.append(spec)
+                owners.setdefault(bi, []).append(spec)
+            else:
+                home_beds.append((wb, ws, bi))
+
+    farm = next((b for b in placed if b["kind"] == "farm"), None)
+    if farm is not None and home_beds:
+        wb, ws, bi = home_beds.pop(0)
+        m = farm["meta"]
+        spec = VillagerSpec(
+            key="", profession="farmer", name=_elf_name(nrng, used_names),
+            bed=wb, home_stand=ws, work_stand=world(farm, m["job_stand"]),
+            jobsite=world(farm, m["jobsite"]), jobsite_symbol="Co")
+        residents.append(spec)
+        owners.setdefault(bi, []).append(spec)
+    for wb, ws, bi in home_beds:
+        spec = VillagerSpec(
+            key="", profession="commoner", name=_elf_name(nrng, used_names),
+            bed=wb, home_stand=ws, work_stand=None, jobsite=None, jobsite_symbol=None)
+        residents.append(spec)
+        owners.setdefault(bi, []).append(spec)
+
+    # 8) Validate: every home/work spot must be reachable from the plaza.
+    targets = set()
+    for r in residents:
+        targets.add(r.home_stand)
+        if r.work_stand:
+            targets.add(r.work_stand)
+    start = (PLAZA[0] + 1, PLAZA[1] + 1)
+    ok = _reachable(grid, objs, start, targets)
+    residents = [r for r in residents
+                 if r.home_stand in ok and (r.work_stand is None or r.work_stand in ok)]
+
+    for i, r in enumerate(residents):
+        r.key = f"{cx},{cy}#{i}"
+    village.residents = residents
+
+    # 9) Signs. Houses carry NO name signs (a Minecraft village has none); the only sign
+    #    on a building is the one beside the BARRACKS door saying it is for guards.
+    #    `legacy_signs` remembers where the old per-house name signs used to go, so the game
+    #    can tidy them away in worlds generated before this change.
+    legacy_titles = {"home": "Home of", "home_l": "Home of", "barracks": "Barracks",
+                     "forge": "Smithy", "workshop": "Workshop",
+                     "alchemist": "Alchemist", "minehouse": "Mine House"}
+    for bi, b in enumerate(placed):
+        specs = [s for s in owners.get(bi, []) if any(s is r for r in residents)]
+        if not specs:
+            continue
+        door = b["meta"]["door"]
+        dxw, dyw = b["x"] + door[0], b["y"] + door[1]
+        for sx in (dxw + 1, dxw - 1):        # the wall tile next to the door
+            c = (sx, dyw)
+            if objs.get(c) == WALL and c not in village.wall_torches:
+                if b["kind"] == "barracks":
+                    village.wall_torches[c] = "Sw"
+                    village.house_signs[c] = list(BARRACKS_SIGN)
+                    village.barracks_sign = c
+                else:
+                    title = legacy_titles.get(b["kind"], "House")
+                    village.legacy_signs[c] = [title] + [s.name[:15] for s in specs[:3]]
+                break
+    village.buildings = [{"kind": b["kind"], "x": b["x"], "y": b["y"], "w": b["w"], "h": b["h"]}
+                         for b in placed]
+
+    # Guards walk a loop round the plaza and out to the road ends.
+    village.patrol = [(px - 3, py - 3), (px + 3, py - 3), (px + 3, py + 3), (px - 3, py + 3),
+                      (6, ROAD_Y), (px, 5), (33, ROAD_Y), (px, 23)]
+
+    new_rows = ["".join(r) for r in grid]
+    return new_rows, objs, village

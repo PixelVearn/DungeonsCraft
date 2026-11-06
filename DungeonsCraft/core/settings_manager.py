@@ -1,0 +1,123 @@
+"""
+settings_manager.py
+-------------------
+Persists display and audio settings to disk.
+Settings file: <project_dir>/saves/settings.json
+"""
+from __future__ import annotations
+import json
+from pathlib import Path
+
+
+_DEFAULTS: dict = {
+    "music_volume":     0.5,
+    "sfx_volume":       0.8,
+    "fullscreen":       False,
+    "display_scale":    3,        # 1=small  2=medium  3=large
+    "keyboard_layout":  "qwerty", # "qwerty" or "azerty"
+    "keybindings":      {},       # overrides — populated by InputManager
+    "placement_highlight": True,  # show a valid/invalid tile square while holding a placeable
+    "fps_limit":        60,       # in-game frame cap; 0 = unlimited (see FPS_LIMITS)
+}
+
+# Frame caps offered in Settings, in cycling order. 0 = no cap at all.
+FPS_LIMITS = (30, 60, 120, 144, 240, 0)
+
+
+class SettingsManager:
+    def __init__(self, project_dir: Path):
+        self._path = project_dir / "saves" / "settings.json"
+        self._data: dict = dict(_DEFAULTS)
+        self.load()
+
+    # ── persistence ──────────────────────────────────────────────────
+
+    def load(self):
+        try:
+            raw = json.loads(self._path.read_text(encoding="utf-8"))
+            for k, v in _DEFAULTS.items():
+                self._data[k] = type(v)(raw.get(k, v))
+        except Exception:
+            self._data = dict(_DEFAULTS)
+
+    def save(self):
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            self._path.write_text(
+                json.dumps(self._data, indent=2), encoding="utf-8"
+            )
+        except Exception:
+            pass
+
+    # ── accessors ────────────────────────────────────────────────────
+
+    @property
+    def music_volume(self) -> float:
+        return float(self._data["music_volume"])
+
+    @music_volume.setter
+    def music_volume(self, v: float):
+        self._data["music_volume"] = max(0.0, min(1.0, float(v)))
+
+    @property
+    def sfx_volume(self) -> float:
+        return float(self._data["sfx_volume"])
+
+    @sfx_volume.setter
+    def sfx_volume(self, v: float):
+        self._data["sfx_volume"] = max(0.0, min(1.0, float(v)))
+
+    @property
+    def fullscreen(self) -> bool:
+        return bool(self._data["fullscreen"])
+
+    @fullscreen.setter
+    def fullscreen(self, v: bool):
+        self._data["fullscreen"] = bool(v)
+
+    @property
+    def placement_highlight(self) -> bool:
+        return bool(self._data.get("placement_highlight", True))
+
+    @placement_highlight.setter
+    def placement_highlight(self, v: bool):
+        self._data["placement_highlight"] = bool(v)
+
+    @property
+    def fps_limit(self) -> int:
+        """In-game frame cap (0 = unlimited). Anything not in FPS_LIMITS falls back to 60."""
+        v = int(self._data.get("fps_limit", 60))
+        return v if v in FPS_LIMITS else 60
+
+    @fps_limit.setter
+    def fps_limit(self, v: int):
+        v = int(v)
+        self._data["fps_limit"] = v if v in FPS_LIMITS else 60
+
+    @property
+    def display_scale(self) -> int:
+        return int(self._data["display_scale"])
+
+    @display_scale.setter
+    def display_scale(self, v: int):
+        self._data["display_scale"] = max(1, min(4, int(v)))
+
+    @property
+    def keyboard_layout(self) -> str:
+        return str(self._data.get("keyboard_layout", "qwerty"))
+
+    @keyboard_layout.setter
+    def keyboard_layout(self, v: str):
+        self._data["keyboard_layout"] = v
+
+    @property
+    def keybindings(self) -> dict:
+        return dict(self._data.get("keybindings", {}))
+
+    @keybindings.setter
+    def keybindings(self, v: dict):
+        self._data["keybindings"] = dict(v)
+
+    def raw(self) -> dict:
+        """Return the live settings dict (for InputManager to hold a reference)."""
+        return self._data

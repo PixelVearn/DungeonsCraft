@@ -1,0 +1,22 @@
+{
+  "music_volume": 0.0,
+  "sfx_volume": 1.0,
+  "fullscreen": true,
+  "display_scale": 3,
+  "keyboard_layout": "azerty",
+  "keybindings": {
+    "move_up": 122,
+    "move_down": 115,
+    "move_left": 113,
+    "move_right": 100,
+    "run": 1073742049,
+    "attack": "mouse_1",
+    "interact": "mouse_3",
+    "inventory": 101,
+    "use_potion": 102,
+    "pause": 112,
+    "drop_item": 97
+  },
+  "placement_highlight": true,
+  "fps_limit": 0
+}

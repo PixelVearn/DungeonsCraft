@@ -1,0 +1,753 @@
+from pathlib import Path
+
+import random
+
+import pygame
+
+
+class SoundManager:
+    BREATH = 10.0   # seconds of silence between track end and next play
+
+    def __init__(self, sound_dir: Path, music_volume: float = 0.5, sfx_volume: float = 0.8):
+        self.sound_dir = sound_dir
+
+        try:
+            if not pygame.mixer.get_init():
+                pygame.mixer.init()
+        except Exception:
+            pass
+
+        self.sfx_swing      = self._load_sound("weapon_swing01.wav")
+        self.sfx_damage     = self._load_sound("receivedamage.wav")
+        self.sfx_hitmonster = self._load_sound("hitmonster.wav")
+        self.sfx_gameover   = self._load_sound("gameover1.wav")
+        self.sfx_pickup     = self._load_sound("pickupitem0.wav")
+        self.sfx_treasure   = self._load_sound("treasure1.wav")
+        self.sfx_door       = self._load_sound("undoor1.wav")
+        self.sfx_fanfare    = self._load_sound("fanfare.wav")
+        self.sfx_break      = self._load_sound("retrohurt1.wav")
+        self.sfx_place      = self._load_sound("retrohurt2.wav")
+        self.sfx_drink      = self._load_sound("drink0.wav")      # drinking a potion
+        self.sfx_splash     = self._load_sound("waterbucket1.wav")  # bucket scoops / pours water
+        self.sfx_open_inv   = self._load_sound("open_inv.wav")    # opening the inventory
+        self.sfx_item_break = self._load_sound("impact2.wav")     # tool / armor snaps, held torch burns out
+
+        # One-shot, per-play-volume sheep sounds (NOT part of the shared
+        # _set_sfx_volume list below — their volume is computed fresh
+        # every time they're played, from distance, rather than having
+        # one static base volume like the sounds above). See
+        # play_sheep_idle / play_sheep_hurt.
+        self.sfx_sheep_idle = self._load_sound("sheep1.wav")
+        self.sfx_sheep_hurt = self._load_sound("sheep_hurt.wav")
+        # Cow: same one-shot, per-play-volume handling as the sheep (see play_cow_idle /
+        # play_cow_hurt, or play_animal_idle / play_animal_hurt to pick by animal kind).
+        self.sfx_cow_idle = self._load_sound("cow_moo1.wav")
+        self.sfx_cow_hurt = self._load_sound("cow_hurt1.wav")
+        # Bell: per-play volume too (it depends on where the listener is
+        # relative to the village the bell belongs to) -- see play_bell.
+        self.sfx_bell = self._load_sound("bell_1_like_M.wav")
+
+        # Villager "huh?" voices: any *huh_like*.wav in the sound folder.
+        # A name containing "female" is a female voice, otherwise male. Several
+        # takes per gender are picked at random (never the same one twice in a row).
+        self._villager_voices = {"female": [], "male": []}
+        self._villager_voice_last = {"female": None, "male": None}
+        try:
+            for fp in sorted(self.sound_dir.glob("*huh_like*.wav")):
+                snd = self._load_sound(fp.name)
+                if snd is not None:
+                    self._villager_voices["female" if "female" in fp.name.lower() else "male"].append(snd)
+        except Exception:
+            pass
+
+        # Looping ambient fire crackle (campfires + burning furnaces) — see
+        # update_fire_ambience(). Distinct from the one-shot sfx above:
+        # it loops continuously and its volume is re-set every frame based
+        # on distance to the nearest active source, not just played once.
+        self.sfx_fire = self._load_sound("fire-sound1.wav")
+        # Reserve a dedicated channel so a burst of combat/pickup sfx
+        # stealing channels from the shared pool never cuts the fire loop
+        # off mid-crackle. pygame.mixer defaults to 8 channels; index 7
+        # (the last one) is set aside exclusively for this.
+        self.FIRE_CHANNEL_ID = 7
+        self._fire_channel = None
+        try:
+            if pygame.mixer.get_num_channels() <= self.FIRE_CHANNEL_ID:
+                pygame.mixer.set_num_channels(self.FIRE_CHANNEL_ID + 1)
+            self._fire_channel = pygame.mixer.Channel(self.FIRE_CHANNEL_ID)
+        except Exception:
+            self._fire_channel = None
+        self._fire_playing   = False
+        self._fire_volume    = 0.0   # current smoothed 0.0-1.0 volume
+        self._fire_pan       = 0.0   # current smoothed -1 (left) .. +1 (right)
+
+        # ── Lava (see lava.py) ────────────────────────────────────────
+        # Ambient bubbling loop near lava: same idea as the fire loop above (its own reserved
+        # channel, volume follows the distance to the nearest lava), plus one-shots made by
+        # tools/make_lava_sounds.py. Every file is optional -- a missing one is just silent.
+        self.sfx_lava_loop   = self._load_sound("lava_sound_like.wav")
+        self.sfx_lava_pop    = self._load_sound("lava_pop.wav")      # bubble bursting
+        self.sfx_lava_hiss   = self._load_sound("lava_hiss.wav")     # water meets lava / fire put out
+        self.sfx_lava_burn   = self._load_sound("lava_burn.wav")     # item burns up / you catch fire
+        self.sfx_lava_bucket = self._load_sound("lava_bucket.wav")   # lava bucket filled / emptied
+        self.LAVA_CHANNEL_ID = 8                    # one above the fire channel
+        self._lava_channel   = None
+        try:
+            if pygame.mixer.get_num_channels() <= self.LAVA_CHANNEL_ID:
+                pygame.mixer.set_num_channels(self.LAVA_CHANNEL_ID + 1)
+            self._lava_channel = pygame.mixer.Channel(self.LAVA_CHANNEL_ID)
+        except Exception:
+            self._lava_channel = None
+        self._lava_playing = False
+        self._lava_volume  = 0.0
+        self._lava_pan     = 0.0
+
+        # Where the listener (the player) is, so any sound can be played "at"
+        # a world position -- see set_listener() / play_at().
+        self._listener = None        # (x_px, y_px, tile_size) or None
+
+        self._music_volume  = music_volume
+        self._sfx_volume    = sfx_volume
+        # Apply sfx volume to all loaded sounds
+        self._set_sfx_volume(sfx_volume)
+        # Music state
+        self._current_zone  = None   # "overworld" | "cave" | None
+        self._breath_t      = 0.0    # countdown timer for the breath pause
+        self._in_breath     = False  # True while waiting between plays
+        self._menu_music_on = False  # True while the main-menu theme is the loaded track
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    def _load_sound(self, name: str):
+        path = self.sound_dir / name
+        try:
+            return pygame.mixer.Sound(path)
+        except Exception:
+            return None
+
+    # File names must match the files in the sound folder EXACTLY
+    # (capitals and parentheses included -- Linux / macOS are case-sensitive).
+    OVERWORLD_MUSIC = "Voxel_Horizon.wav"
+    CAVE_MUSIC      = "Dungeon.wav"
+    MENU_MUSIC      = "Crystalline_Echoes_(Prelude).ogg"
+
+    def _music_path(self, zone: str) -> Path:
+        name = self.OVERWORLD_MUSIC if zone == "overworld" else self.CAVE_MUSIC
+        return self.sound_dir / name
+
+    def _start_music(self, zone: str):
+        """Load and play one pass of the zone's track (loops=0 = play once)."""
+        self._menu_music_on = False
+        path = self._music_path(zone)
+        try:
+            pygame.mixer.music.load(path)
+            pygame.mixer.music.set_volume(self._music_volume)
+            pygame.mixer.music.play(0)   # play once; update() handles the repeat
+        except Exception as e:
+            print(f"[music] could not play {path}: {e}")
+        self._in_breath = False
+        self._breath_t  = 0.0
+
+    # ------------------------------------------------------------------
+    # Public: zone switching  (called by game_panel on stair transitions)
+    # ------------------------------------------------------------------
+
+    def play_music(self):
+        """Switch to overworld music immediately."""
+        if self._current_zone == "overworld" and pygame.mixer.music.get_busy():
+            return                      # already playing the right track
+        self._current_zone = "overworld"
+        self._start_music("overworld")
+
+    def play_menu_music(self):
+        """Main-menu theme (Crystal Fantasy). Loops for as long as the menu
+        is up, with no breath gap. It deliberately leaves _current_zone as
+        None so update() never touches it; the game's own play_music() /
+        play_cave_music() replace it the moment a game starts."""
+        if self._menu_music_on and pygame.mixer.music.get_busy():
+            return                      # already playing -- don't restart on re-entry
+        self._current_zone = None
+        self._in_breath    = False
+        self._breath_t     = 0.0
+        path = self.sound_dir / self.MENU_MUSIC
+        try:
+            pygame.mixer.music.load(path)
+            pygame.mixer.music.set_volume(self._music_volume)
+            pygame.mixer.music.play(-1)  # loop forever
+            self._menu_music_on = True
+        except Exception as e:
+            # Don't fail silently: a wrong file name or an unsupported format
+            # shows up here in the console.
+            print(f"[menu music] could not play {path}: {e}")
+            self._menu_music_on = False
+
+    def play_cave_music(self):
+        """Switch to cave/dungeon music immediately."""
+        if self._current_zone == "cave" and pygame.mixer.music.get_busy():
+            return                      # already playing the right track
+        self._current_zone = "cave"
+        self._start_music("cave")
+
+    def set_music_volume(self, v: float):
+        self._music_volume = max(0.0, min(1.0, v))
+        try:
+            pygame.mixer.music.set_volume(self._music_volume)
+        except Exception:
+            pass
+
+    def set_sfx_volume(self, v: float):
+        self._sfx_volume = max(0.0, min(1.0, v))
+        self._set_sfx_volume(v)
+
+    def _set_sfx_volume(self, v: float):
+        sounds = [self.sfx_swing, self.sfx_damage, self.sfx_hitmonster,
+                  self.sfx_gameover, self.sfx_pickup, self.sfx_treasure,
+                  self.sfx_door, self.sfx_fanfare, self.sfx_break, self.sfx_place,
+                  self.sfx_drink, self.sfx_open_inv, self.sfx_item_break,
+                  self.sfx_splash, self.sfx_lava_pop, self.sfx_lava_hiss,
+                  self.sfx_lava_burn, self.sfx_lava_bucket]
+        for s in sounds:
+            if s:
+                try: s.set_volume(v)
+                except Exception: pass
+        # Fire loop's audible channel volume is (sfx_volume * distance
+        # falloff) — re-applied every update_fire_ambience() call, so a
+        # settings change mid-loop takes effect on the very next frame
+        # rather than needing the fire to restart.
+        self._apply_fire_channel_volume()
+        self._apply_lava_channel_volume()
+
+    def stop_music(self):
+        """Stop all music (e.g. game-over / victory)."""
+        try:
+            pygame.mixer.music.stop()
+        except Exception:
+            pass
+        self._current_zone = None
+        self._menu_music_on = False
+        self._in_breath    = False
+        self._breath_t     = 0.0
+
+    # ------------------------------------------------------------------
+    # SPATIAL AUDIO -- one shared model for every sound that has a place
+    # in the world (Minecraft-style):
+    #   * LOUDNESS falls with distance: full volume inside `full` tiles,
+    #     eased down to silence at `max` tiles (see _distance_falloff).
+    #   * PANNING: a sound to your left comes out of the left speaker more,
+    #     to your right the right one (see _pan_from_dx / _pan_gains).
+    # Sounds the player makes on themself (their own swing, drinking,
+    # pickups, UI clicks, getting hurt, music) are NOT positional and play
+    # at normal volume via the plain play_*() helpers.
+    #
+    # game_panel calls set_listener() once per frame, then anything that
+    # happens in the world calls play_at("key", x_px, y_px) with the
+    # SOURCE's position in the same pixel coordinates as player.rect.
+    # ------------------------------------------------------------------
+
+    # key -> (sound attribute, full-volume radius in tiles, silent beyond in tiles)
+    SPATIAL_PROFILES = {
+        "swing": ("sfx_swing",      2.0, 9.0),    # mob / villager weapon swing
+        "hit":   ("sfx_hitmonster", 2.0, 10.0),   # a blow landing on a mob
+        "hurt":  ("sfx_damage",     2.0, 10.0),   # a villager / non-player getting hurt
+        "door":  ("sfx_door",       2.0, 12.0),   # door opening / closing
+        "break": ("sfx_break",      2.0, 14.0),
+        "place": ("sfx_place",      2.0, 14.0),
+        "chest": ("sfx_treasure",   2.0, 12.0),
+        "pickup": ("sfx_pickup",    2.0, 10.0),
+        "lava_pop":  ("sfx_lava_pop",  1.5, 9.0),    # a bubble bursting on a lava pool
+        "lava_hiss": ("sfx_lava_hiss", 2.0, 12.0),   # water met lava (obsidian / cobblestone)
+        "lava_burn": ("sfx_lava_burn", 2.0, 12.0),   # an item / mob burning up in lava
+        "splash": ("sfx_splash",    1.0, 6.0),    # something entering / leaving water (short range: a
+                                                  # lake full of mobs must not be heard across the map)
+    }
+
+    PAN_RANGE_TILES = 8.0    # a source this many tiles (or more) to one side = hard pan
+    PAN_STRENGTH    = 0.65   # how much the far ear is turned down at hard pan
+                             # (never fully 0, so a far-left sound is still heard a little on the right)
+
+    def set_listener(self, x_px: float, y_px: float, tile_size: float):
+        """Tell the sound system where the player is (pixels, same frame as
+        entity rects) and how big a tile is. Call once per frame."""
+        self._listener = (x_px, y_px, max(1.0, float(tile_size)))
+
+    def _offset_tiles(self, x_px: float, y_px: float):
+        """(dx, dy) in TILES from the listener to a world-pixel position;
+        (0, 0) if no listener has been set yet."""
+        if self._listener is None:
+            return 0.0, 0.0
+        lx, ly, ts = self._listener
+        return (x_px - lx) / ts, (y_px - ly) / ts
+
+    @classmethod
+    def _pan_from_dx(cls, dx_tiles: float) -> float:
+        return max(-1.0, min(1.0, dx_tiles / cls.PAN_RANGE_TILES))
+
+    @classmethod
+    def _pan_gains(cls, pan: float):
+        """(left, right) gain multipliers for pan in -1 (left) .. +1 (right)."""
+        left  = 1.0 - max(0.0,  pan) * cls.PAN_STRENGTH
+        right = 1.0 - max(0.0, -pan) * cls.PAN_STRENGTH
+        return left, right
+
+    def _play_spatial(self, sound, vol: float, pan: float = 0.0):
+        """Play `sound` once on its own channel at distance-volume `vol`
+        (0..1, already attenuated) with stereo `pan`, scaled by the global
+        sfx volume. Compensates for a Sound's own volume (set by
+        set_sfx_volume) so the sfx slider is never applied twice."""
+        if sound is None or vol <= 0.0:
+            return
+        try:
+            channel = sound.play()
+            if channel is None:
+                return
+            base = sound.get_volume() or 1.0
+            eff  = vol * self._sfx_volume / base
+            l, r = self._pan_gains(pan)
+            channel.set_volume(min(1.0, eff * l), min(1.0, eff * r))
+        except Exception:
+            pass
+
+    def play_at(self, key: str, x_px: float, y_px: float):
+        """Play a world sound (a key of SPATIAL_PROFILES) as heard from the
+        listener: quieter with distance, panned toward its side, silent when
+        too far away. (x_px, y_px) is the SOURCE's position in pixels."""
+        prof = self.SPATIAL_PROFILES.get(key)
+        if prof is None:
+            return
+        attr, full, far = prof
+        dx, dy = self._offset_tiles(x_px, y_px)
+        vol = self._distance_falloff((dx * dx + dy * dy) ** 0.5, full, far)
+        self._play_spatial(getattr(self, attr, None), vol, self._pan_from_dx(dx))
+
+    # ------------------------------------------------------------------
+    # Fire ambience — looping crackle, volume follows distance to the
+    # nearest active campfire / burning furnace (Minecraft-style: strong
+    # up close, fades out smoothly, silent past MAX_RANGE_TILES).
+    # ------------------------------------------------------------------
+
+    # Tuned in TILES so the range stays consistent across display scales
+    # (tile_size itself changes with scale — game_panel converts pixel
+    # distance to tiles before calling update_fire_ambience).
+    FIRE_FULL_VOLUME_TILES = 1.2   # standing this close or closer = max volume
+    FIRE_MAX_RANGE_TILES   = 7.0   # completely inaudible past this distance
+    FIRE_VOLUME_SMOOTH_RATE = 4.0  # how fast volume chases its target (per second) —
+                                    # avoids a per-frame snap that reads as a stutter
+                                    # when walking steadily toward/away from a fire.
+
+    # Same falloff SHAPE as fire, tuned separately for a one-shot mob
+    # sound rather than a continuous ambient loop: a bit more generous
+    # on both ends, since a single bleat needs to still read as audible
+    # even a little further off, not just up in your face.
+    SHEEP_FULL_VOLUME_TILES = 2.0
+    SHEEP_MAX_RANGE_TILES   = 10.0
+    COW_FULL_VOLUME_TILES   = 2.0
+    COW_MAX_RANGE_TILES     = 12.0   # a moo carries a bit farther than a bleat
+
+    @staticmethod
+    def _distance_falloff(distance_tiles: float, full_volume_tiles: float,
+                           max_range_tiles: float) -> float:
+        """0.0-1.0 volume for a given distance in tiles, given this
+        source's own (full_volume, max_range) tuning. Eased (not linear)
+        so it doesn't have a hard-edged "sound just cuts off" feeling at
+        the range boundary — full volume up close, quick initial
+        falloff, then a gentle tail into silence. Shared by every
+        distance-attenuated sound (fire, sheep, and anything future) —
+        see _fire_falloff / play_sheep_idle / play_sheep_hurt for the
+        per-sound wrappers that supply their own tuning."""
+        if distance_tiles <= full_volume_tiles:
+            return 1.0
+        if distance_tiles >= max_range_tiles:
+            return 0.0
+        span = max_range_tiles - full_volume_tiles
+        t = (distance_tiles - full_volume_tiles) / span
+        return (1.0 - t) ** 2
+
+    @classmethod
+    def _fire_falloff(cls, distance_tiles: float) -> float:
+        return cls._distance_falloff(distance_tiles, cls.FIRE_FULL_VOLUME_TILES,
+                                      cls.FIRE_MAX_RANGE_TILES)
+
+    def _apply_fire_channel_volume(self):
+        """Push self._fire_volume (0.0-1.0, already distance-attenuated)
+        scaled by the global sfx volume onto the actual channel. Safe to
+        call even if nothing is playing yet or the channel failed to
+        reserve — every step is wrapped."""
+        if self._fire_channel is None:
+            return
+        try:
+            v = self._fire_volume * self._sfx_volume
+            l, r = self._pan_gains(self._fire_pan)
+            self._fire_channel.set_volume(v * l, v * r)
+        except Exception:
+            pass
+
+    def update_fire_ambience(self, dt: float, nearest_distance_tiles: float | None,
+                             dx_tiles: float = 0.0):
+        """
+        Call once per frame with the distance (in TILES) from the player
+        to the nearest currently-active campfire or burning furnace, or
+        None if there isn't one in range / active at all right now.
+
+        Handles everything: starting the loop the first time a fire is
+        ever in range, smoothly ramping volume up as you approach and
+        down as you leave, and stopping playback entirely once volume
+        has faded all the way to silence (rather than leaving a
+        0-volume channel looping forever in the background).
+        """
+        if self.sfx_fire is None or self._fire_channel is None:
+            return
+
+        target = 0.0 if nearest_distance_tiles is None else self._fire_falloff(nearest_distance_tiles)
+        # Pan follows the nearest fire's side (smoothed like the volume, so
+        # walking past a campfire sweeps the sound across smoothly).
+        if nearest_distance_tiles is not None:
+            self._fire_pan += (self._pan_from_dx(dx_tiles) - self._fire_pan) * min(1.0, 8.0 * dt)
+
+        # Smoothly chase the target rather than snapping straight to it —
+        # frame-rate independent exponential approach (dt-scaled), so it
+        # feels the same at 30fps or 60fps and never overshoots.
+        if target != self._fire_volume:
+            rate = min(1.0, self.FIRE_VOLUME_SMOOTH_RATE * dt)
+            self._fire_volume += (target - self._fire_volume) * rate
+            if abs(target - self._fire_volume) < 0.003:
+                self._fire_volume = target   # snap the last tiny sliver — avoids
+                                              # an endless asymptotic crawl that
+                                              # never quite reaches 0 or 1.
+
+        # Start the loop lazily, only once actually needed — no point
+        # having it loop silently in the background the entire time
+        # there's no fire anywhere near the player.
+        if self._fire_volume > 0.0 and not self._fire_playing:
+            try:
+                self._fire_channel.play(self.sfx_fire, loops=-1)
+                self._fire_playing = True
+            except Exception:
+                pass
+
+        self._apply_fire_channel_volume()
+
+        # Once fully faded out, actually stop the channel instead of
+        # leaving a 0-volume loop running forever — cheaper, and means
+        # the very next time a fire comes back in range it restarts the
+        # crackle from the beginning rather than resuming mid-loop from
+        # wherever it silently was.
+        if self._fire_volume <= 0.0 and self._fire_playing:
+            try:
+                self._fire_channel.stop()
+            except Exception:
+                pass
+            self._fire_playing = False
+
+    def stop_fire_ambience(self):
+        """Hard-stop the fire loop immediately (e.g. game over, respawn,
+        leaving to the main menu) instead of letting it fade out."""
+        self._fire_volume = 0.0
+        if self._fire_channel is not None and self._fire_playing:
+            try:
+                self._fire_channel.stop()
+            except Exception:
+                pass
+        self._fire_playing = False
+
+    # ------------------------------------------------------------------
+    # Lava ambience -- the same smoothed, panned, reserved-channel loop as the fire
+    # crackle, but with its own range: you hear a pool bubbling from ~11 tiles away
+    # and it swells as you get close. (Minecraft: lava is audible well before you see it.)
+    # ------------------------------------------------------------------
+    LAVA_FULL_VOLUME_TILES = 2.5
+    LAVA_MAX_RANGE_TILES   = 11.0
+    LAVA_MAX_VOLUME        = 0.8
+
+    def _apply_lava_channel_volume(self):
+        if self._lava_channel is None:
+            return
+        try:
+            v = self._lava_volume * self._sfx_volume
+            l, r = self._pan_gains(self._lava_pan)
+            self._lava_channel.set_volume(v * l, v * r)
+        except Exception:
+            pass
+
+    def update_lava_ambience(self, dt: float, nearest_distance_tiles: float | None,
+                             dx_tiles: float = 0.0):
+        """Call once per frame with the distance (TILES) to the nearest lava, or None when
+        there is none in range.  Starts / fades / stops the loop by itself."""
+        if self.sfx_lava_loop is None or self._lava_channel is None:
+            return
+        if nearest_distance_tiles is None:
+            target = 0.0
+        else:
+            target = self.LAVA_MAX_VOLUME * self._distance_falloff(
+                nearest_distance_tiles, self.LAVA_FULL_VOLUME_TILES, self.LAVA_MAX_RANGE_TILES)
+            self._lava_pan += (self._pan_from_dx(dx_tiles) - self._lava_pan) * min(1.0, 8.0 * dt)
+        if target != self._lava_volume:
+            self._lava_volume += (target - self._lava_volume) * min(1.0, self.FIRE_VOLUME_SMOOTH_RATE * dt)
+            if abs(target - self._lava_volume) < 0.003:
+                self._lava_volume = target
+        if self._lava_volume > 0.0 and not self._lava_playing:
+            try:
+                self._lava_channel.play(self.sfx_lava_loop, loops=-1)
+                self._lava_playing = True
+            except Exception:
+                pass
+        self._apply_lava_channel_volume()
+        if self._lava_volume <= 0.0 and self._lava_playing:
+            try:
+                self._lava_channel.stop()
+            except Exception:
+                pass
+            self._lava_playing = False
+
+    def stop_lava_ambience(self):
+        """Hard-stop the lava loop (game over, respawn, back to the menu)."""
+        self._lava_volume = 0.0
+        if self._lava_channel is not None and self._lava_playing:
+            try:
+                self._lava_channel.stop()
+            except Exception:
+                pass
+        self._lava_playing = False
+
+    def play_lava_bucket(self):
+        """A bucket scooping up or pouring out lava (thick molten gurgle)."""
+        if self.sfx_lava_bucket is not None:
+            try: self.sfx_lava_bucket.play()
+            except Exception: pass
+
+    def play_lava_hiss(self):
+        """Non-positional hiss (e.g. you put yourself out in water)."""
+        if self.sfx_lava_hiss is not None:
+            try: self.sfx_lava_hiss.play()
+            except Exception: pass
+
+    def play_lava_burn(self):
+        """Non-positional sizzle (you catch fire / take burn damage)."""
+        if self.sfx_lava_burn is not None:
+            try: self.sfx_lava_burn.play()
+            except Exception: pass
+
+    # ------------------------------------------------------------------
+    # Sheep sounds — one-shot, distance-attenuated (see
+    # _distance_falloff above), NOT a continuously-adjusted channel like
+    # the fire loop: each call is a single discrete play (an idle
+    # bleat, or a yelp when hit), so volume only needs computing once,
+    # at the moment it's triggered. game_panel.py decides WHEN to call
+    # these (a per-sheep random timer for idle sounds — see sheep.py —
+    # the combat hit for hurt); this just decides how loud, given how
+    # far away it was at that moment.
+    #
+    # Uses the Channel returned by play() rather than Sound.set_volume()
+    # — the latter would set sfx_sheep_idle/hurt's DEFAULT volume
+    # globally, so two sheep at different distances bleating in the
+    # same frame would stomp on each other's volume. Per-channel volume
+    # keeps each play independent.
+    # ------------------------------------------------------------------
+
+    def _play_one_shot_positional(self, sound, distance_tiles: float,
+                                   full_volume_tiles: float, max_range_tiles: float,
+                                   dx_tiles: float = 0.0):
+        if sound is None:
+            return
+        vol = self._distance_falloff(distance_tiles, full_volume_tiles, max_range_tiles)
+        if vol <= 0.0:
+            return   # inaudible from here — not worth spending a channel on
+        self._play_spatial(sound, vol, self._pan_from_dx(dx_tiles))
+
+    def play_sheep_idle(self, distance_tiles: float, dx_tiles: float = 0.0):
+        """A sheep's occasional ambient bleat. Call with its distance
+        from the player, in tiles, at the moment it triggers (dx_tiles =
+        how far to the right of the player it is, negative = left)."""
+        self._play_one_shot_positional(self.sfx_sheep_idle, distance_tiles,
+                                        self.SHEEP_FULL_VOLUME_TILES,
+                                        self.SHEEP_MAX_RANGE_TILES, dx_tiles)
+
+    VILLAGER_VOICE_FULL_TILES = 3.0
+    VILLAGER_VOICE_MAX_RANGE_TILES = 9.0
+
+    def play_villager_huh(self, female: bool, distance_tiles: float, dx_tiles: float = 0.0):
+        """A villager's "huh?" -- random take of the right gender, quieter with distance."""
+        key = "female" if female else "male"
+        takes = self._villager_voices.get(key) or self._villager_voices.get("male" if female else "female")
+        if not takes:
+            return
+        choices = [t for t in takes if t is not self._villager_voice_last.get(key)] or takes
+        snd = random.choice(choices)
+        self._villager_voice_last[key] = snd
+        self._play_one_shot_positional(snd, distance_tiles,
+                                        self.VILLAGER_VOICE_FULL_TILES,
+                                        self.VILLAGER_VOICE_MAX_RANGE_TILES, dx_tiles)
+
+    # A bell is heard at full volume this close, and never quieter than
+    # BELL_MIN_VOLUME anywhere inside the area it covers -- so a bell on the
+    # far side of a village is still clearly audible at the edge of it.
+    BELL_FULL_VOLUME_TILES = 3.0
+    BELL_MIN_VOLUME = 0.3
+
+    def play_bell(self, distance_tiles: float, radius_tiles: float,
+                  in_area: bool = True, dx_tiles: float = 0.0):
+        """Ring a bell. `radius_tiles` is how far its sound carries (for a
+        village bell: just far enough to cover the whole village -- see
+        VillageManager.bell_area); `in_area` is False when the listener is
+        outside that area, which makes it inaudible. Within the area the
+        volume eases from full (close to the bell) down to BELL_MIN_VOLUME
+        at the very edge, so the whole area hears it but nothing beyond."""
+        snd = self.sfx_bell
+        if snd is None:
+            return
+        if distance_tiles <= self.BELL_FULL_VOLUME_TILES:
+            vol = 1.0
+        elif not in_area or distance_tiles >= radius_tiles:
+            vol = 0.0 if not in_area else self.BELL_MIN_VOLUME
+        else:
+            span = max(0.001, radius_tiles - self.BELL_FULL_VOLUME_TILES)
+            t = (distance_tiles - self.BELL_FULL_VOLUME_TILES) / span
+            vol = 1.0 - t * (1.0 - self.BELL_MIN_VOLUME)
+        if vol <= 0.0:
+            return
+        self._play_spatial(snd, vol, self._pan_from_dx(dx_tiles))
+
+    def play_sheep_hurt(self, distance_tiles: float, dx_tiles: float = 0.0):
+        """A sheep's hurt sound when hit. Same distance model as
+        play_sheep_idle — in practice this is nearly always melee
+        range (at or near full volume), since it only fires on a
+        successful hit, but it's still computed rather than hardcoded
+        for consistency (and in case a ranged weapon shows up later)."""
+        self._play_one_shot_positional(self.sfx_sheep_hurt, distance_tiles,
+                                        self.SHEEP_FULL_VOLUME_TILES,
+                                        self.SHEEP_MAX_RANGE_TILES, dx_tiles)
+
+    def play_cow_idle(self, distance_tiles: float, dx_tiles: float = 0.0):
+        """A cow's occasional ambient moo (also played when it is milked). Same
+        distance model as play_sheep_idle."""
+        self._play_one_shot_positional(self.sfx_cow_idle, distance_tiles,
+                                        self.COW_FULL_VOLUME_TILES,
+                                        self.COW_MAX_RANGE_TILES, dx_tiles)
+
+    def play_cow_hurt(self, distance_tiles: float, dx_tiles: float = 0.0):
+        """A cow's hurt sound when hit. Same distance model as play_sheep_hurt."""
+        self._play_one_shot_positional(self.sfx_cow_hurt, distance_tiles,
+                                        self.COW_FULL_VOLUME_TILES,
+                                        self.COW_MAX_RANGE_TILES, dx_tiles)
+
+    def play_animal_idle(self, kind: str, distance_tiles: float, dx_tiles: float = 0.0):
+        """Idle sound of a passive animal by its SOUND_KIND ('sheep' / 'cow')."""
+        if kind == "cow":
+            self.play_cow_idle(distance_tiles, dx_tiles)
+        else:
+            self.play_sheep_idle(distance_tiles, dx_tiles)
+
+    def play_animal_hurt(self, kind: str, distance_tiles: float, dx_tiles: float = 0.0):
+        """Hurt sound of a passive animal by its SOUND_KIND ('sheep' / 'cow')."""
+        if kind == "cow":
+            self.play_cow_hurt(distance_tiles, dx_tiles)
+        else:
+            self.play_sheep_hurt(distance_tiles, dx_tiles)
+
+    # ------------------------------------------------------------------
+    # Public: call every frame from game_panel.update()
+    # ------------------------------------------------------------------
+
+    def update(self, dt: float):
+        """
+        Must be called once per frame with the elapsed time in seconds.
+        Handles the 10-second breath pause then restarts the current track.
+        """
+        if self._current_zone is None:
+            return
+
+        if self._in_breath:
+            # Counting down the silence gap
+            self._breath_t -= dt
+            if self._breath_t <= 0.0:
+                self._start_music(self._current_zone)
+        else:
+            # Check whether the track just finished
+            if not pygame.mixer.music.get_busy():
+                self._in_breath = True
+                self._breath_t  = self.BREATH
+
+    # ------------------------------------------------------------------
+    # SFX helpers (unchanged)
+    # ------------------------------------------------------------------
+
+    def play_swing(self):
+        if self.sfx_swing is not None:
+            try: self.sfx_swing.play()
+            except Exception: pass
+
+    def play_damage(self):
+        if self.sfx_damage is not None:
+            try: self.sfx_damage.play()
+            except Exception: pass
+
+    def play_hitmonster(self):
+        if self.sfx_hitmonster is not None:
+            try: self.sfx_hitmonster.play()
+            except Exception: pass
+
+    def play_gameover(self):
+        if self.sfx_gameover is not None:
+            try: self.sfx_gameover.play()
+            except Exception: pass
+
+    def play_pickup(self):
+        if self.sfx_pickup is not None:
+            try: self.sfx_pickup.play()
+            except Exception: pass
+
+    def play_treasure(self):
+        if self.sfx_treasure is not None:
+            try: self.sfx_treasure.play()
+            except Exception: pass
+
+    def play_door(self):
+        if self.sfx_door is not None:
+            try: self.sfx_door.play()
+            except Exception: pass
+
+    def play_fanfare(self):
+        if self.sfx_fanfare is not None:
+            try: self.sfx_fanfare.play()
+            except Exception: pass
+
+    def play_break(self):
+        """Hit sound for attacking a breakable wall/floor/tree/etc. —
+        played on every hit, not just the one that finishes the break."""
+        if self.sfx_break is not None:
+            try: self.sfx_break.play()
+            except Exception: pass
+
+    def play_item_break(self):
+        """Played when a tool or armor piece wears out and breaks, or a held
+        torch burns out (Minecraft's item-break sound). Separate from
+        play_break(), which is the per-hit sound for breaking blocks."""
+        if self.sfx_item_break is not None:
+            try: self.sfx_item_break.play()
+            except Exception: pass
+
+    def play_place(self):
+        """Played once whenever a block/object (wall, floor tile, torch,
+        chest, rail, station, door, ...) is successfully placed down."""
+        if self.sfx_place is not None:
+            try: self.sfx_place.play()
+            except Exception: pass
+
+    def play_drink(self):
+        """Gulp sound for drinking a potion."""
+        if self.sfx_drink is not None:
+            try: self.sfx_drink.play()
+            except Exception: pass
+
+    def play_splash(self):
+        """Water splash: a bucket scooping up or pouring out water."""
+        if self.sfx_splash is not None:
+            try: self.sfx_splash.play()
+            except Exception: pass
+
+    def play_open_inventory(self):
+        """Played when the player's inventory is opened."""
+        if self.sfx_open_inv is not None:
+            try: self.sfx_open_inv.play()
+            except Exception: pass
