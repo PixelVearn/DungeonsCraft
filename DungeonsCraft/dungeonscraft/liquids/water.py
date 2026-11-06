@@ -493,6 +493,8 @@ class WaterSim:
                 self.flow[c] = lvl
                 if w.rows[y][x] == HOLE:   # (bare floor was never a pit: no fill splash)
                     self.splash(w, x, y)   # (the splash cell also gives swimmers a surge shove)
+                else:
+                    changed.append(c)      # flooded floor: repaint it as water (no splash to do it)
                 flooded_set_changed = True
 
         # 3. drain tip first; also forget cells that are no longer holes

@@ -118,7 +118,8 @@ class WorldMap:
         self._water_dirty.extend(cells)
         # a flooded floor tile also changes the shore bands of the liquid tiles around it
         self._water_dirty.extend((x + dx, y + dy) for (x, y) in cells
-                                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+                                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1),
+                                                (1, 1), (1, -1), (-1, 1), (-1, -1)))
         self._invalidate_wall_cache()
 
     def rebuild_blocked(self):
@@ -459,7 +460,7 @@ class WorldMap:
         wd, self._water_dirty = self._water_dirty, []
         if len(rows) != L.nrows:
             return False
-        changed = list(wd)
+        changed = []
         rows_replaced = 0
         for ty, old in L.row_refs:
             new = rows[ty]
@@ -482,6 +483,10 @@ class WorldMap:
         for tx, ty in set(changed):
             self._paint_layer(L, tx - 2, tx + 3, ty - 2, ty + 3,
                               tileset, wall_type, autotiler, fuse)
+        # liquid look changed: just those cells (their neighbours are already in the list),
+        # one tile each -- a big flood no longer repaints thousands of tiles per step
+        for tx, ty in set(wd) - set(changed):
+            self._paint_layer(L, tx, tx + 1, ty, ty + 1, tileset, wall_type, autotiler, fuse)
         L.wall_sig = sig
         L.gen = self._layer_gen
         self._layer_snapshot_rows(L)
