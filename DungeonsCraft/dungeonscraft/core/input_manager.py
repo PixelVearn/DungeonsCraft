@@ -98,6 +98,11 @@ def angle_to_dir(angle_deg: float) -> str:
 
 
 # ── Custom cursor ─────────────────────────────────────────────────────────────
+# Menus and every other non-gameplay screen draw the cursor at a FIXED x4 (16px art -> 64px).
+# Only the gameplay view follows the "display scale" setting (1..4): draw(..., scaled=True).
+CURSOR_SCALE = 4
+
+
 class GameCursor:
     """
     Loads Mouse_Cursor1.png from the objects folder and draws it at the
@@ -105,9 +110,12 @@ class GameCursor:
     with pygame primitives if the file is missing.
     """
 
-    def __init__(self, objects_dir: Path, scale: int = 1):
-        self._img: Optional[pygame.Surface] = None
+    def __init__(self, objects_dir: Path, scale: int = CURSOR_SCALE):
+        # `scale` = the display scale: used ONLY for the in-game cursor (draw(scaled=True)).
+        self._img: Optional[pygame.Surface] = None          # fixed x4 (menus, everything else)
         self._hotspot = (0, 0)   # pixel offset from image top-left to the tip
+        self._img_game: Optional[pygame.Surface] = None     # follows the display scale (gameplay)
+        self._hotspot_game = (0, 0)
         self._scale = scale
 
         cursor_path = objects_dir / "Mouse_Cursor1.png"
@@ -116,25 +124,32 @@ class GameCursor:
                 raw = pygame.image.load(str(cursor_path)).convert_alpha()
                 src_w = raw.get_width()   # original pixels (16)
                 src_h = raw.get_height()  # original pixels (16)
-                dst_w = src_w * scale
-                dst_h = src_h * scale
+                dst_w = src_w * CURSOR_SCALE
+                dst_h = src_h * CURSOR_SCALE
                 self._img = pygame.transform.scale(raw, (dst_w, dst_h))
                 # This is a crosshair — the aiming point is dead centre.
                 # Centre of a 16x16 image = pixel 7 (0-based), scaled up.
                 self._hotspot = (dst_w // 2, dst_h // 2)
+                gs = max(1, int(scale))
+                gw, gh = src_w * gs, src_h * gs
+                self._img_game = (self._img if gs == CURSOR_SCALE
+                                  else pygame.transform.scale(raw, (gw, gh)))
+                self._hotspot_game = (gw // 2, gh // 2)
             except Exception as e:
                 print(f"[Cursor] failed to load {cursor_path}: {e}")
 
         # Hide the system cursor — we draw our own
         pygame.mouse.set_visible(False)
 
-    def draw(self, surface: pygame.Surface):
+    def draw(self, surface: pygame.Surface, scaled: bool = False):
+        """scaled=True (gameplay view): size follows the display scale.  Default (menus and
+        everything else): fixed x4."""
         mx, my = pygame.mouse.get_pos()
         if self._img:
-            # Hotspot is the tip of the cursor arrow — top-left pixel of the image.
-            # Subtract hotspot so the click point lines up with the visible tip.
-            surface.blit(self._img,
-                         (mx - self._hotspot[0], my - self._hotspot[1]))
+            img, hot = ((self._img_game, self._hotspot_game) if scaled
+                        else (self._img, self._hotspot))
+            # Subtract the hotspot (the crosshair centre) so the click point lines up.
+            surface.blit(img, (mx - hot[0], my - hot[1]))
         else:
             # Fallback arrow — tip is exactly at (mx, my)
             pts = [
@@ -368,8 +383,8 @@ class InputManager:
         self._hotbar_slot_keys.clear()
         return v
 
-    def draw_cursor(self, surface: pygame.Surface):
-        self.cursor.draw(surface)
+    def draw_cursor(self, surface: pygame.Surface, scaled: bool = False):
+        self.cursor.draw(surface, scaled)
 
     # ── Rebinding ─────────────────────────────────────────────────────
 

@@ -11636,4 +11636,4 @@ class GamePanel:
 
         # Draw custom cursor last so it's always on top of everything
         if hasattr(self, 'input_manager'):
-            self.input_manager.draw_cursor(self.screen)
+            self.input_manager.draw_cursor(self.screen, scaled=True)   # gameplay: follows display scale
