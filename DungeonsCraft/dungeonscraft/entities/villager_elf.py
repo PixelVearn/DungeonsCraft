@@ -346,6 +346,7 @@ class VillagerElf(Elf):
     GUARD_ARMOR_SET = {"helmet": "iron_helmet", "chestplate": "iron_chestplate",
                        "leggings": "iron_leggings", "boots": "iron_boots"}
     GUARD_KNOCKBACK_MUL = 0.35     # armour + a firm stance: a touch barely moves a guard
+    GUARD_KNOCK_MAX_S = 0.04       # longest a hit can stun a guard (see apply_knockback)
     GUARD_APPROACH_MUL = 1.25      # a guard closing in on a mob moves a little quicker than on patrol
     GUARD_TARGET_GRACE_S = 1.5     # a mob that slips out of sight for a moment (corner, door, a hop
                                    # behind a prop) is still hunted this long; without it the guard
@@ -745,10 +746,13 @@ class VillagerElf(Elf):
                 self._fight_hit_me = True
             elif self._fight_target is None or not self._fight_hit_me:
                 self._revenge_mob = attacker
-        if landed and self.is_guard and swing[0] and attacker is not PLAYER and attacker is not None:
-            # A guard does not drop its dagger because a slime touched it: monsters'
-            # hits no longer knock the swing out (that used to cancel the strike before
-            # it landed, again and again, until the guard was dead without ever hitting).
+        if landed and self.is_guard and swing[0]:
+            # A guard does not drop its dagger because something hit it: no hit knocks the swing
+            # out (that used to cancel the strike before it landed, again and again, until the
+            # guard was dead without ever hitting).  This now includes the PLAYER's hits: a sword
+            # swings every 0.25 s but a hit also reset the guard's attack cooldown to >= 0.35 s,
+            # so a player who kept hitting a guard stun-locked it -- it stood there taking hits
+            # and never swung back.
             self.attacking, self._attack_t, self._attack_hit_done, self._attack_cd_t = swing
         if landed:
             if self.manager is not None:
@@ -767,6 +771,11 @@ class VillagerElf(Elf):
     def apply_knockback(self, direction, strength: float = 4.5, time: float = 0.12):
         if self.is_guard:
             strength *= self.GUARD_KNOCKBACK_MUL     # shoved a little, never sent flying mid-fight
+            # ...and never frozen for long.  A hit used to stun a guard for the full 0.12 s while the
+            # player's sword lands every 0.25 s: the guard was shoved back ~5 px per hit, had barely
+            # 0.13 s to walk ~4 px forward again, so it stood in front of the player taking hits
+            # and never got close enough to swing.  A short stagger keeps it in the fight.
+            time = min(time, self.GUARD_KNOCK_MAX_S)
         super().apply_knockback(direction, strength, time)
 
     def die_of_poison(self) -> None:

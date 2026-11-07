@@ -271,7 +271,15 @@ class MeleeMonster(Monster):
                 and self._dry_line_to(point)          # don't cut straight across a pond; path round it
                 and has_line_of_sight(my_tile[0], my_tile[1], tile[0], tile[1], is_blocked_tile)))
         if can_steer:
-            return self._steer_toward(dt, point)
+            move = self._steer_toward(dt, point)
+            if move.length_squared() == 0 and not crowded and not flank and self._slot_side in _SIDE_VECTORS:
+                # "Arrived" at the spot (steering stops within ~2 px of it) but the strike check above
+                # still says out of reach.  At a small display scale (tiles of 16 px, bodies of 7 px) the
+                # spot is only ~2 px inside striking range, so the 2 px arrival tolerance can leave the
+                # mob parked just OUT of reach: it stood in front of its target forever, taking hits
+                # and never swinging.  Close in along the swing axis until the strike check passes.
+                move = -pygame.Vector2(_SIDE_VECTORS[self._slot_side])
+            return move
 
         self._steer_check_t = 0.0
         return self._follow_path_to(dt, tile, tile_w, tile_h, is_blocked_tile, reachable_check)
