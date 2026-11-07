@@ -5355,6 +5355,10 @@ class GamePanel:
             if kind == "ignite":
                 self.particles.spawn_burst(cx, cy, "burn", 6)
                 self.sound.play_at("lava_burn", cx, cy)
+            elif kind == "scorch":                  # wood floor burns away / grass is scorched
+                self._lava_convert(x, y, obj)       # obj = the new floor char; persisted
+                self.particles.spawn_burst(cx, cy, "smoke", 6)
+                self.sound.play_at("lava_burn", cx, cy)
             else:                                   # "burnt": it is gone
                 pos = (x, y)
                 world.objects.pop(pos, None)

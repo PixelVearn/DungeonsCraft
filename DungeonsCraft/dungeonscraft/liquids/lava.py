@@ -75,6 +75,13 @@ BURN_TICK = 1.5             # seconds between burn damage ticks
 BURN_DAMAGE = 1
 LAMP_SPACING = 2            # a light only every ~2 tiles inside a big pool (speed)
 FIRE_TICK = 1.0             # seconds between fire-spread rolls
+# -- floors lava burns ------------------------------------------------------------------------
+# Lava lying on a flammable floor burns it down to bare dirt: wood floor "N" burns away,
+# grass "." is scorched.  Everything else RESISTS lava -- stone floor "O" (even under a lava
+# SOURCE), sand "x", road "9" and dirt "M" are never changed.
+FLOOR_BURNS = {"N": "M", ".": "M"}
+FLOOR_BURN_CHANCE = 0.35    # per fire tick (1 s), per flammable floor tile that lava lies on
+
 FIRE_IGNITE_CHANCE = 0.50   # chance per roll that a flammable thing touching lava catches fire
                             # (every flammable neighbour rolls on its own: a tree next to lava
                             # is alight within a few seconds, wherever it is in a big pool)
@@ -326,6 +333,12 @@ class LavaSim:
                 if self.rng.random() < FIRE_IGNITE_CHANCE:
                     self.burning[pos] = self.rng.uniform(*BURN_OUT_TIME)
                     out.append(("ignite", pos[0], pos[1], objects[pos]))
+            # flammable FLOOR under flowing lava (a lava source only ever sits on a lava tile)
+            rows = world.rows
+            for (x, y) in sorted(self.flow):
+                to = FLOOR_BURNS.get(rows[y][x])
+                if to is not None and self.rng.random() < FLOOR_BURN_CHANCE:
+                    out.append(("scorch", x, y, to))
         return out
 
     # ── internals ─────────────────────────────────────────────────────
