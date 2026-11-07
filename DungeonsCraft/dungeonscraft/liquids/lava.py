@@ -49,7 +49,7 @@ from collections import deque
 
 import pygame
 
-from dungeonscraft.liquids import water
+from dungeonscraft.liquids import water, fragile
 
 LAVA = "A"
 OBSIDIAN = "Q"
@@ -110,7 +110,7 @@ def can_pour_into(world, x: int, y: int) -> bool:
     flowing cell -- but never into a hole that holds water or has an object."""
     if not (0 <= x < world.w and 0 <= y < world.h):
         return False
-    if world.rows[y][x] != HOLE or (x, y) in world.objects:
+    if world.rows[y][x] != HOLE or water.object_blocks(world, x, y, fragile.lava_destroys()):
         return False
     return not water.is_water(world, x, y)
 
@@ -149,11 +149,14 @@ def compute_target(world) -> dict:
     water_flow = getattr(world, "flow", {})
     existing = getattr(world, "lava_flow", {})
     open_src = getattr(world, "liquid_src", ())
+    kills = fragile.lava_destroys()
 
     def open_cell(x, y):
-        """Lava may flood this cell: no block sits in it, water has not got there first,
+        """Lava may flood this cell: no solid block sits in it (a torch / flower / rail is just
+        destroyed), water has not got there first,
         and (for a NEW cell) it does not touch water -- they meet as stone instead."""
-        if (x, y) in objects or (x, y) in water_flow:
+        obj = objects.get((x, y))
+        if (obj is not None and obj not in kills) or (x, y) in water_flow:
             return False
         return (x, y) in existing or not _next_to_water(world, x, y)
 
@@ -201,6 +204,7 @@ class LavaSim:
         self._acc = 0.0
         self._acc_i = 0.0
         self._acc_fire = 0.0
+        self._destroy = None
         self._dirty = True
         self._obj_n = -1                 # len(world.objects) last seen (a block placed / mined)
         self._clock = 0.0
@@ -254,7 +258,7 @@ class LavaSim:
         return [c for c in self.cells_for(world)
                 if (c[0] - tx) ** 2 + (c[1] - ty) ** 2 <= r2]
 
-    def update(self, world, dt: float, convert, place_rock=None) -> list:
+    def update(self, world, dt: float, convert, place_rock=None, destroy=None) -> list:
         """Advance the lava.  `convert(x, y, ch)` must set + persist a tile.
         `place_rock(x, y)` puts a rock-wall block on a hole (the generator's stone); without
         it the cell is turned into a "#" tile instead.
@@ -263,6 +267,8 @@ class LavaSim:
         if world is None:
             return events
         self._clock += dt
+        if destroy is not None:
+            self._destroy = destroy      # callback(x, y, symbol): lava reached a torch / flower / rail
         world.lava_flow = self.flow
         if world.rows is not self._rows_obj:
             self._hard_reset(world)
@@ -409,9 +415,14 @@ class LavaSim:
             lvl = self.flow[c]
             feeds = lvl > 1 and any(self.flow.get((x + dx, y + dy), -1) == lvl - 1
                                     for dx, dy in _N4)
-            if world.rows[y][x] not in water.FLOODABLE or not feeds or c in world.objects:
+            if (world.rows[y][x] not in water.FLOODABLE or not feeds
+                    or water.object_blocks(world, x, y, fragile.lava_destroys())):
                 del self.flow[c]
                 changed.append(c)
+        if self._destroy is not None:             # lava reached torches, levers, flowers, rails ...
+            kills = fragile.lava_destroys()
+            for c in [c for c in self.flow if world.objects.get(c) in kills]:
+                self._destroy(c[0], c[1], world.objects[c])
         if changed:
             world.mark_water_dirty(changed)
             world.rebuild_blocked()

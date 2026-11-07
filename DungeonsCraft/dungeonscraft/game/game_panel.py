@@ -47,6 +47,7 @@ from dungeonscraft.gameplay import anvil_repair
 from dungeonscraft.liquids import water
 from dungeonscraft.liquids import lava
 from dungeonscraft.liquids import swim
+from dungeonscraft.liquids import fragile as lava_fragile   # which objects water / lava wipe away
 from dungeonscraft.gameplay import crafting
 from dungeonscraft.entities import pathfinding
 from dungeonscraft.gameplay import slot_rules
@@ -5123,7 +5124,7 @@ class GamePanel:
             return water.is_source(self.world, tx, ty) or lava.is_source(self.world, tx, ty)
         if item_name == "lava_bucket":
             return (lava.can_pour_into(self.world, tx, ty)
-                    or water.can_pour_on_ground(self.world, tx, ty))
+                    or water.can_pour_on_ground(self.world, tx, ty, lava_fragile.lava_destroys()))
         # water: into a hole, onto bare ground, or straight onto a lava source (-> obsidian)
         return (water.can_pour_into(self.world, tx, ty)
                 or water.can_pour_on_ground(self.world, tx, ty)
@@ -5171,6 +5172,8 @@ class GamePanel:
         if not (water.can_pour_into(self.world, tx, ty)
                 or water.can_pour_on_ground(self.world, tx, ty)):
             return
+        if (tx, ty) in self.world.objects:               # a torch / flower / campfire there: washed away
+            self._liquid_destroy_object(tx, ty, "water")
         self.world.lava_flow.pop((tx, ty), None)       # water replaces flowing lava in this hole
         self.lava.poke()
         shown = water.is_flowing(self.world, tx, ty) and (tx, ty) not in self.water.hold
@@ -5190,9 +5193,74 @@ class GamePanel:
         self.sound.play_splash()
         self.player.start_placing()
 
+    # ── Liquids wipe things away (see liquids/fragile.py) ─────────────────
+    def _water_wash(self, x: int, y: int, sym: str):
+        """Flowing / poured water reached a torch, lever, rail, flower, sapling or campfire."""
+        self._liquid_destroy_object(x, y, "water")
+
+    def _lava_destroy(self, x: int, y: int, sym: str):
+        """Lava reached a torch, lever, rail, flower or sapling."""
+        self._liquid_destroy_object(x, y, "lava")
+
+    def _liquid_destroy_object(self, x: int, y: int, liquid: str):
+        """Minecraft: water breaks torches, levers, rails, saplings, flowers... and they DROP as
+        items (it also puts a campfire out); lava destroys them with a hiss and no drop."""
+        world = self.world
+        pos = (x, y)
+        if world is None:
+            return
+        sym = world.objects.get(pos)
+        if sym is None:
+            return
+        ts = self.tile_size
+        cx, cy = x * ts + ts // 2, y * ts + ts // 2
+        kind = break_kind_for_symbol(sym)
+        del world.objects[pos]
+        wkey = self._wkey(pos)
+        self._object_hp.pop(wkey, None)
+        self._object_hit_ms.pop(wkey, None)
+        tracked = self._placed_torch_seconds_remaining.pop((x, y, self.current_depth), None)
+        if liquid == "water":
+            drops = []
+            if sym == "Ck":                              # cauldron on a campfire: both come loose
+                drops = [("campfire", 1), ("cauldron", 1)]
+            elif kind in BREAK_DROPS:
+                drops = [BREAK_DROPS[kind]]
+            for name, count in drops:
+                self._spawn_item_drop(name, count, cx, cy,
+                                      torch_seconds_remaining=tracked if name == "torch" else None)
+            self.particles.spawn_burst(cx, cy, kind or "smoke", 4)
+            self.sound.play_splash()
+        else:
+            self.particles.spawn_burst(cx, cy, "smoke", 10)
+            self.sound.play_at("lava_hiss", cx, cy)
+        world.rebuild_blocked()
+
+    def _drop_wall_mount(self, pos: tuple):
+        """The wall a torch / lever / sign / bell was mounted on is gone (burnt by lava): like
+        Minecraft the decoration pops off as an item instead of floating on bare floor."""
+        world = self.world
+        sym = world.wall_torches.get(pos) if world is not None else None
+        if sym is None:
+            return
+        kind = break_kind_for_symbol(sym)
+        wkey = self._wkey(pos)
+        del world.wall_torches[pos]
+        self._object_hp.pop(wkey, None)
+        self._bell_ring_time.pop(wkey, None)
+        if kind == "sign":
+            self._sign_text.pop(wkey, None)
+            self.villages.release_sign(wkey)
+        tracked = self._placed_torch_seconds_remaining.pop((pos[0], pos[1], self.current_depth), None)
+        if kind in BREAK_DROPS:
+            name, count = BREAK_DROPS[kind]
+            ts = self.tile_size
+            self._spawn_item_drop(name, count, pos[0] * ts + ts // 2, pos[1] * ts + ts // 2,
+                                  torch_seconds_remaining=tracked if name == "torch" else None)
+
     def _tick_water(self, dt: float):
         self._sync_open_sources()
-        self.water.update(self.world, dt, self._water_convert)
+        self.water.update(self.world, dt, self._water_convert, wash=self._water_wash)
 
     # ── Lava (see lava.py) ───────────────────────────────────────────────
     def _lava_convert(self, x: int, y: int, ch: str):
@@ -5243,10 +5311,13 @@ class GamePanel:
         if tile is None:
             return
         tx, ty = tile
+        soft = lava_fragile.lava_destroys()
         if not (lava.can_pour_into(self.world, tx, ty)
-                or water.can_pour_on_ground(self.world, tx, ty)):
+                or water.can_pour_on_ground(self.world, tx, ty, soft)):
             return
-        on_floor = water.can_pour_on_ground(self.world, tx, ty)
+        on_floor = water.can_pour_on_ground(self.world, tx, ty, soft)
+        if (tx, ty) in self.world.objects:               # a torch / flower there: lava destroys it
+            self._liquid_destroy_object(tx, ty, "lava")
         self.world.set_tile(tx, ty, lava.LAVA)
         if on_floor:                                   # poured on the floor: it flows over floors
             self._record_open_source(tx, ty, lava.LAVA)
@@ -5273,7 +5344,8 @@ class GamePanel:
         if world is None:
             return
         ts = self.tile_size
-        for kind, x, y in self.lava.update(world, dt, self._lava_convert, self._lava_place_rock):
+        for kind, x, y in self.lava.update(world, dt, self._lava_convert, self._lava_place_rock,
+                                           destroy=self._lava_destroy):
             self._lava_water_fx(x, y, kind)
 
         # fire spread: lava sets neighbouring trees / doors / fences / plants alight
@@ -5289,6 +5361,7 @@ class GamePanel:
                 wkey = self._wkey(pos)
                 self._object_hp.pop(wkey, None)
                 self._object_hit_ms.pop(wkey, None)
+                self._drop_wall_mount(pos)          # a torch / lever / sign on that wall pops off
                 world.rebuild_blocked()
                 self.particles.spawn_burst(cx, cy, "smoke", 12)
                 self.sound.play_at("lava_hiss", cx, cy)

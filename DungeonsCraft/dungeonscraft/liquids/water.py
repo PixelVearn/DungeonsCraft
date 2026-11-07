@@ -45,6 +45,8 @@ from pathlib import Path
 
 import pygame
 
+from dungeonscraft.liquids import fragile
+
 SRC = "~"
 HOLE = "H"
 MAX_FLOW = 7
@@ -122,18 +124,27 @@ def flow_dir(world, x: int, y: int):
     return step
 
 
+def object_blocks(world, x: int, y: int, soft) -> bool:
+    """Does an object stand here that a liquid cannot wipe away?  `soft` = the symbols that
+    liquid washes away (fragile.py): a torch / flower / rail does not block it."""
+    obj = world.objects.get((x, y))
+    return obj is not None and obj not in soft
+
+
 def can_pour_into(world, x: int, y: int) -> bool:
-    """A bucket of water can go into an empty or merely-flooded hole."""
+    """A bucket of water can go into an empty or merely-flooded hole (a torch, flower ... that
+    stands in it is washed away)."""
     return (0 <= x < world.w and 0 <= y < world.h
-            and world.rows[y][x] == HOLE and (x, y) not in world.objects)
+            and world.rows[y][x] == HOLE and not object_blocks(world, x, y, fragile.water_washes()))
 
 
-def can_pour_on_ground(world, x: int, y: int) -> bool:
+def can_pour_on_ground(world, x: int, y: int, soft=None) -> bool:
     """A bucket (water or lava) can also be poured straight onto bare ground: that tile
     becomes a source.  (Water still only FLOWS through holes, so it stays a pond unless
     you dig a trench next to it.)"""
+    soft = fragile.water_washes() if soft is None else soft
     return (inside(world, x, y) and world.rows[y][x] in GROUND
-            and (x, y) not in world.objects)
+            and not object_blocks(world, x, y, soft))
 
 
 def next_to_lava(world, x: int, y: int) -> bool:
@@ -205,12 +216,15 @@ def compute_target(world) -> dict:
     lava_flow = getattr(world, "lava_flow", {})
     existing = getattr(world, "flow", {})
     open_src = getattr(world, "liquid_src", ())
+    washes = fragile.water_washes()
 
     def open_cell(x, y):
-        """Water may flood this cell: no block sits in it, lava has not got there first,
+        """Water may flood this cell: no solid block sits in it (a torch, flower, rail ... does
+        not count, the water washes it away), lava has not got there first,
         and (for a NEW cell) it does not touch lava -- water never creeps up to lava, the
         two meet in a cell that turns to stone instead (see lava.py)."""
-        if (x, y) in objects or (x, y) in lava_flow:
+        obj = objects.get((x, y))
+        if (obj is not None and obj not in washes) or (x, y) in lava_flow:
             return False
         return (x, y) in existing or not next_to_lava(world, x, y)
 
@@ -243,6 +257,7 @@ class WaterSim:
         self._row_refs: list = []
         self._acc = 0.0
         self._floor_t = 0.0             # time since the floor puddle last grew a ring
+        self._wash = None               # callback(x, y, symbol): water reached a washable object
         self._dirty = True
         self._obj_n = -1                # len(world.objects) last seen: a block placed in / removed
         self._frames: list = []
@@ -273,9 +288,13 @@ class WaterSim:
         self._plan = None
         self._acc = max(self._acc, self.STEP * 0.5)
 
-    def update(self, world, dt: float, convert):
+    def update(self, world, dt: float, convert, wash=None):
+        """`wash(x, y, symbol)` (optional) is called for every washable object (torch, flower,
+        rail, campfire ...) that flowing water has reached: the caller removes it + drops it."""
         if world is None:
             return
+        if wash is not None:
+            self._wash = wash
         self._clock += dt
         world.flow, world.water_hold = self.flow, self.hold
         if world.rows is not self._rows_obj:
@@ -526,12 +545,16 @@ class WaterSim:
             lvl = self.flow[c]
             is_hole = w.rows[y][x] in FLOODABLE      # a hole, or floor an open source flooded
             feeds = lvl > 1 and any(self.flow.get((x + dx, y + dy), -1) == lvl - 1 for dx, dy in _N4)
-            if not is_hole or not feeds or c in w.objects:   # (a block built in the water ends it)
+            if not is_hole or not feeds or object_blocks(w, x, y, fragile.water_washes()):   # (a solid block built in the water ends it)
                 del self.flow[c]
                 self.hold.discard(c)
                 changed.append(c)
                 flooded_set_changed = True
 
+        if self._wash is not None:                   # water reached torches, flowers, rails, campfires...
+            washes = fragile.water_washes()
+            for c in [c for c in self.flow if w.objects.get(c) in washes]:
+                self._wash(c[0], c[1], w.objects[c])
         if changed:
             w.mark_water_dirty(changed)
         if flooded_set_changed:
