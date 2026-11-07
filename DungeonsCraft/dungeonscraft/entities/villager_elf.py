@@ -34,7 +34,7 @@ import hashlib
 
 import pygame
 
-from dungeonscraft.gameplay import trading
+from dungeonscraft.gameplay import crafting, trading
 from dungeonscraft.entities.melee_monster import MeleeMonster
 from dungeonscraft.entities.monster import PLAYER, Monster
 from dungeonscraft.entities.pathfinding import has_line_of_sight
@@ -52,7 +52,8 @@ PALETTES: dict[str, dict[str, tuple[int, int, int]]] = {
     "builder":    {"main": (160, 92, 42),  "light": (204, 128, 64),  "dark": (90, 48, 22),  "mid": (180, 108, 52)},
     "alchemist":  {"main": (56, 88, 164),  "light": (92, 128, 208),  "dark": (30, 46, 98),  "mid": (72, 108, 186)},
     "prospector": {"main": (150, 56, 46),  "light": (198, 86, 66),   "dark": (86, 30, 26),  "mid": (174, 70, 56)},
-    # (no "guard" entry on purpose: guards keep the elf's ORIGINAL sprite colours, like children)
+    # Guards wear iron armour: a bright polished-steel cloak (the smith's is a darker slate).
+    "guard":      {"main": (138, 150, 170), "light": (196, 206, 222), "dark": (78, 86, 102),  "mid": (166, 178, 196)},
     "commoner":   {"main": (176, 156, 128), "light": (216, 198, 166), "dark": (108, 92, 72), "mid": (196, 176, 146)},
     # (no "child" entry on purpose: babies keep the elf's ORIGINAL sprite colours, just smaller)
 }
@@ -338,7 +339,12 @@ class VillagerElf(Elf):
     ATTACK_COOLDOWN = 0.28
     STRIKE_ALIGN_TILES = 0.5       # forgiving aim: a slime a bit off-line is still struck
     GUARD_DAMAGE = 3               # a dagger jab: one hit kills a slime (3 HP), two kill an undead (5 HP)
-    GUARD_ARMOUR = 1               # points shaved off every hit a MONSTER lands on a guard
+    # Guards wear a full iron set (15 armour points).  A monster's hit goes through the game's real
+    # armour formula (crafting.apply_armor_reduction, the one the player's armour uses): an undead's
+    # 3-damage hit lands for 1 instead of 2, so a guard lasts about twice as long.  It used to be a
+    # flat "-1 per hit" with no armour on the sprite.  Trim the dict to give a guard less armour.
+    GUARD_ARMOR_SET = {"helmet": "iron_helmet", "chestplate": "iron_chestplate",
+                       "leggings": "iron_leggings", "boots": "iron_boots"}
     GUARD_KNOCKBACK_MUL = 0.35     # armour + a firm stance: a touch barely moves a guard
     GUARD_APPROACH_MUL = 1.25      # a guard closing in on a mob moves a little quicker than on patrol
     GUARD_TARGET_GRACE_S = 1.5     # a mob that slips out of sight for a moment (corner, door, a hop
@@ -669,7 +675,7 @@ class VillagerElf(Elf):
     def _apply_palette(self) -> None:
         pal = PALETTES.get(self.profession)
         if not pal and self.profession != "child":
-            # No palette (guards): show the ORIGINAL art. Must be set explicitly, not just
+            # No palette: show the ORIGINAL art. Must be set explicitly, not just
             # skipped: the profession is assigned after construction, so the frames may
             # still be another role's recolour (e.g. the commoner's) from before.
             self.frames, self.attack_frames, self.death_frames = self._pristine
@@ -729,7 +735,7 @@ class VillagerElf(Elf):
             return False
         self._last_attacker = attacker      # set first: _on_death (below) reads it
         if self.is_guard and not by_player:
-            amount = max(1, amount - self.GUARD_ARMOUR)      # armour: a monster's hit does a bit less
+            amount = crafting.apply_armor_reduction(amount, self.GUARD_ARMOR_SET)   # iron armour
         swing = (self.attacking, self._attack_t, self._attack_hit_done, self._attack_cd_t)
         landed = MeleeMonster.take_damage(self, amount, attacker)
         if landed and self.is_guard and attacker is not PLAYER and attacker is not None:

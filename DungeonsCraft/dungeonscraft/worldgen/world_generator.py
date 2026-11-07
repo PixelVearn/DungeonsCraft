@@ -94,7 +94,7 @@ def generate_world_layout(
 
     # --- Monsters ---
     if num_monsters is None:
-        num_monsters = monster_rng.randint(2, 4)
+        num_monsters = monster_rng.randint(1, 3)      # per new chunk (was 2-4: too many monsters)
 
     monster_placements: list[tuple[str, int, int]] = []
     monster_candidates = [

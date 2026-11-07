@@ -7981,13 +7981,14 @@ class GamePanel:
     # lets them resume — neither of which the one-time chunk placement
     # could ever express, since it never runs again.
 
-    MONSTER_SPAWN_INTERVAL_S = 8.0   # real seconds between spawn waves
-    MONSTER_SPAWN_ATTEMPTS_PER_WAVE = 6   # candidate points tried per wave —
+    # Tuned DOWN (was 8 s / 6 attempts / cap 40 / 0.25): that spawned far too many monsters.
+    MONSTER_SPAWN_INTERVAL_S = 20.0  # real seconds between spawn waves
+    MONSTER_SPAWN_ATTEMPTS_PER_WAVE = 3   # candidate points tried per wave —
     # most attempts fail some check (blocked tile, too close to the
     # player/another monster, lit), so trying several per wave keeps
     # the ACTUAL spawn rate reasonable even though most individual
     # attempts don't produce a monster.
-    MONSTER_SPAWN_POPULATION_CAP = 40   # hard ceiling on simultaneous
+    MONSTER_SPAWN_POPULATION_CAP = 18   # hard ceiling on simultaneous
     # live monsters this system will spawn INTO — well above what a
     # freshly-generated 3x3 chunk viewport typically holds (2-4 per
     # chunk x 9 chunks, per world_generator.py, so already up to ~36
@@ -8026,7 +8027,7 @@ class GamePanel:
     # DayNightClock.is_night) — this constant never applies underground,
     # matching how there's no sky/daylight down there to reduce against
     # in the first place.
-    DAYTIME_SPAWN_WAVE_CHANCE = 0.25
+    DAYTIME_SPAWN_WAVE_CHANCE = 0.15
 
     def _tick_monster_spawning(self, dt: float):
         """
