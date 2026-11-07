@@ -46,8 +46,10 @@ PLAZA = (19, 14)           # plaza centre (campfire)
 ROAD_Y = 14                # main east-west road row
 ROAD_X = 19                # main north-south road column
 
-VILLAGE_CHANCE = 0.20      # chance a grass chunk is a village candidate
-VILLAGE_SPACING = 2        # no two villages within this many chunks (Chebyshev)
+# Measured over 6 seeds: the old 0.20 / 2 gave one village per ~15 grass chunks (they felt like
+# one every 4-5 chunks); 0.06 / 4 gives one per ~40 (about 2.7x fewer, never closer than 5 chunks).
+VILLAGE_CHANCE = 0.06      # chance a grass chunk is a village candidate (was 0.20)
+VILLAGE_SPACING = 4        # no two villages within this many chunks (Chebyshev) (was 2)
 
 # slot name -> (x0, y0, x1, y1) inclusive region, and which road it faces
 _SLOTS = {
