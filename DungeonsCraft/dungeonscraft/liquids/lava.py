@@ -408,6 +408,7 @@ class LavaSim:
 
     def _step(self, world):
         target = compute_target(world)
+        pond = getattr(target, "pond", ())
         changed: list = []
         before = dict(self.flow)                 # feed from the PREVIOUS step only, so lava
         for c, lvl in target.items():            # advances exactly one ring per step
@@ -417,7 +418,8 @@ class LavaSim:
                 continue
             x, y = c
             fed = any(is_source(world, x + dx, y + dy) for dx, dy in _N4) or any(
-                before.get((x + dx, y + dy), 0) >= lvl + 1 for dx, dy in _N4)
+                before.get((x + dx, y + dy), 0) >= lvl + 1 for dx, dy in _N4) \
+                or (c in pond and water.pond_fed(world, c, before))
             if fed:
                 self.flow[c] = lvl
                 changed.append(c)

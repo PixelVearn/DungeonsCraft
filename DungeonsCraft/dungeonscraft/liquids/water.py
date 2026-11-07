@@ -169,6 +169,57 @@ def _holes(world):
 
 FLOODABLE = GROUND | {HOLE}      # cells a liquid can occupy (floors only for OPEN sources)
 
+# A pit that is wider than a 1-tile canal (it contains a 2x2 block of holes) is filled COMPLETELY
+# as soon as liquid reaches it.  Without this the level just runs out with distance and the far
+# corners of a big pit stay dry, which looks broken.  (A 1-wide trench keeps its reach limit.)
+POND_FILL_MAX = 400               # a connected pit bigger than this keeps the normal level decay
+
+
+class Target(dict):
+    """{(x, y): level} from flood(), plus `.pond` = the cells that were only filled because
+    they belong to a pit the liquid reached (their level is 1; see fill_ponds)."""
+    pond: frozenset = frozenset()
+
+
+def fill_ponds(world, target: Target, open_cell) -> None:
+    """Fill every pit (a connected group of holes containing a 2x2 block) that the liquid
+    already touches, so no corner of it is left dry.  New cells get level 1 and are listed in
+    target.pond (the sims let them spread one ring per step, from any flooded neighbour)."""
+    holes = {c for c in _holes(world) if open_cell(*c)}
+    pits = set()
+    for x, y in holes:
+        if (x + 1, y) in holes and (x, y + 1) in holes and (x + 1, y + 1) in holes:
+            pits.update(((x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)))
+    added = set()
+    seen = set()
+    for start in pits:
+        if start in seen:
+            continue
+        comp, q = [start], deque([start])
+        seen.add(start)
+        while q:                                   # one connected pit
+            cx, cy = q.popleft()
+            for dx, dy in _N4:
+                n = (cx + dx, cy + dy)
+                if n in pits and n not in seen:
+                    seen.add(n)
+                    comp.append(n)
+                    q.append(n)
+        if len(comp) > POND_FILL_MAX or not any(c in target for c in comp):
+            continue                               # liquid never got in (or it is a huge cavern)
+        for c in comp:
+            if c not in target:
+                target[c] = 1
+                added.add(c)
+    target.pond = frozenset(added)
+
+
+def pond_fed(world, c, before) -> bool:
+    """Is pit cell `c` next to liquid that already stands there (a source or a flooded cell)?"""
+    x, y = c
+    return any(before.get((x + dx, y + dy), 0) >= 1 or is_source(world, x + dx, y + dy)
+               for dx, dy in _N4)
+
 
 def flood(world, seeds: dict, max_flow: int, open_cell, floor_min: int = 1) -> dict:
     """Spread a liquid.  `seeds` = {(x, y): (level, floor_ok)}.  A cell may be a hole always;
@@ -177,7 +228,7 @@ def flood(world, seeds: dict, max_flow: int, open_cell, floor_min: int = 1) -> d
     A bare-floor cell is only entered while its level stays >= floor_min (limits how far a
     puddle spreads; holes are not limited).
     Returns {(x, y): level 1..max_flow}."""
-    target: dict = {}
+    target = Target()
     floor: dict = {}
     q = deque()
     for c, (lvl, fl) in seeds.items():
@@ -207,6 +258,8 @@ def flood(world, seeds: dict, max_flow: int, open_cell, floor_min: int = 1) -> d
             elif old == lvl - 1 and fl and not floor[(nx, ny)]:
                 floor[(nx, ny)] = True          # same strength, but this way can also cross floors
                 q.append((nx, ny))
+    if target:
+        fill_ponds(world, target, open_cell)
     return target
 
 
@@ -509,6 +562,7 @@ class WaterSim:
             self._row_refs = list(w.rows)
 
         target = compute_target(w)
+        pond = getattr(target, "pond", ())
         changed = []
         flooded_set_changed = False
 
@@ -528,7 +582,8 @@ class WaterSim:
             if w.rows[y][x] != HOLE and not floor_turn:
                 continue
             fed = count_sources(w, x, y) >= 1 or any(
-                before.get((x + dx, y + dy), 0) >= lvl + 1 for dx, dy in _N4)
+                before.get((x + dx, y + dy), 0) >= lvl + 1 for dx, dy in _N4) \
+                or (c in pond and pond_fed(w, c, before))
             if fed:
                 self.flow[c] = lvl
                 if w.rows[y][x] == HOLE:   # (bare floor was never a pit: no fill splash)

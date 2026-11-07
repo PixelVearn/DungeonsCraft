@@ -437,6 +437,16 @@ class WorldMap:
                 styles.append(style_of(self.eff_char(nx, ny)))
             else:
                 styles.append(None)
+        # A corner nub only exists to join the shore bands of two neighbouring liquid cells.
+        # Next to a flat puddle (flooded floor) there is no band to join, so the nub would
+        # float alone in the water: drop it.
+        for diag, (sa, sb) in ((4, (0, 1)), (5, (2, 1)), (6, (2, 3)), (7, (0, 3))):
+            if styles[diag]:
+                for side in (sa, sb):
+                    dx, dy = _SHORE_OFFSETS[side]
+                    if self.is_flat_liquid(tx + dx, ty + dy):
+                        styles[diag] = None
+                        break
         return styles
 
     # --- draw ---
