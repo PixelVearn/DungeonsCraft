@@ -71,21 +71,35 @@ _NUM_STACKS_RANGE: dict[str, tuple] = {
 }
 
 
+def _loot_rng_seed(wx: int, wy: int, depth: int, loot_kind: str, world_seed: int) -> int:
+    """Stable 32-bit seed for one chest.
+
+    Built with crc32 over a plain string -- NOT hash((..., loot_kind, ...)): Python
+    randomises str hashes per process (PYTHONHASHSEED), so the old version rolled
+    DIFFERENT loot for the same untouched chest every time the game was launched.
+    The WORLD SEED is part of it, so two worlds no longer share identical chests
+    just because a chest happens to sit on the same coordinates.
+    """
+    import zlib
+    return zlib.crc32(f"chest|{world_seed}|{wx}|{wy}|{depth}|{loot_kind}".encode("utf-8")) & 0xFFFF_FFFF
+
+
 def generate_chest_loot(cx: int, cy: int, depth: int = 0,
-                        loot_kind: str = "house") -> list:
+                        loot_kind: str = "house", world_seed: int = 0) -> list:
     """
     Return a 27-element slot list [(name, count) or None, ...]
-    deterministically from the chest's world tile (cx, cy, depth) AND
-    which of the three structures it was found in.
+    deterministically from the chest's STABLE world tile (cx, cy = world
+    coordinates, not viewport-local ones), the depth, the world seed AND which
+    of the three structures it was found in.
 
-    The result is always the same for the same coords + loot_kind, so a
-    fresh-generated world and a loaded world both see the same chest
-    contents before the player touches it.
+    The result is always the same for the same world + coords + loot_kind --
+    in every launch of the game -- so a fresh-generated world and a loaded
+    world both see the same chest contents before the player touches it.
     """
     table = _TABLES.get(loot_kind, _LOOT_TABLE_HOUSE)
     lo, hi = _NUM_STACKS_RANGE.get(loot_kind, (3, 5))
 
-    rng = SeededRNG(hash((cx, cy, depth, loot_kind, 0xC4E5_7)) & 0xFFFF_FFFF)
+    rng = SeededRNG(_loot_rng_seed(cx, cy, depth, loot_kind, world_seed))
 
     num_stacks = rng.randint(lo, hi)
     slots: list = [None] * CHEST_SIZE

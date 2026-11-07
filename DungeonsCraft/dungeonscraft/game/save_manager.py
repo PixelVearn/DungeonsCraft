@@ -42,7 +42,7 @@ BACKUP:
   Before overwriting a slot, the old file is copied to slot_N.bak
   so a single previous save is always recoverable.
 
-3 SAVE SLOTS + 1 AUTOSAVE (never counts as a "slot", auto only).
+NUM_SLOTS SAVE SLOTS. The autosave writes INTO the active slot; there is no shared file.
 """
 from __future__ import annotations
 
@@ -53,8 +53,10 @@ import time
 from pathlib import Path
 from typing import Optional
 
-SAVE_VERSION   = 5          # bump when format changes
-NUM_SLOTS      = 3          # manual save slots (0, 1, 2)
+SAVE_VERSION   = 6          # bump when format changes (6: chest / placed-torch keys are WORLD coords)
+NUM_SLOTS      = 8          # save slots (0 .. NUM_SLOTS-1), Minecraft-style world list
+THUMB_W        = 160        # world-list thumbnail width (px)
+THUMB_INTERVAL = 30.0       # seconds between thumbnail refreshes while playing
 AUTO_SAVE_INTERVAL  = 2.0    # seconds between full disk writes
 POSITION_SAVE_INTERVAL = 0.0  # position tracked every frame (in memory)
 
@@ -83,6 +85,15 @@ def _backup_path(saves_dir: Path, slot: int) -> Path:
 
 def _tmp_path(p: Path) -> Path:
     return p.parent / (p.name + ".tmp")
+
+def _thumb_path(saves_dir: Path, slot: int) -> Path:
+    return saves_dir / f"slot_{slot}.png"
+
+def _slot_files(saves_dir: Path, slot: int) -> list:
+    """EVERY file that belongs to a slot -- save, previous-save backup, thumbnail, temp files."""
+    main = _slot_path(saves_dir, slot)
+    return [main, _tmp_path(main), _backup_path(saves_dir, slot),
+            _tmp_path(_backup_path(saves_dir, slot)), _thumb_path(saves_dir, slot)]
 
 def _last_slot_path(saves_dir: Path) -> Path:
     return saves_dir / _LAST_SLOT_FILENAME
@@ -515,9 +526,64 @@ def _serialise_game(game_panel) -> dict:
     }
 
 
+_VIEW_IW, _VIEW_IH, _VIEW_R = 38, 28, 1      # chunk interior size / load radius (same constants as _apply_save_data)
+_CHEST_SYMBOLS = ("c", "C", "cm", "cs")
+
+
+def _legacy_local_to_world(gx: int, gy: int, cx: int, cy: int) -> tuple:
+    """GamePanel._local_to_world for a viewport centred on chunk (cx, cy)."""
+    wx = (cx + (gx - 1) // _VIEW_IW - _VIEW_R) * _VIEW_IW + (gx - 1) % _VIEW_IW
+    wy = (cy + (gy - 1) // _VIEW_IH - _VIEW_R) * _VIEW_IH + (gy - 1) % _VIEW_IH
+    return wx, wy
+
+
+def _migrate_local_keys(data: dict) -> None:
+    """Saves older than v6 keyed chest contents and placed-torch timers by LOCAL viewport tile.
+
+    That key moves every time the player crosses a chunk border, so those entries had already
+    drifted away from their blocks.  Best-effort rescue: re-key the entries of the CURRENT depth
+    with the viewport the save was written in, and drop any chest entry that lands on a tile the
+    save knows is not a chest (it would otherwise hand someone else's contents to a random block).
+    Entries of other depths cannot be placed (their viewport is unknown) and are dropped: the
+    chest simply rolls its loot again, which is the lesser evil.
+    """
+    if int(data.get("version", 1) or 1) >= 6:
+        return
+    cx, cy, depth = int(data.get("cx", 0)), int(data.get("cy", 0)), int(data.get("depth", 0))
+    objs = data.get("chunk_obj_cache", {}) or {}
+
+    chests: dict = {}
+    for key, slots in (data.get("chest_inv_cache", {}) or {}).items():
+        try:
+            tx, ty, d = (int(v) for v in key.split(","))
+        except Exception:
+            continue
+        if d != depth:
+            continue
+        wx, wy = _legacy_local_to_world(tx, ty, cx, cy)
+        chunk = objs.get(f"{wx // _VIEW_IW},{wy // _VIEW_IH},{d}")
+        if chunk is not None and chunk.get(f"{wx % _VIEW_IW + 1},{wy % _VIEW_IH + 1}") not in _CHEST_SYMBOLS:
+            continue
+        chests[f"{wx},{wy},{d}"] = slots
+    data["chest_inv_cache"] = chests
+
+    torches: dict = {}
+    for key, secs in (data.get("placed_torch_seconds_remaining", {}) or {}).items():
+        try:
+            tx, ty, d = (int(v) for v in key.split(","))
+        except Exception:
+            continue
+        if d != depth:
+            continue
+        wx, wy = _legacy_local_to_world(tx, ty, cx, cy)
+        torches[f"{wx},{wy},{d}"] = secs
+    data["placed_torch_seconds_remaining"] = torches
+
+
 def _deserialise_into(data: dict, game_panel):
     """Apply a save-dict back onto a (just-restarted) game_panel."""
     gp = game_panel
+    _migrate_local_keys(data)
 
     # chunk_obj_cache
     raw = data.get("chunk_obj_cache", {})
@@ -910,9 +976,14 @@ class SaveSlotInfo:
                  wx: int = 0, wy: int = 0, depth: int = 0,
                  playtime: float = 0.0,
                  saved_at: str = "",
-                 hp: int = 0, max_hp: int = 0):
+                 hp: int = 0, max_hp: int = 0,
+                 corrupt: bool = False, has_backup: bool = False,
+                 version: int = 0, size_bytes: int = 0,
+                 world_time: float = 0.0, thumb_path: Optional[Path] = None):
         self.slot      = slot
-        self.exists    = exists
+        self.exists    = exists          # a save file is there (readable OR corrupt)
+        self.corrupt   = corrupt         # ...but it cannot be read
+        self.has_backup = has_backup     # a slot_N.bak that parses
         self.seed      = seed
         self.name      = name
         self.label     = label
@@ -923,6 +994,18 @@ class SaveSlotInfo:
         self.saved_at  = saved_at
         self.hp        = hp
         self.max_hp    = max_hp
+        self.version   = version
+        self.size_bytes = size_bytes
+        self.world_time = world_time
+        self.thumb_path = thumb_path     # slot_N.png when there is one
+
+    @property
+    def playable(self) -> bool:
+        return self.exists and not self.corrupt
+
+    @property
+    def display_name(self) -> str:
+        return self.name or f"World {self.slot + 1}"
 
     def playtime_str(self) -> str:
         h = int(self.playtime // 3600)
@@ -932,6 +1015,17 @@ class SaveSlotInfo:
 
     def depth_name(self) -> str:
         return DEPTH_NAMES.get(self.depth, "???")
+
+    def day_number(self) -> int:
+        try:
+            from dungeonscraft.rendering.lighting import DayNightClock
+            return int(DayNightClock.day_number(self.world_time)) + 1
+        except Exception:
+            return 1
+
+    def size_str(self) -> str:
+        n = self.size_bytes
+        return f"{n / 1024:.0f} KB" if n < 1024 * 1024 else f"{n / (1024 * 1024):.1f} MB"
 
 
 def _slot_info_from_dict(slot: int, data: dict) -> SaveSlotInfo:
@@ -950,12 +1044,10 @@ def _slot_info_from_dict(slot: int, data: dict) -> SaveSlotInfo:
         saved_at=data.get("saved_at", ""),
         hp=data.get("hp", 0),
         max_hp=data.get("max_hp", 0),
+        version=int(data.get("version", 1) or 1),
+        world_time=float(data.get("world_time", data.get("playtime", 0.0)) or 0.0),
     )
 
-
-# ──────────────────────────────────────────────────────────────────────────────
-# SaveManager
-# ──────────────────────────────────────────────────────────────────────────────
 
 class SaveManager:
     """
@@ -989,6 +1081,13 @@ class SaveManager:
         # dumb N-second poll even once the event-driven ones were added.
         self._last_write_at: float = 0.0
         self._last_write_reason: str = "none yet"
+        # slot_info() cache: slot -> ((mtime_ns, size, bak_mtime_ns, thumb_mtime_ns), SaveSlotInfo).  The world
+        # list asks for every slot on EVERY frame; without this each frame re-parsed up to NUM_SLOTS
+        # multi-hundred-KB JSON files.
+        self._info_cache: dict = {}
+        self._last_thumb_at: float = 0.0
+        self.last_error: str = ""        # why the last load()/create_world()/copy... failed (shown by the menu)
+        self.last_notice: str = ""       # something worth telling the player that is NOT an error
 
         self._migrate_legacy_autosave()
 
@@ -1076,17 +1175,55 @@ class SaveManager:
     # ── Slot info (for menu) ─────────────────────────────────────────
 
     def slot_info(self, slot: int) -> SaveSlotInfo:
+        """Header info of one slot (cached until the file changes). Never raises."""
         path = _slot_path(self._saves_dir, slot)
-        if not path.exists():
+        bak = _backup_path(self._saves_dir, slot)
+        thumb = _thumb_path(self._saves_dir, slot)
+        try:
+            st = path.stat()
+        except OSError:
+            self._info_cache.pop(slot, None)
             return SaveSlotInfo(slot, exists=False)
+
+        def _mt(pp):
+            try:
+                return pp.stat().st_mtime_ns
+            except OSError:
+                return 0
+        sig = (st.st_mtime_ns, st.st_size, _mt(bak), _mt(thumb))
+        hit = self._info_cache.get(slot)
+        if hit is not None and hit[0] == sig:
+            return hit[1]
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            return _slot_info_from_dict(slot, data)
+            if not isinstance(data, dict) or "seed" not in data:
+                raise ValueError("not a save file")
+            info = _slot_info_from_dict(slot, data)
         except Exception:
-            return SaveSlotInfo(slot, exists=False)
+            info = SaveSlotInfo(slot, exists=True, corrupt=True,
+                                saved_at=time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)))
+        info.size_bytes = st.st_size
+        info.has_backup = self._backup_is_valid(bak)
+        info.thumb_path = thumb if thumb.exists() else None
+        self._info_cache[slot] = (sig, info)
+        return info
+
+    @staticmethod
+    def _backup_is_valid(bak: Path) -> bool:
+        try:
+            d = json.loads(bak.read_text(encoding="utf-8"))
+            return isinstance(d, dict) and "seed" in d
+        except Exception:
+            return False
 
     def all_slots(self) -> list[SaveSlotInfo]:
         return [self.slot_info(s) for s in range(NUM_SLOTS)]
+
+    def first_free_slot(self) -> Optional[int]:
+        for s in range(NUM_SLOTS):
+            if not _slot_path(self._saves_dir, s).exists():
+                return s
+        return None
 
     def autosave_info(self) -> Optional[SaveSlotInfo]:
         path = _autosave_path(self._saves_dir)
@@ -1157,18 +1294,20 @@ class SaveManager:
             data = _serialise_game(game_panel)
             text = json.dumps(data)       # compact — no indent for speed
 
-            if self._active_slot is not None:
-                path = _slot_path(self._saves_dir, self._active_slot)
-            else:
-                print("[SaveManager] autosave: no active slot set — "
-                      "falling back to legacy autosave.json")
-                path = _autosave_path(self._saves_dir)
+            if self._active_slot is None:
+                # No session is running (e.g. we are in the main menu): there is NO slot this
+                # state belongs to, and writing it anywhere is exactly how one world used to end
+                # up overwriting another.  Do nothing.
+                return False
+            path = _slot_path(self._saves_dir, self._active_slot)
 
             tmp = _tmp_path(path)
             tmp.write_text(text, encoding="utf-8")
             tmp.replace(path)
             self._last_write_at = time.monotonic()
             self._last_write_reason = reason
+            if reason != "game exit":        # at exit the last frame is the pause menu: keep the older thumbnail
+                self._maybe_thumbnail(game_panel, self._active_slot)
             return True
         except Exception as e:
             print(f"[SaveManager] autosave FAILED: {e}")
@@ -1247,9 +1386,9 @@ class SaveManager:
         if not self._live and self._live_gp is None:
             return   # nothing to flush at all
 
-        path = (_slot_path(self._saves_dir, self._active_slot)
-                if self._active_slot is not None
-                else _autosave_path(self._saves_dir))
+        if self._active_slot is None:
+            return          # no session (main menu / nothing started): nothing belongs anywhere
+        path = _slot_path(self._saves_dir, self._active_slot)
         try:
             if self._live_gp is not None:
                 if hasattr(self._live_gp, "_save_chunk_objects"):
@@ -1272,55 +1411,74 @@ class SaveManager:
     # ── Load ────────────────────────────────────────────────────────
 
     def load(self, slot: int, game_panel) -> bool:
-        """
-        Load a manual slot.  Returns True on success.
+        """Load a slot.  Returns True on success; on failure `self.last_error` says why.
 
-        Strategy (Minecraft-style):
-          1. Parse the JSON to get the seed + position.
-          2. Call new_seed_restart(seed) — this rebuilds the world from the
-             seed exactly as Minecraft does (terrain comes from seed, not file).
-          3. Restore mutable state (chest states, inventory, nav_stack, etc.)
-          4. Teleport the player back to the saved position.
+        Strategy (Minecraft-style): parse the JSON, rebuild the world from the seed with
+        new_seed_restart (which wipes every trace of the previous world), restore the
+        mutable state, put the player back.  On success this slot becomes the active
+        session slot: autosaves (and the next Continue) target it.
 
-        On success, this slot becomes the active slot: further autosaves
-        (and a future Continue) will target it.
+        A failed load NEVER touches the slot's file and never turns into a new game:
+        the old code fell back to "new game in this slot", and its first autosave then
+        overwrote a save that might simply have needed its backup.
         """
-        path = _slot_path(self._saves_dir, slot)
-        ok = self._load_from_path(path, game_panel)
+        self.last_error = ""
+        self.last_notice = ""
+        self.end_session()            # nothing may autosave while the world is half-loaded
+        ok = self._load_from_path(_slot_path(self._saves_dir, slot), game_panel,
+                                  backup=_backup_path(self._saves_dir, slot))
         if ok:
             self.set_active_slot(slot)
+            try:
+                game_panel._current_slot = slot
+            except Exception:
+                pass
         return ok
 
     def load_autosave(self, game_panel) -> bool:
-        """
-        Legacy path — loads the old shared autosave.json, if one still
-        exists from before slot-aware autosave. Prefer resolve_continue_slot()
-        + load() for anything created after this fix.
-        """
-        path = _autosave_path(self._saves_dir)
-        return self._load_from_path(path, game_panel)
+        """Legacy path -- the old shared autosave.json (only if no slot holds it)."""
+        self.last_error = ""
+        return self._load_from_path(_autosave_path(self._saves_dir), game_panel, backup=None)
 
-    def _load_from_path(self, path: Path, game_panel) -> bool:
+    def _load_from_path(self, path: Path, game_panel, backup: Optional[Path] = None) -> bool:
         if not path.exists():
+            self.last_error = "The save file is missing."
             print(f"[SaveManager] file not found: {path}")
             return False
+        data = None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or "seed" not in data:
+                raise ValueError("not a DungeonsCraft save")
         except Exception as e:
-            # Try the .bak file
-            bak = path.parent / (path.name + ".bak")  # won't exist for autosave
-            if bak.exists():
-                print(f"[SaveManager] main file corrupt, trying backup: {e}")
+            print(f"[SaveManager] {path.name} unreadable ({e})")
+            data = None
+            if backup is not None and self._backup_is_valid(backup):
                 try:
-                    data = json.loads(bak.read_text(encoding="utf-8"))
+                    data = json.loads(backup.read_text(encoding="utf-8"))
+                    self.last_notice = "The save was damaged - loaded its backup instead."
+                    print("[SaveManager] using the backup")
                 except Exception as e2:
-                    print(f"[SaveManager] backup also corrupt: {e2}")
-                    return False
-            else:
-                print(f"[SaveManager] load FAILED (no backup): {e}")
+                    print(f"[SaveManager] backup also unreadable: {e2}")
+            if data is None:
+                self.last_error = "This save is damaged and cannot be read."
                 return False
-
-        return self._apply_save_data(data, game_panel)
+        try:
+            ok = self._apply_save_data(data, game_panel)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            self.last_error = f"Loading failed: {e}"
+            ok = False
+        if not ok and not self.last_error:
+            self.last_error = "Loading failed."
+        if not ok:
+            # The panel may be half-built: put it back into a clean (unsaved, slot-less) state.
+            try:
+                game_panel.new_seed_restart()
+            except Exception:
+                pass
+        return ok
 
     def _apply_save_data(self, data: dict, game_panel) -> bool:
         """
@@ -1480,10 +1638,173 @@ class SaveManager:
 
     # ── Delete ──────────────────────────────────────────────────────
 
-    def delete(self, slot: int):
-        for path in (_slot_path(self._saves_dir, slot),
-                     _backup_path(self._saves_dir, slot)):
+    # ──────────────────────────────────────────────────────────────────
+    # Sessions
+    # ──────────────────────────────────────────────────────────────────
+
+    def end_session(self):
+        """The player left the game (main menu).  From now on NOTHING is written to any slot --
+        not by the autosave timer and not by the exit handler -- until a world is created or
+        loaded again.  (The in-memory game still holds the last world; flushing it into whichever
+        slot happened to be 'active' is how a New Game could clobber another save.)"""
+        self._active_slot = None
+        self._live = {}
+
+    # ──────────────────────────────────────────────────────────────────
+    # Slot operations (all of them work on files only -- no game needed)
+    # ──────────────────────────────────────────────────────────────────
+
+    def _forget_slot(self, slot: int):
+        self._info_cache.pop(slot, None)
+        if _read_last_slot(self._saves_dir) == slot:
+            try:
+                _last_slot_path(self._saves_dir).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def delete_slot(self, slot: int) -> bool:
+        """Erase a slot for good: save, backup, thumbnail and temp files.  True if nothing is left."""
+        if self._active_slot == slot:
+            self._active_slot = None
+        ok = True
+        for path in _slot_files(self._saves_dir, slot):
             try:
                 path.unlink(missing_ok=True)
-            except Exception:
-                pass
+            except Exception as e:
+                ok = False
+                self.last_error = f"Could not delete {path.name}: {e}"
+        self._forget_slot(slot)
+        return ok
+
+    # kept under its old name for any caller that still uses it
+    delete = delete_slot
+
+    def rename_slot(self, slot: int, new_name: str) -> bool:
+        new_name = (new_name or "").strip()[:24]
+        if not new_name:
+            self.last_error = "The name cannot be empty."
+            return False
+        path = _slot_path(self._saves_dir, slot)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["name"] = new_name
+            tmp = _tmp_path(path)
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            tmp.replace(path)
+            self._info_cache.pop(slot, None)
+            return True
+        except Exception as e:
+            self.last_error = f"Could not rename: {e}"
+            return False
+
+    def copy_slot(self, src: int, dst: Optional[int] = None) -> Optional[int]:
+        """Duplicate a world into a free slot (named "<name> (copy)").  Returns the new slot or None."""
+        if dst is None:
+            dst = self.first_free_slot()
+        if dst is None:
+            self.last_error = "No free slot to copy into."
+            return None
+        if _slot_path(self._saves_dir, dst).exists():
+            self.last_error = "That slot is not empty."
+            return None
+        try:
+            data = json.loads(_slot_path(self._saves_dir, src).read_text(encoding="utf-8"))
+            base = (data.get("name") or f"World {src + 1}")[:17]
+            data["name"] = f"{base} (copy)"
+            _atomic_write(_slot_path(self._saves_dir, dst), json.dumps(data))
+            t = _thumb_path(self._saves_dir, src)
+            if t.exists():
+                shutil.copy2(t, _thumb_path(self._saves_dir, dst))
+            self._info_cache.pop(dst, None)
+            return dst
+        except Exception as e:
+            self.delete_slot(dst)
+            self.last_error = f"Could not copy: {e}"
+            return None
+
+    def restore_backup(self, slot: int) -> bool:
+        """Replace a damaged slot with its slot_N.bak (the save before the last manual save)."""
+        bak = _backup_path(self._saves_dir, slot)
+        if not self._backup_is_valid(bak):
+            self.last_error = "There is no usable backup for this slot."
+            return False
+        try:
+            path = _slot_path(self._saves_dir, slot)
+            broken = path.with_suffix(".json.broken")
+            if path.exists():
+                shutil.copy2(path, broken)           # keep what was there, just in case
+            tmp = _tmp_path(path)
+            shutil.copy2(bak, tmp)
+            tmp.replace(path)
+            self._info_cache.pop(slot, None)
+            return True
+        except Exception as e:
+            self.last_error = f"Could not restore the backup: {e}"
+            return False
+
+    # ──────────────────────────────────────────────────────────────────
+    # New world
+    # ──────────────────────────────────────────────────────────────────
+
+    def create_world(self, slot: int, game_panel, name: str = "", seed=None) -> bool:
+        """Start a brand-new world in `slot` and make it the active session.
+
+        Order matters (each step fixes a way the old code could mix two worlds up):
+          1. end the previous session first -- nothing may autosave into the OLD slot now;
+          2. build the new world in memory (GamePanel.new_seed_restart -> reset_world_state wipes
+             every trace of the previous one).  If that throws, the old slot file is untouched;
+          3. only THEN erase the slot's old files (incl. its .bak: a stale backup of the previous
+             world would otherwise be "recovered" later if the new save were ever damaged);
+          4. activate the slot and write the first save immediately, so the world exists on disk
+             before the first autosave tick.
+        """
+        from dungeonscraft.rendering.lighting import DayNightClock
+        self.last_error = ""
+        self.end_session()
+        gp = game_panel
+        try:
+            gp.new_seed_restart(seed=seed)
+            gp._playtime = DayNightClock.START_TIME
+            gp._real_playtime = 0.0
+            gp._world_name = (name or "").strip()[:24] or f"World {slot + 1}"
+        except Exception as e:
+            self.last_error = f"Could not create the world: {e}"
+            print(f"[SaveManager] create_world failed: {e}")
+            return False
+        self.delete_slot(slot)
+        self.set_active_slot(slot)
+        gp._current_slot = slot
+        ok = self.save(slot, gp)
+        if ok:
+            self._maybe_thumbnail(gp, slot, force=True)
+        return ok
+
+    # ──────────────────────────────────────────────────────────────────
+    # Thumbnails (the little picture in the world list)
+    # ──────────────────────────────────────────────────────────────────
+
+    def _maybe_thumbnail(self, game_panel, slot: int, force: bool = False):
+        now = time.monotonic()
+        if not force and now - self._last_thumb_at < THUMB_INTERVAL:
+            return
+        self._last_thumb_at = now
+        self.save_thumbnail(slot, getattr(game_panel, "screen", None))
+
+    def save_thumbnail(self, slot: int, surface) -> bool:
+        try:
+            import pygame
+            if surface is None:
+                return False
+            w, h = surface.get_size()
+            if w < 8 or h < 8:
+                return False
+            tw = THUMB_W
+            th = max(1, int(tw * h / w))
+            small = pygame.transform.smoothscale(surface, (tw, th))
+            path = _thumb_path(self._saves_dir, slot)
+            tmp = path.with_name(path.stem + ".tmp.png")
+            pygame.image.save(small, str(tmp))
+            tmp.replace(path)
+            return True
+        except Exception:
+            return False

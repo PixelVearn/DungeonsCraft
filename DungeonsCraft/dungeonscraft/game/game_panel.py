@@ -460,6 +460,7 @@ class GamePanel:
         # case. all_book_recipes() already includes them (it's BASIC +
         # TABLE + ANVIL, deduplicated), so nothing extra is needed here
         # beyond starting this set empty.
+        self._chest_inv_cache: dict = {}       # ("chest_inv", wx, wy, depth) -> 27 slots  (see _chest_key)
         self._unlocked_recipes: set[str] = set()
 
         # Recipe-unlock toast — SEPARATE from _save_toast_text/_timer
@@ -1261,36 +1262,59 @@ class GamePanel:
         # own docstring; stale the moment tile_size changes, cheap to redo.
         self._sync_player_world_pos()
 
-    def new_seed_restart(self, seed=None):
+    def reset_world_state(self):
+        """Wipe EVERYTHING that belongs to the world / save currently loaded.
+
+        This is the ONE place that knows what "a world's state" is.  The GamePanel object
+        is created once and reused for every New Game / Load, so anything this misses
+        silently carries over from whatever was played before -- and then gets written
+        into the NEW slot's save file by the next autosave (which is how a brand-new
+        world ended up with the old one's chest contents, recipe book, furnaces, signs,
+        bed spawn point, hunger ...).  tests/test_save_slots.py fails if an attribute is
+        added to the save format without being reset here.
+        """
+        # ── player's belongings & wear ──────────────────────────────────
         self.inv_system.reset_for_new_game()
-        # Same reasoning as respawn_after_death's own clear — a brand
-        # new world must not start with the previous one's tool wear
-        # and torch burn-down still keyed to slot numbers.
         self._tool_uses_remaining.clear()
         self._torch_seconds_remaining.clear()
         self._torch_offhand_seconds_remaining = None
         self._armor_equipped_uses_remaining.clear()
-        # Unlike the two clears just above (which undo inventory state
-        # a fresh inventory already invalidates), this one is cleared
-        # here specifically BECAUSE it's world state, not inventory
-        # state — see its own comment in __init__. A new seed discards
-        # the entire world these (tx, ty, depth) keys described, so
-        # leaving old entries behind risks a torch placed at the same
-        # coordinates in the NEW world later wrongly inheriting a long
-        # gone torch's burn time — the not-cleared-on-respawn reasoning
-        # doesn't apply here since respawn keeps the same world.
         self._placed_torch_seconds_remaining.clear()
+        self._effects.clear()
+        self._drink_cooldown = 0.0
+        self._regen_acc = 0.0
+        self._poison_acc = 0.0
+
+        # ── what the player knows / has built / has opened ────────────────
+        self._unlocked_recipes = set()
+        self._recipe_toast_queue = []
+        self._recipe_toast_timer = 0.0
+        self._recipe_toast_cycle_t = 0.0
+        self._recipe_book_scroll = 0
+        self._recipe_book_category = "all"
+        self._recipe_ghost = None
+        self._chest_inv_cache = {}
+        self._furnace_state = {}
+        self._lever_is_on = {}
+        self._lever_toggle_time = {}
+        self._bell_ring_time = {}
+        self._sign_text = {}
+        self._object_hp = {}
+        self._object_hit_ms = {}
+        self._sapling_growth = {}
+        self.player_spawn_point = None            # a bed of the OLD world means nothing here
+
+        # ── per-chunk edits of the old world ──────────────────────────────
         self._nav_stack.clear()
         self._chunk_obj_cache.clear()
         self._chunk_tile_cache.clear()
-        # Wall-mounted torches (village houses/lamps/plaza) and sapling timers
-        # are cached per chunk too. If these survive a new seed, the old world's
-        # (usually EMPTY) entry for a chunk overrides the new village's torches.
+        # Wall-mounted torches (village houses/lamps/plaza) and sapling timers are cached per
+        # chunk too. If these survive a new seed, the old world's (usually EMPTY) entry for a
+        # chunk overrides the new village's torches.
         self._chunk_torch_cache.clear()
         self._chunk_sapling_cache.clear()
-        self._effects.clear()
-        self._drink_cooldown = 0.0
-        # (no stair-to-dungeon dict to clear — coords are derived from world tile)
+
+        # ── creatures, ground items, villages ────────────────────────────
         self._world_monsters.clear()
         self._stashed_mobs.clear()   # a NEW world must not inherit the old one's monsters
         self._chunk_mobs.clear()
@@ -1299,7 +1323,18 @@ class GamePanel:
         self._spawned_chunks_d2.clear()
         self.monsters.clear()
         self.sheep.clear()
+        self._monster_drop_done.clear()
+        self._sheep_drop_done.clear()
+        self.item_drops.drops = []
+        self._pending_drop_spawns = {}
         self.villages.reset_world()        # a brand-new world: no villager/reputation carry-over
+        try:
+            self.particles.clear()
+            self.fire_particles.clear()
+        except Exception:
+            pass
+
+        # ── every open window / half-finished interaction ─────────────────
         self.standing_open = False
         self.trade_open = False
         self._trade_villager = None
@@ -1307,6 +1342,59 @@ class GamePanel:
         self._open_chest_tile = None
         self._open_chest_symbol = None
         self._chest_slots = []
+        self.inventory_open = False
+        self.furnace_open = False
+        self._open_furnace_tile = None
+        self.crafting_table_open = False
+        self._open_table_tile = None
+        self.anvil_open = False
+        self._open_anvil_tile = None
+        self.recipe_book_open = False
+        self.sign_editor_open = False
+        self._sign_readonly = False
+        self._editing_sign_tile = None
+        self._sign_edit_lines = []
+        self._sign_edit_active_line = 0
+        self._craft_grid_table = [None] * 9
+        self._craft_grid_anvil = [None] * 9
+        self._anvil_grid_uses = [None] * 9
+        self._table_grid_uses = [None] * 9
+        self._drag_uses = None
+        self._drag_wear = None
+        self._sleep_transition_active = False
+
+        # ── session flags & clocks ───────────────────────────────────────
+        self.game_over = False
+        self.paused = False
+        self._respawn_btn_rect = None
+        self._gameover_sfx_played = False
+        self._death_drops_spawned = False
+        self._suppress_autosave = False
+        self._save_toast_text = None
+        self._save_toast_timer = 0.0
+        self._monster_spawn_timer = 0.0
+        self._sheep_spawn_timer = 0.0
+        self._transition_cooldown = 0.0
+        self._stair_cooldown = 0.0
+        self._last_stair_tile = None
+        self._world_name = ""
+
+        # ── the player: a brand-new character ─────────────────────────────
+        if self.player is not None:
+            self.player.reset_death()
+            self.player.sleeping = False
+            self.player.hp = self.player.max_hp
+            self.player.hunger = self.player.max_hunger
+            self.player.restore_energy()
+            self.player._invuln_t = 0.0
+            self.player._knock_t = 0.0
+            self.player._knock_vel.update(0, 0)
+            self.player.attacking = False
+            self.player._attack_t = 0.0
+            self.player._attack_cd_t = 0.0
+
+    def new_seed_restart(self, seed=None):
+        self.reset_world_state()
 
         if seed is not None:
             self.seed_manager.set_seed(seed)
@@ -1315,15 +1403,6 @@ class GamePanel:
 
         self._root_rng = SeededRNG(self.seed_manager.seed)
         self.world_state = WorldState(self._root_rng)
-        # Reset player state but keep the same object
-        if self.player is not None:
-            self.player.hp = self.player.max_hp
-            self.player._invuln_t = 0.0
-            self.player._knock_t = 0.0
-            self.player._knock_vel.update(0, 0)
-            self.player.attacking = False
-            self.player._attack_t = 0.0
-            self.player._attack_cd_t = 0.0
         self._init_world()
 
     # ──────────────────────────────────────────────────────────────────
@@ -3426,7 +3505,7 @@ class GamePanel:
                 # None for every other wall decoration (lever, sign)
                 # and for a torch that never had any tracked wear, so
                 # this is a no-op for them exactly as it always was.
-                placed_secs = (self._placed_torch_seconds_remaining.pop((tx, ty, self.current_depth), None)
+                placed_secs = (self._placed_torch_seconds_remaining.pop(self._wkey((tx, ty)), None)
                                if drop_name == "torch" else None)
                 self._spawn_item_drop(drop_name, drop_count, drop_cx, drop_cy,
                                      torch_seconds_remaining=placed_secs)
@@ -3609,14 +3688,11 @@ class GamePanel:
             # spills onto the ground rather than vanishing, and the cache
             # entry is cleared so a chest placed here later starts fresh.
             elif kind == "chest":
-                from dungeonscraft.world.chest_loot import generate_chest_loot
-                depth = getattr(self, "current_depth", 0)
-                cache_key = ("chest_inv", tx, ty, depth)
-                if cache_key in getattr(self, "_chest_inv_cache", {}):
+                cache_key = self._chest_key((tx, ty))
+                if cache_key in self._chest_inv_cache:
                     contents = self._chest_inv_cache.pop(cache_key)
                 else:
-                    loot_kind = self._CHEST_LOOT_KIND.get(symbol, "house")
-                    contents = generate_chest_loot(tx, ty, depth, loot_kind)
+                    contents = self._fresh_chest_loot((tx, ty), self._CHEST_LOOT_KIND.get(symbol, "house"))
                 for item in contents:
                     if item:
                         wear = item[2] if len(item) > 2 else None
@@ -3671,7 +3747,7 @@ class GamePanel:
             # _placed_torch_seconds_remaining's own comment in __init__.
             # None (a no-op) for every other breakable kind and for a
             # torch that never had tracked wear to begin with.
-            placed_secs = (self._placed_torch_seconds_remaining.pop((tx, ty, self.current_depth), None)
+            placed_secs = (self._placed_torch_seconds_remaining.pop(self._wkey((tx, ty)), None)
                            if item_name == "torch" else None)
             self._spawn_item_drop(item_name, item_count, cx, cy,
                                  torch_seconds_remaining=placed_secs)
@@ -5219,7 +5295,7 @@ class GamePanel:
         wkey = self._wkey(pos)
         self._object_hp.pop(wkey, None)
         self._object_hit_ms.pop(wkey, None)
-        tracked = self._placed_torch_seconds_remaining.pop((x, y, self.current_depth), None)
+        tracked = self._placed_torch_seconds_remaining.pop(wkey, None)
         if liquid == "water":
             drops = []
             if sym == "Ck":                              # cauldron on a campfire: both come loose
@@ -5251,7 +5327,7 @@ class GamePanel:
         if kind == "sign":
             self._sign_text.pop(wkey, None)
             self.villages.release_sign(wkey)
-        tracked = self._placed_torch_seconds_remaining.pop((pos[0], pos[1], self.current_depth), None)
+        tracked = self._placed_torch_seconds_remaining.pop(wkey, None)
         if kind in BREAK_DROPS:
             name, count = BREAK_DROPS[kind]
             ts = self.tile_size
@@ -6057,7 +6133,7 @@ class GamePanel:
                 # matching break sites in _hit_breakable_objects.
                 secs = self._torch_tracked_seconds(self._selected_slot)
                 if secs is not None:
-                    self._placed_torch_seconds_remaining[(tx, ty, self.current_depth)] = secs
+                    self._placed_torch_seconds_remaining[self._wkey((tx, ty))] = secs
                 self._remove_item_from_slot(self._selected_slot, 1)
                 self.sound.play_place()
                 if self.player.start_placing():
@@ -6228,11 +6304,7 @@ class GamePanel:
             # _open_chest finds it already there and skips
             # generate_chest_loot() the first time this one is opened.
             from dungeonscraft.world.chest_loot import CHEST_SIZE
-            if not hasattr(self, "_chest_inv_cache"):
-                self._chest_inv_cache: dict = {}
-            depth = getattr(self, "current_depth", 0)
-            cache_key = ("chest_inv", tx, ty, depth)
-            self._chest_inv_cache.setdefault(cache_key, [None] * CHEST_SIZE)
+            self._chest_inv_cache.setdefault(self._chest_key((tx, ty)), [None] * CHEST_SIZE)
         elif item_name == "torch":
             self.world.objects[(tx, ty)] = "L"
             # Same capture as the wall-mounted branch above, for the
@@ -6244,7 +6316,7 @@ class GamePanel:
             # sitting right there to check.
             secs = self._torch_tracked_seconds(self._selected_slot)
             if secs is not None:
-                self._placed_torch_seconds_remaining[(tx, ty, self.current_depth)] = secs
+                self._placed_torch_seconds_remaining[self._wkey((tx, ty))] = secs
         elif item_name == "fence":
             self.world.objects[(tx, ty)] = "F"
         elif item_name == "lever":
@@ -6344,6 +6416,25 @@ class GamePanel:
     # Which loot table each closed-chest symbol variant should roll from.
     _CHEST_LOOT_KIND = {"c": "house", "cm": "mineshaft", "cs": "stronghold"}
 
+    def _chest_key(self, tile: tuple[int, int]) -> tuple:
+        """Stable cache key of the chest at LOCAL viewport `tile`: ("chest_inv", wx, wy, depth).
+
+        This used to be ("chest_inv", local_tx, local_ty, depth).  Local coordinates only
+        mean something until the next chunk transition re-centres the 3x3 viewport (see
+        _wkey), so after walking one chunk a chest's contents were left behind on the old
+        local tile and handed to whatever OTHER chest sat there now -- and, because the old
+        dict was also never cleared by a new game, a brand-new world's village chests
+        inherited the previous world's (usually already looted -> empty) contents.
+        """
+        wx, wy, depth = self._wkey(tile)
+        return ("chest_inv", wx, wy, depth)
+
+    def _fresh_chest_loot(self, tile: tuple[int, int], loot_kind: str) -> list:
+        """The untouched loot of the chest at local `tile`: deterministic per world seed + position."""
+        from dungeonscraft.world.chest_loot import generate_chest_loot
+        wx, wy, depth = self._wkey(tile)
+        return generate_chest_loot(wx, wy, depth, loot_kind, world_seed=int(self.seed_manager.seed or 0))
+
     def _open_chest(self, tile: tuple[int, int]):
         """
         Open the chest at `tile`.
@@ -6383,14 +6474,13 @@ class GamePanel:
         self._open_chest_tile = tile
         self._drag_wear = None
 
-        depth = getattr(self, "current_depth", 0)
-        cache_key = ("chest_inv", tile[0], tile[1], depth)
+        cache_key = self._chest_key(tile)
 
-        if cache_key in getattr(self, "_chest_inv_cache", {}):
+        if cache_key in self._chest_inv_cache:
             self._chest_slots = list(self._chest_inv_cache[cache_key])
         else:
-            loot_kind = self._CHEST_LOOT_KIND.get(original_symbol, "house")
-            self._chest_slots = generate_chest_loot(tile[0], tile[1], depth, loot_kind)
+            self._chest_slots = self._fresh_chest_loot(
+                tile, self._CHEST_LOOT_KIND.get(original_symbol, "house"))
 
         self.chest_open = True
         self._close_inventory()   # returns craft-grid items / held drag first
@@ -6415,12 +6505,7 @@ class GamePanel:
 
         # Persist chest contents to cache
         if self._open_chest_tile is not None:
-            depth = getattr(self, "current_depth", 0)
-            cache_key = ("chest_inv", self._open_chest_tile[0],
-                         self._open_chest_tile[1], depth)
-            if not hasattr(self, "_chest_inv_cache"):
-                self._chest_inv_cache: dict = {}
-            self._chest_inv_cache[cache_key] = list(self._chest_slots)
+            self._chest_inv_cache[self._chest_key(self._open_chest_tile)] = list(self._chest_slots)
 
             # Restore closed-chest sprite so it is interactable again
             if self._open_chest_tile in self.world.objects:

@@ -4,7 +4,6 @@ import sys
 import pygame
 
 from dungeonscraft.game.game_panel        import GamePanel
-from dungeonscraft.rendering.lighting          import DayNightClock
 from dungeonscraft.ui.menu              import Menu
 from dungeonscraft.game.save_manager      import SaveManager
 from dungeonscraft.core.settings_manager  import SettingsManager
@@ -57,40 +56,39 @@ def main():
             break
 
         elif result["action"] == "new_game":
-            slot = result["slot"]
-            seed = result["seed"]   # None = random
-            gp.new_seed_restart(seed=seed)
-            gp._playtime   = DayNightClock.START_TIME
-            gp._real_playtime = 0.0
-            gp._world_name = result.get("world_name", f"World {slot+1}")
-            # This slot is now the active session — autosave/manual-save
-            # both target it from here on, and Continue will resume it.
-            save_mgr.set_active_slot(slot)
+            # create_world() ends the previous session, builds the world (wiping every trace of the
+            # old one), erases the slot's old files, activates the slot and writes the first save.
+            if not save_mgr.create_world(result["slot"], gp,
+                                         name=result.get("world_name", ""),
+                                         seed=result.get("seed")):
+                menu.show_message("Could not create the world",
+                                  [save_mgr.last_error or "Unknown error."])
+                continue
 
         elif result["action"] == "load_autosave":
-            # Legacy fallback only — normal Continue now goes through
-            # load_game below via save_mgr.resolve_continue_slot().
-            # Reached only if an old shared autosave.json still exists
-            # with no numbered slot to point at (migration didn't run).
-            slot = None
-            ok = save_mgr.load_autosave(gp)
-            if not ok:
-                gp.new_seed_restart()
-                gp._playtime = DayNightClock.START_TIME
-                gp._real_playtime = 0.0
-                slot = 0
-                save_mgr.set_active_slot(slot)
-            result["slot"] = slot if slot is not None else save_mgr.active_slot()
+            # Legacy: an old shared autosave.json with no numbered slot behind it.  Adopt it into a
+            # FREE slot (never overwrite one) and carry on from there.
+            slot = save_mgr.first_free_slot()
+            if slot is None:
+                menu.show_message("No free slot",
+                                  ["Delete a world first, then Continue to adopt the old autosave."])
+                continue
+            if not save_mgr.load_autosave(gp):
+                menu.show_message("Could not load the autosave", [save_mgr.last_error or "Unknown error."])
+                continue
+            gp._world_name = gp._world_name or f"World {slot + 1}"
+            save_mgr.save(slot, gp)             # also makes it the active slot
+            gp._current_slot = slot
 
         elif result["action"] == "load_game":
-            slot = result["slot"]
-            ok   = save_mgr.load(slot, gp)  # load() already calls set_active_slot() on success
-            if not ok:
-                # Save was corrupt — fall back to new game, still in this slot
-                gp.new_seed_restart()
-                gp._playtime = DayNightClock.START_TIME
-                gp._real_playtime = 0.0
-                save_mgr.set_active_slot(slot)
+            if not save_mgr.load(result["slot"], gp):
+                # The save file is left exactly as it was: never turn a failed load into a new game.
+                menu.show_message("Could not load the world",
+                                  [save_mgr.last_error or "Unknown error.",
+                                   "The save file was not changed. Open Worlds to restore or delete it."])
+                continue
+            if save_mgr.last_notice:
+                menu.show_message("Heads up", [save_mgr.last_notice])
         else:
             continue
 
@@ -104,6 +102,10 @@ def main():
 
         active_slot = save_mgr.active_slot()
         loop_result = gp.run(menu=menu, current_slot=active_slot if active_slot is not None else 0)
+
+        # Back at the main menu (or quitting): no slot is active any more, so nothing
+        # (autosave timer, exit handler) can write this world into a slot by accident.
+        save_mgr.end_session()
 
         if loop_result == "quit":
             break

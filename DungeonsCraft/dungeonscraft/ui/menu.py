@@ -18,6 +18,7 @@ import pygame
 
 from dungeonscraft.core.fonts          import legacy_font
 from dungeonscraft.game.save_manager   import SaveManager, NUM_SLOTS
+from dungeonscraft.ui.world_select      import WorldSelect
 from dungeonscraft.core.settings_manager import SettingsManager, FPS_LIMITS
 
 # ── colours ───────────────────────────────────────────────────────────────────
@@ -63,6 +64,7 @@ class Menu:
         self._snd_confirm = self._load_sfx(sound_dir / "cursor2.wav")
         self._snd_back    = self._load_sfx(sound_dir / "cursor3.wav")
         self._apply_sfx_volume()
+        self._worlds = WorldSelect(self)      # the Minecraft-style world list + its dialogs
 
     # ── font / sound helpers ──────────────────────────────────────────────────
 
@@ -265,23 +267,19 @@ class Menu:
         while True:
             self.clock.tick(60)
 
-            # Rebuild state each frame so Continue label is always fresh.
-            # Continue now always resolves to a real numbered slot (the
-            # most recently played one) instead of a separate shared file,
-            # so it stays in sync with whatever Save Game last wrote.
+            # Rebuild state each frame so the Continue label is always fresh.  Continue resolves
+            # to a real numbered slot (the most recently played one).
             continue_slot = self.saves.resolve_continue_slot()
             continue_info = (self.saves.slot_info(continue_slot)
                               if continue_slot is not None else None)
+            if continue_info is not None and not continue_info.playable:
+                continue_info = None                      # a damaged slot is dealt with in the world list
             has_autosave  = self.saves.autosave_info() is not None  # legacy fallback only
             has_slot_save = any(s.exists for s in self.saves.all_slots())
-            has_save      = (continue_info is not None) or has_autosave
+            has_save      = (continue_info is not None) or (has_autosave and not has_slot_save)
 
             if continue_info is not None:
-                dn = {0:"Overworld",1:"Dungeon",2:"Deep"}.get(continue_info.depth,"???")
-                cont_lbl = (f"Continue  [Slot {continue_slot+1}  "
-                            f"{dn}  {continue_info.playtime_str()}]")
-            elif has_autosave:
-                cont_lbl = "Continue"
+                cont_lbl = f"Continue  [{continue_info.display_name}]"
             else:
                 cont_lbl = "Continue"
 
@@ -299,21 +297,30 @@ class Menu:
 
             title = self._r("DungeonsCraft", self.font_title, C_TITLE)
             sub   = self._r("An infinite world awaits...", self.font_small, C_DIM)
-            self._cx(title, self.sh // 8)
-            self._cx(sub,   self.sh // 8 + title.get_height() + 6)
+            m     = max(6, self.sh // 40)
+            ty    = m
+            self._cx(title, ty)
+            self._cx(sub,   ty + title.get_height() + 2)
 
-            cx     = self.sw // 2
-            btn_y  = self.sh // 2 - 40
-            gap    = self.font_big.get_linesize() + 22
-
-            r_new  = self._btn("New Game",   self.font_big, cx, btn_y,        )
-            r_cont = self._btn(cont_lbl,     self.font_big, cx, btn_y + gap,   disabled=not has_save)
-            r_load = self._btn("Load Slot",  self.font_big, cx, btn_y + gap*2, disabled=not has_slot_save)
-            r_sett = self._btn("Settings",   self.font_big, cx, btn_y + gap*3)
-            r_quit = self._btn("Quit",       self.font_big, cx, btn_y + gap*4)
-
+            # Five buttons spread over whatever height is left, so the menu fits at x1 (224 px) too.
             hint = self._r("click to select", self.font_small, C_DIM)
-            self._cx(hint, self.sh - hint.get_height() - 10)
+            show_hint = self.sh >= 300
+            top  = ty + title.get_height() + sub.get_height() + m * 2
+            bot  = self.sh - m - (hint.get_height() if show_hint else 0)
+            n = 5
+            gap = max(self.font_big.get_linesize() + 4,
+                      min(self.font_big.get_linesize() + 22, (bot - top) // n))
+            cx = self.sw // 2
+            y0 = top + gap // 2
+
+            r_new   = self._btn("New Game",  self.font_big, cx, y0)
+            r_cont  = self._btn(cont_lbl,    self.font_big, cx, y0 + gap,   disabled=not has_save)
+            r_world = self._btn("Worlds",    self.font_big, cx, y0 + gap*2, disabled=not has_slot_save)
+            r_sett  = self._btn("Settings",  self.font_big, cx, y0 + gap*3)
+            r_quit  = self._btn("Quit",      self.font_big, cx, y0 + gap*4)
+
+            if show_hint:
+                self._cx(hint, self.sh - hint.get_height() - 4)
 
             self._cursor()
             pygame.display.flip()
@@ -321,21 +328,16 @@ class Menu:
             if clicked:
                 if r_new.collidepoint(click_pos):
                     self._play(self._snd_confirm)
-                    result = self._run_slot_picker("new")
+                    result = self._worlds.run(start_create=True)
                     if result: return result
                 elif r_cont.collidepoint(click_pos) and has_save:
                     self._play(self._snd_confirm)
                     if continue_info is not None:
-                        # Normal case: resume the most recently played slot.
                         return {"action": "load_game", "slot": continue_slot}
-                    else:
-                        # Legacy fallback: an old shared autosave.json is
-                        # still around (migration didn't run/failed) with
-                        # no numbered slot to point at yet.
-                        return {"action": "load_autosave"}
-                elif r_load.collidepoint(click_pos) and has_slot_save:
+                    return {"action": "load_autosave"}      # legacy shared autosave.json
+                elif r_world.collidepoint(click_pos) and has_slot_save:
                     self._play(self._snd_confirm)
-                    result = self._run_slot_picker("load")
+                    result = self._worlds.run()
                     if result: return result
                 elif r_sett.collidepoint(click_pos):
                     self._play(self._snd_confirm)
@@ -344,164 +346,9 @@ class Menu:
                     self._play(self._snd_confirm)
                     return {"action": "quit"}
 
-    # ═════════════════════════════════════════════════════════════════════════
-    # SLOT PICKER
-    # ═════════════════════════════════════════════════════════════════════════
-
-    def _run_slot_picker(self, mode: str) -> Optional[dict]:
-        while True:
-            self.clock.tick(60)
-            slots = self.saves.all_slots()
-
-            clicked   = False
-            click_pos = None
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    return {"action": "quit"}
-                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    clicked   = True
-                    click_pos = event.pos
-                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                    self._play(self._snd_back)
-                    return None
-
-            self.screen.fill(C_BG)
-            title_txt = "New Game — Choose Slot" if mode == "new" else "Load Game — Choose Slot"
-            t = self._r(title_txt, self.font_big, C_TITLE)
-            self._cx(t, 20)
-
-            slot_h  = max(80, self.sh // 7)
-            slot_w  = int(self.sw * 0.72)
-            sx      = self.sw // 2 - slot_w // 2
-            start_y = 20 + t.get_height() + 18
-            slot_rects = []
-
-            for i, info in enumerate(slots):
-                sy   = start_y + i * (slot_h + 12)
-                rect = pygame.Rect(sx, sy, slot_w, slot_h)
-                slot_rects.append(rect)
-                hovered = rect.collidepoint(pygame.mouse.get_pos())
-
-                border = C_ACCENT if hovered else C_SLOT_LINE
-                pygame.draw.rect(self.screen, C_HOVER_BG if hovered else C_SLOT_BG,
-                                 rect, border_radius=8)
-                pygame.draw.rect(self.screen, border, rect, 2, border_radius=8)
-
-                if info.exists:
-                    col  = C_SELECT if hovered else C_NORMAL
-                    sub  = C_ACCENT if hovered else C_DIM
-                    world_name = info.name if info.name else f"World {i+1}"
-                    s1 = self._r(f"{world_name}  —  Slot {i+1}", self.font_mid, col)
-                    s2 = self._r(info.label, self.font_small, sub)
-                    s3 = self._r(f"Playtime: {info.playtime_str()}  |  Saved: {info.saved_at}",
-                                 self.font_small, sub)
-                    self.screen.blit(s1, (sx + 16, sy + 10))
-                    self.screen.blit(s2, (sx + 16, sy + 10 + s1.get_height() + 2))
-                    self.screen.blit(s3, (sx + 16, sy + 10 + s1.get_height() + s2.get_height() + 4))
-                else:
-                    ec  = C_NORMAL if hovered else C_DIM
-                    em  = self._r(f"Slot {i+1}  —  Empty", self.font_mid, ec)
-                    self.screen.blit(em, (sx + 16, sy + slot_h//2 - em.get_height()//2))
-
-            back_y  = start_y + NUM_SLOTS * (slot_h + 12) + 8
-            r_back  = self._btn("<< Back", self.font_mid, self.sw // 2, back_y + 16)
-
-            self._cursor()
-            pygame.display.flip()
-
-            if clicked and click_pos:
-                if r_back.collidepoint(click_pos):
-                    self._play(self._snd_back)
-                    return None
-                for i, rect in enumerate(slot_rects):
-                    if rect.collidepoint(click_pos):
-                        self._play(self._snd_confirm)
-                        if mode == "new":
-                            confirmed, wname = self._run_confirm_new_game(i, slots[i])
-                            if confirmed:
-                                return {"action": "new_game", "slot": i,
-                                        "seed": None, "world_name": wname}
-                        else:
-                            if slots[i].exists:
-                                return {"action": "load_game", "slot": i}
-                        break
-
-    # ═════════════════════════════════════════════════════════════════════════
-    # CONFIRM NEW GAME
-    # ═════════════════════════════════════════════════════════════════════════
-
-    def _run_confirm_new_game(self, slot_idx, slot_info) -> tuple:
-        """Returns (confirmed: bool, world_name: str)."""
-        slot_name  = f"Slot {slot_idx + 1}"
-        has_warn   = slot_info.exists
-        warning    = (f"WARNING: This will DELETE the save in {slot_name}!"
-                      if has_warn else f"Start a new game in {slot_name}?")
-        world_name = f"World {slot_idx + 1}"
-        name_active = False
-
-        while True:
-            self.clock.tick(60)
-            clicked   = False
-            click_pos = None
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:  return False, ""
-                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    clicked   = True
-                    click_pos = event.pos
-                if event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_ESCAPE:
-                        self._play(self._snd_back)
-                        return False, ""
-                    if name_active:
-                        if event.key == pygame.K_BACKSPACE:
-                            world_name = world_name[:-1]
-                        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                            name_active = False
-                        elif event.unicode and len(world_name) < 24:
-                            world_name += event.unicode
-
-            self.screen.fill(C_BG)
-            t = self._r("New Game", self.font_big, C_TITLE)
-            self._cx(t, self.sh // 5)
-
-            wc = C_WARN if has_warn else C_NORMAL
-            ws = self._r(warning, self.font_mid, wc)
-            self._cx(ws, self.sh // 5 + t.get_height() + 20)
-
-            # World name input
-            lbl     = self._r("World Name:", self.font_mid, C_NORMAL)
-            field_w = int(self.sw * 0.4)
-            field_h = self.font_mid.get_linesize() + 12
-            fx = self.sw // 2 - field_w // 2
-            fy = self.sh // 2 - 50
-            field_rect = pygame.Rect(fx, fy, field_w, field_h)
-            self.screen.blit(lbl, (fx, fy - lbl.get_height() - 4))
-            bd = C_ACCENT if name_active else C_SLOT_LINE
-            pygame.draw.rect(self.screen, (25, 25, 40), field_rect, border_radius=5)
-            pygame.draw.rect(self.screen, bd, field_rect, 2, border_radius=5)
-            ns = self._r(world_name + ("|" if name_active else ""), self.font_mid, C_SELECT)
-            self.screen.blit(ns, (fx + 8, fy + 6))
-
-            cx  = self.sw // 2
-            cy  = self.sh // 2 + 20
-            gap = self.font_big.get_linesize() + 20
-            r_yes = self._btn("Yes, start new game", self.font_big, cx, cy, warn=has_warn)
-            r_no  = self._btn("No, go back", self.font_big, cx, cy + gap)
-
-            hint = self._r("Click name field to edit  |  ESC to cancel",
-                           self.font_small, C_DIM)
-            self._cx(hint, self.sh - hint.get_height() - 10)
-            self._cursor()
-            pygame.display.flip()
-
-            if clicked and click_pos:
-                name_active = field_rect.collidepoint(click_pos)
-                if r_yes.collidepoint(click_pos):
-                    self._play(self._snd_confirm)
-                    return True, world_name.strip() or f"World {slot_idx+1}"
-                if r_no.collidepoint(click_pos):
-                    self._play(self._snd_back)
-                    return False, ""
+    def show_message(self, title: str, lines: list):
+        """A modal OK box (used by the app for load failures)."""
+        self._worlds._dlg_message(title, lines)
 
     # ═════════════════════════════════════════════════════════════════════════
     # SETTINGS
@@ -843,7 +690,15 @@ class Menu:
                     return {"action": "resume"}
 
             # Panel geometry — one row taller now that Save Game is in the list
-            pw, ph = int(self.sw * 0.42), int(self.sh * 0.68)
+            # Sized from the content and clamped to the window, so all five buttons are reachable at
+            # display scale x1 (224 px high) too -- the fixed 42% x 68% panel pushed Quit off-screen.
+            pm   = max(6, self.sh // 40)
+            ttl  = self.font_big.get_height()
+            gap  = max(self.font_mid.get_linesize() + 6,
+                       min(self.font_mid.get_linesize() + 20, (self.sh - 2 * pm - ttl - 3 * pm) // 5))
+            widest = max(self.font_mid.size(t)[0] for t in items) + 56
+            pw = min(self.sw - 2 * pm, max(int(self.sw * 0.42), widest))
+            ph = min(self.sh - 2 * pm, ttl + pm * 3 + gap * 5)
             px, py = self.sw//2 - pw//2, self.sh//2 - ph//2
 
             self.screen.blit(bg_snap, (0, 0))
@@ -855,11 +710,10 @@ class Menu:
             pygame.draw.rect(self.screen, C_SLOT_LINE,  (px, py, pw, ph), 2, border_radius=10)
 
             title = self._r("PAUSED", self.font_big, C_TITLE)
-            self._cx(title, py + 18)
+            self._cx(title, py + pm)
 
             cx_p  = self.sw // 2
-            gap   = self.font_mid.get_linesize() + 20
-            by    = py + 18 + title.get_height() + 28
+            by    = py + pm + title.get_height() + gap // 2 + pm // 2
 
             r_res  = self._btn(items[0], self.font_mid, cx_p, by)
             r_save = self._btn(items[1], self.font_mid, cx_p, by + gap,
