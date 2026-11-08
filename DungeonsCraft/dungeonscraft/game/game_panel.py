@@ -47,6 +47,7 @@ from dungeonscraft.gameplay import anvil_repair
 from dungeonscraft.liquids import water
 from dungeonscraft.liquids import lava
 from dungeonscraft.liquids import swim
+from dungeonscraft.world import wheat_look
 from dungeonscraft.liquids import fragile as lava_fragile   # which objects water / lava wipe away
 from dungeonscraft.gameplay import crafting
 from dungeonscraft.entities import pathfinding
@@ -5631,6 +5632,16 @@ class GamePanel:
                 ent._splash_ok_t = self._playtime + 0.5
                 self.sound.play_at("splash", ent.rect.centerx, ent.rect.bottom)
 
+    def _draw_wheat_cover(self):
+        """Entities standing in ripe wheat are hidden from the waist down (wheat_look.py)."""
+        if self.world is None or self.camera is None:
+            return
+        ents = list(self.monsters) + list(self.sheep)
+        if self.player is not None:
+            ents.append(self.player)
+        wheat_look.draw_cover(self.screen, ents, self.world, self.object_registry,
+                              int(self.camera.offset.x), int(self.camera.offset.y), self.tile_size)
+
     def _draw_player_sprite(self):
         """Player shadow + sprite (a swimming player has no shadow and sits in the water)."""
         px, py = self.player.get_draw_pos()
@@ -7033,6 +7044,9 @@ class GamePanel:
         itself uses. Returns None (render normally) for every other
         symbol, or for a furnace with no fuel burning.
         """
+        if symbol == wheat_look.RIPE and self.world is not None:
+            # ripe wheat joins up with ripe neighbours (autotiling, see wheat_look.py)
+            return wheat_look.variant_symbol(wheat_look.connection_mask(self.world.objects, tx, ty))
         if symbol != "Fu":
             return None
         state = self._furnace_state.get(self._wkey((tx, ty)))
@@ -10685,6 +10699,7 @@ class GamePanel:
                     s.draw(self.screen, self.camera.offset)
                 if self.player:
                     self._draw_player_sprite()
+                self._draw_wheat_cover()
                 # Same darkness/lighting pass _draw_frame does every
                 # normal frame — without this, a depth transition (the
                 # ONLY time this separate render path runs) would show
@@ -11775,6 +11790,7 @@ class GamePanel:
             s.draw(self.screen, self.camera.offset)
         self._draw_animal_leads()
         self._draw_player_sprite()
+        self._draw_wheat_cover()
         self.particles.draw(self.screen, int(self.camera.offset.x), int(self.camera.offset.y))
         self.fire_particles.draw(self.screen, int(self.camera.offset.x), int(self.camera.offset.y))
         self._draw_sleep_zs()
