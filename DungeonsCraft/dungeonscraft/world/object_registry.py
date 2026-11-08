@@ -227,6 +227,9 @@ class ObjectRegistry:
             "Io": from_tiles1(14, 10),  # Dungeon Door (iron bars, opened) — walkable
             "L":  from_tiles1(15, 10),  # Torch (placeable, not solid)
             "Y":  from_tiles1(14, 6),   # Sapling (planted, growing — not solid)
+            "Wh1": from_tiles1(1, 3),   # Wheat just planted (not solid)
+            "Wh2": from_tiles1(2, 3),   # Wheat growing a little (not solid)
+            "Wh3": from_tiles1(3, 3),   # Wheat fully grown = ready to harvest (not solid)
             "F":  from_tiles1(9, 11),   # Fence (placeable, solid)
             "Lv": from_tiles1(10, 11),  # Lever (placeable, not solid) — static fallback;
                                         # animated frames loaded separately, see below

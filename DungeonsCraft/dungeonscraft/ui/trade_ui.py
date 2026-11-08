@@ -38,7 +38,7 @@ BODY_PX = 24
 SMALL_PX = 16
 
 PROFESSION_BLURB = {
-    "farmer": "Grows food and saplings. Buys apples, wool and mutton.",
+    "farmer": "Grows food and saplings. Buys apples, wool, wheat and mutton.",
     "smith": "Forges tools and armor. Buys coal, ores and ingots.",
     "alchemist": "Brews potions and torches. Buys charcoal and raw gold.",
     "builder": "Sells building materials. Buys wood and stone.",

@@ -86,7 +86,7 @@ STYLE_CELLS = {
 # (walls, ores, liquids, void...) is NOT land: no shore is drawn against it.
 CHAR_STYLE = {
     ".": "grass", "T": "grass",
-    "M": "dirt",  "u": "dirt", "d": "dirt",
+    "M": "dirt",  "u": "dirt", "d": "dirt", "f": "dirt",
     "9": "road",
     "x": "sand",
     "N": "wood",

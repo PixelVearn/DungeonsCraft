@@ -111,6 +111,7 @@ PROFESSIONS: dict[str, Profession] = {
     "farmer": Profession("farmer", "Farmer", "Co", "apple", (
         _o(("apple", 6), (C, 1), 12, 2, 1),
         _o(("wool", 4), (C, 1), 12, 2, 1),
+        _o(("wheat", 5), (C, 1), 12, 2, 1),
         _o((C, 1), ("cooked_mutton", 2), 10, 1, 1),
         _o(("raw_mutton", 3), (C, 1), 12, 3, 2),
         _o((C, 1), ("sapling", 4), 10, 2, 2),

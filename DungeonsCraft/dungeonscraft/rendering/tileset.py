@@ -83,6 +83,7 @@ class TileSet:
         tile_road       = t(15, 7)   # Road Tile (golden/sandy road)
         tile_sand       = t(16, 7)   # Dirt Tile variant (lighter sandy dirt, used for "x")
         tile_water      = t(17, 7)   # Water Tile (flat blue, solid/impassable)
+        tile_farm       = t(13, 5)   # Farm Tile (c13,r5) — soil tilled with a hoe, char "f"
         tile_hole       = t(15, 11)  # Hole Tile (c15,r11) — what digging dirt leaves
         tile_lava       = t(*lava.LAVA_CELL)      # painted by lava.paint_art
         tile_obsidian   = t(*lava.OBSIDIAN_CELL)  # painted by lava.paint_art
@@ -153,6 +154,7 @@ class TileSet:
             "Q": tile_obsidian,   # obsidian: water met a lava source
             "x": tile_sand,
             "9": tile_road,
+            "f": tile_farm,       # farmland (tilled with a hoe; seeds are planted on it)
             "M": tile_dirt,       # dirt / dungeon floor
             "N": tile_wood_floor, # wood floor (house interiors + mineshaft)
             "O": tile_stone_floor, # stone floor (L2 stronghold-room interiors)

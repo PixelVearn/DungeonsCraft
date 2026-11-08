@@ -72,6 +72,9 @@ GRASS_SPREAD_CHANCE        = 0.08  # chance EACH sampled candidate actually conv
 # gating as grass spread). ~3 minutes: slow enough to feel like actual
 # growth, not instant, but well short of demanding an idle wait.
 SAPLING_GROW_SECONDS = 180.0
+# Wheat: planted -> growing -> fully grown, a third of this each (see _tick_sapling_growth).
+WHEAT_GROW_SECONDS = 150.0
+WHEAT_STAGES = ("Wh1", "Wh2", "Wh3")       # object symbols, young -> ripe
 
 # ── Chunk viewport ────────────────────────────────────────────────────────
 # We load a 3×3 grid of chunks and stitch them together into one big map.
@@ -98,7 +101,7 @@ class GamePanel:
         "rock", "stone", "smooth_stone", "obsidian", "wood_block", "rail",
         "crafting_table", "furnace", "anvil", "chest", "torch",
         "door", "dungeon_door", "wood_floor", "stone_floor",
-        "grass", "sand", "dirt", "sapling", "fence", "lever", "campfire", "bed",
+        "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "lever", "campfire", "bed",
         "sign", "cauldron", "composter", "table", "bell",
         # mushrooms + flowers (see plants.py)
         "mushroom_brown", "mushroom_red", "flower_dandelion",
@@ -230,6 +233,8 @@ class GamePanel:
         # tree here needs one roll to feel worthwhile instead of the
         # dozens Minecraft gets from individual leaf blocks.
         self.TREE_APPLE_DROP_CHANCE = 0.35
+        # Swinging a hoe at a grass tile: chance that one swing shakes a wheat seed loose.
+        self.GRASS_SEED_CHANCE = 0.15
 
         # Sign text editor limits — matches real Minecraft's original,
         # simplest sign limit exactly (4 lines, 15 characters each; later
@@ -3530,11 +3535,15 @@ class GamePanel:
             if not (0 <= ty < self.world.h and 0 <= tx < self.world.w):
                 return
             map_char = self.world.rows[ty][tx]
-            if map_char in ("#", "S", "g", "i", "b", "Q", "N", "O", ".", "x", "9", "M"):
+            if map_char in ("#", "S", "g", "i", "b", "Q", "N", "O", ".", "x", "9", "M", "f"):
                 symbol = map_char
                 is_map_wall = True
             else:
                 return
+
+        if is_map_wall and symbol == "." and self._held_tool_type() == "hoe":
+            self._hoe_grass(tx, ty)       # a hoe never digs grass up: it shakes seeds out of it
+            return
 
         if is_map_wall and symbol == "#":
             wall_material = self.world._local_wall_type(tx, ty, self.wall_type)
@@ -3629,7 +3638,7 @@ class GamePanel:
         if current_hp <= 0:
             # Broken! Drop the item, bigger burst, clear HP tracking.
             if kind in ("floor_wood", "floor_stone", "floor_grass", "floor_sand", "floor_road",
-                        "floor_dirt"):
+                        "floor_dirt", "floor_farmland"):
                 # Wood/stone floor sit ON TOP of dirt, so digging one up
                 # reveals the depth's plain ground underneath — grass in
                 # the overworld, dirt/dungeon-floor everywhere else.
@@ -3711,7 +3720,7 @@ class GamePanel:
             # another sapling is planted at this same tile later, it
             # starts a fresh 0-progress timer instead of silently
             # inheriting whatever progress the old one had made.
-            elif kind == "sapling_planted":
+            elif kind in ("sapling_planted", "wheat_young", "wheat_ripe"):
                 self._sapling_growth.pop(pos, None)
             # Breaking your spawn bed clears the spawn point (falls back
             # to the world's default spawn) rather than leaving a
@@ -3758,6 +3767,9 @@ class GamePanel:
                            if item_name == "torch" else None)
             self._spawn_item_drop(item_name, item_count, cx, cy,
                                  torch_seconds_remaining=placed_secs)
+            if kind == "wheat_ripe":
+                # A harvest gives the wheat itself PLUS seeds to replant (BREAK_DROPS has the wheat).
+                self._spawn_item_drop("wheat_seeds", random.randint(1, 3), cx, cy)
             if kind == "tree":
                 # Trees also drop 1-3 saplings on top of their normal
                 # wood drop — separate _spawn_item_drop call (not baked
@@ -5112,6 +5124,8 @@ class GamePanel:
             self._eat_food(name)
         elif name in crafting.SOUP_ITEMS:
             self._eat_soup(name)
+        elif name and name.endswith("_hoe"):
+            self._till_with_hoe()
         elif name and name.endswith("_shovel"):
             self._till_with_shovel()
         elif name in self.PLACEABLE_ITEMS:
@@ -5937,6 +5951,40 @@ class GamePanel:
         self._record_tile_edit(tx, ty, "9")
         self.world.rebuild_blocked()
 
+    def _till_with_hoe(self):
+        """
+        RMB with a hoe held: turn grass or dirt into FARMLAND ("f"), where wheat seeds can be
+        planted.  A tool action like the shovel's: nothing is consumed, and it only works on
+        grass/dirt with nothing standing on the tile.
+        """
+        tile = self._reachable_tile_under_mouse()
+        if tile is None:
+            return
+        tx, ty = tile
+        if (tx, ty) in self.world.objects:
+            return
+        if self.world.rows[ty][tx] not in (".", "M"):
+            return
+        self.world.set_tile(tx, ty, "f")
+        self._record_tile_edit(tx, ty, "f")
+        self.world.rebuild_blocked()
+        self.sound.play_place()
+        self.particles.spawn_burst(tx * self.tile_size + self.tile_size // 2,
+                                   ty * self.tile_size + self.tile_size // 2, "floor_farmland", count=6)
+        if self.player is not None:
+            self.player.start_placing()
+
+    def _hoe_grass(self, tx: int, ty: int):
+        """LMB with a hoe on a grass tile: the grass is only brushed (the tile stays), but a swing has
+        a GRASS_SEED_CHANCE chance to shake a wheat seed loose, like breaking tall grass in Minecraft."""
+        cx = tx * self.tile_size + self.tile_size // 2
+        cy = ty * self.tile_size + self.tile_size // 2
+        self.particles.spawn_burst(cx, cy, "floor_grass", count=3)
+        self.sound.play_break()
+        if random.random() < self.GRASS_SEED_CHANCE:
+            self._spawn_item_drop("wheat_seeds", 1, cx, cy)
+            self.particles.spawn_burst(cx, cy, "floor_grass", count=6)
+
     # The object each free-standing placeable becomes (see _place_block). Only the ones that end
     # up in world.blocking_objects are solid, and only those are refused over an entity.
     _PLACED_SYMBOL = {
@@ -6032,6 +6080,10 @@ class GamePanel:
             if self.world.rows[ty][tx] not in (".", "M"):
                 return False
             return (tx, ty) not in self.world.objects
+
+        if item_name == "wheat_seeds":      # only on farmland, overworld only (needs daylight)
+            return (self.current_depth == 0 and self.world.rows[ty][tx] == "f"
+                    and (tx, ty) not in self.world.objects)
 
         if is_plant_item(item_name):   # mushrooms / flowers
             return (can_plant(item_name, self.world.rows[ty][tx], self.current_depth)
@@ -6236,6 +6288,21 @@ class GamePanel:
             self.sound.play_place()
             if self.player.start_placing():
                 pass
+            return
+
+        # ── Wheat seeds: plant ONLY on farmland (tilled with a hoe), overworld only like the
+        # sapling.  Starts a growth timer that _tick_sapling_growth advances through the three wheat
+        # stages (the same timer dict saplings use, so saving/chunk scrolling already handle it).
+        if item_name == "wheat_seeds":
+            if self.current_depth != 0:
+                return
+            if self.world.rows[ty][tx] != "f" or (tx, ty) in self.world.objects:
+                return
+            self.world.objects[(tx, ty)] = WHEAT_STAGES[0]
+            self._sapling_growth[(tx, ty)] = 0.0
+            self._remove_item_from_slot(self._selected_slot, 1)
+            self.sound.play_place()
+            self.player.start_placing()
             return
 
         # ── Mushrooms / flowers: plant on grass or dirt (flowers overworld-only,
@@ -7682,19 +7749,36 @@ class GamePanel:
             for pos, sym in self.world.objects.items():
                 if sym == "Y" and pos not in self._sapling_growth:
                     self._sapling_growth[pos] = random.uniform(0.0, 0.6 * SAPLING_GROW_SECONDS)
+                elif sym in WHEAT_STAGES[:-1] and pos not in self._sapling_growth:
+                    # a young crop that lost its timer (older save): resume at the start of its stage
+                    self._sapling_growth[pos] = (WHEAT_STAGES.index(sym)
+                                                 * WHEAT_GROW_SECONDS / len(WHEAT_STAGES))
 
         if not self._sapling_growth:
             return
 
         grown: list[tuple[int, int]] = []
+        ripe: list[tuple[int, int]] = []
         for pos, elapsed in self._sapling_growth.items():
-            if self.world.objects.get(pos) != "Y":
+            sym = self.world.objects.get(pos)
+            if sym in WHEAT_STAGES:
+                # Wheat: young -> growing -> ripe, a third of WHEAT_GROW_SECONDS each.
+                elapsed += dt
+                self._sapling_growth[pos] = elapsed
+                stage = min(len(WHEAT_STAGES) - 1, int(elapsed / (WHEAT_GROW_SECONDS / len(WHEAT_STAGES))))
+                self.world.objects[pos] = WHEAT_STAGES[stage]
+                if stage == len(WHEAT_STAGES) - 1:
+                    ripe.append(pos)
+                continue
+            if sym != "Y":
                 continue   # stale entry — sapling broken or chunk scrolled out
             elapsed += dt
             self._sapling_growth[pos] = elapsed
             if elapsed >= SAPLING_GROW_SECONDS:
                 grown.append(pos)
 
+        for pos in ripe:                    # fully grown: nothing left to count
+            self._sapling_growth.pop(pos, None)
         if not grown:
             return
         for pos in grown:

@@ -74,6 +74,9 @@ _FLOOR_TILE_KIND = {
     # nothing either, same "undo a tool action, not a placed block"
     # logic as Minecraft farmland.
     "9": "floor_road",
+    # "f" (farmland) is tilled with a hoe, so digging it up with a shovel gives plain dirt back and
+    # drops nothing (same "undo a tool action" logic as the road above).
+    "f": "floor_farmland",
     # "M" (plain dirt) is dug with a shovel too — but unlike every other
     # floor it doesn't reveal anything underneath: it leaves a HOLE ("H").
     # Hole tiles are solid and drawn with autotiled shores (see
@@ -129,6 +132,9 @@ _DECOR_KIND = {"Lv": "lever", "F": "fence", "K": "campfire", "Bd": "bed",
 # the "Y" object symbol it becomes once planted (see game_panel.py's
 # _place_block/_tick_sapling_growth).
 _SAPLING_KIND = {"Y": "sapling_planted"}
+# Wheat crop (see game_panel._tick_sapling_growth): stages 1-2 are still growing (breaking one just
+# gives the seed back), stage 3 is ripe (wheat + seeds).  Not solid, 1 hit like any plant.
+_WHEAT_KIND = {"Wh1": "wheat_young", "Wh2": "wheat_young", "Wh3": "wheat_ripe"}
 # "|" is the CLOSED door only — same reasoning as chest: you can't attack
 # while a door is being toggled, and breaking an open door doesn't make
 # much sense anyway (close it first, same as everything else here).
@@ -236,6 +242,7 @@ FLOOR_MIN_TIER: dict[str, str] = {
     "floor_sand": "wood",
     "floor_road": "wood",
     "floor_dirt": "wood",
+    "floor_farmland": "wood",
 }
 
 
@@ -503,6 +510,8 @@ def break_kind_for_symbol(symbol: str, wall_material: str | None = None) -> str 
         return _DECOR_KIND[symbol]
     if symbol in _SAPLING_KIND:
         return _SAPLING_KIND[symbol]
+    if symbol in _WHEAT_KIND:
+        return _WHEAT_KIND[symbol]
     if symbol in PLANT_KIND_BY_SYMBOL:
         return PLANT_KIND_BY_SYMBOL[symbol]   # mushrooms / flowers
     if symbol in _DOOR_KIND:
@@ -555,6 +564,8 @@ BREAKABLE_HP: dict[str, int] = {
     "chest": 6,
     "torch": 1,
     "sapling_planted": 1,
+    "wheat_young": 1,
+    "wheat_ripe": 1,
     "lever": 1,
     "bell": 9,    # metal: needs a pickaxe, a few hits (see _hit_breakable_objects)
     "fence": 4,
@@ -571,6 +582,7 @@ BREAKABLE_HP: dict[str, int] = {
     "floor_grass": 4,
     "floor_sand": 4,
     "floor_road": 1,
+    "floor_farmland": 1,
     "floor_dirt": 4,
 }
 
@@ -597,6 +609,8 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "chest": ("chest", 1),
     "torch": ("torch", 1),
     "sapling_planted": ("sapling", 1),
+    "wheat_young": ("wheat_seeds", 1),
+    "wheat_ripe": ("wheat", 1),      # + 1-3 seeds, rolled in game_panel
     "lever": ("lever", 1),
     "bell": ("bell", 1),
     "fence": ("fence", 1),
