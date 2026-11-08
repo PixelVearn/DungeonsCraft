@@ -7052,10 +7052,9 @@ class GamePanel:
         itself uses. Returns None (render normally) for every other
         symbol, or for a furnace with no fuel burning.
         """
-        if symbol in (wheat_look.RIPE, wheat_look.GROWING) and self.world is not None:
-            # ripe / 3rd-stage wheat joins up with same-stage neighbours (autotiling, see wheat_look.py)
-            return wheat_look.variant_symbol(
-                wheat_look.connection_mask(self.world.objects, tx, ty, symbol), symbol)
+        if symbol in wheat_look.FIELD and self.world is not None:
+            # 3rd-stage / ripe wheat joins up with neighbouring wheat (autotiling, see wheat_look.py)
+            return wheat_look.variant_for(self.world.objects, tx, ty)
         if symbol != "Fu":
             return None
         state = self._furnace_state.get(self._wkey((tx, ty)))

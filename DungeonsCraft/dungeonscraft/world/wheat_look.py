@@ -4,8 +4,9 @@ wheat_look.py -- how fully grown wheat LOOKS (no gameplay in here)
 Two things, both purely visual:
 
   * AUTOTILING   ripe wheat ("Wh4") and the 3rd growth stage ("Wh3") each have one
-                 16x16 sprite.  Neighbouring tiles of the SAME stage join up into one
-                 field (a Wh3 tile only joins other Wh3 tiles, a ripe tile only ripe ones): a side that touches another
+                 16x16 sprite.  Neighbouring wheat of EITHER stage joins up into one
+                 field.  Where a ripe tile touches a 3rd-stage tile, the ripe side gets
+                 a dithered green->gold transition instead of a hard edge.  Ripe: a side that touches another
                  ripe tile is closed (the notches along the top are filled in),
                  a side that faces open ground gets a slightly ragged / rounded
                  edge, like a bundle.  16 variants (N/E/S/W mask), built once
@@ -36,16 +37,35 @@ C_NE, C_SE, C_SW, C_NW = 16, 32, 64, 128   # INNER-corner bits: both sides joine
 COVER_FRAC = 0.55                # how much of a tile height (above the feet) the stalks hide
 
 
-def variant_symbol(mask: int, sym: str = RIPE) -> str:
-    return f"{sym}#{mask}"
+FIELD = (GROWING, RIPE)          # the stages that autotile together
 
 
-def connection_mask(objects: dict, tx: int, ty: int, sym: str = RIPE) -> int:
-    """Side bits (N/E/S/W neighbour is the same wheat stage `sym`, ripe by default) plus an inner-corner bit for every corner whose
+def variant_symbol(mask: int, sym: str = RIPE, mix: int = 0) -> str:
+    """Image key.  `mix` (ripe tiles only) = side bits whose neighbour is a 3rd-stage tile."""
+    return f"{sym}#{mask}" + (f"m{mix}" if mix else "")
+
+
+def mix_mask(objects: dict, tx: int, ty: int) -> int:
+    """Side bits (N/E/S/W) whose neighbour is a 3rd-stage tile (used for the ripe transition)."""
+    g = lambda dx, dy: objects.get((tx + dx, ty + dy)) == GROWING
+    return (N if g(0, -1) else 0) | (E if g(1, 0) else 0) | (S if g(0, 1) else 0) | (W if g(-1, 0) else 0)
+
+
+def variant_for(objects: dict, tx: int, ty: int):
+    """Image key for the wheat tile at (tx, ty), or None if it is not a joining stage."""
+    sym = objects.get((tx, ty))
+    if sym not in FIELD:
+        return None
+    return variant_symbol(connection_mask(objects, tx, ty), sym,
+                          mix_mask(objects, tx, ty) if sym == RIPE else 0)
+
+
+def connection_mask(objects: dict, tx: int, ty: int) -> int:
+    """Side bits (N/E/S/W neighbour is a 3rd-stage OR ripe wheat tile) plus an inner-corner bit for every corner whose
     two sides are both joined but whose diagonal neighbour is NOT ripe (a concave corner of
     the field: a hole or the inside of an L).  47 distinct values, like a blob autotile."""
     def ripe(dx, dy):
-        return objects.get((tx + dx, ty + dy)) == sym
+        return objects.get((tx + dx, ty + dy)) in FIELD
     n, e, s_, w = ripe(0, -1), ripe(1, 0), ripe(0, 1), ripe(-1, 0)
     m = (N if n else 0) | (E if e else 0) | (S if s_ else 0) | (W if w else 0)
     if n and e and not ripe(1, -1):  m |= C_NE
@@ -138,23 +158,27 @@ def _make_variant(raw: pygame.Surface, mask: int) -> pygame.Surface:
 def _make_growing_variant(raw: pygame.Surface, mask: int) -> pygame.Surface:
     """The 3rd-stage sprite has a ragged tufted top (rows 3-5), a full-width body and a darker
     base band (rows 12-15), with no outline on the sides.  Every side that touches another
-    3rd-stage tile is filled with the mirrored body texture so the tiles melt into one patch:
+    wheat tile is filled with body texture so the tiles melt into one patch:
       N joined -> the ragged top rows become body
       S joined -> the dark base band becomes body (only the patch's front row shows the base)
       W / E joined -> the outermost column is replaced by the column two in (no edge seam)
-    """
+    The body rows are repeated in order (6..11, 6..11, ...), not mirrored, so the vertical
+    grass blades of the sprite keep running straight through the joins instead of turning
+    into symmetric ovals.  Open bottom corners are rounded off."""
     img = raw.copy()
     n, e, s, w = bool(mask & N), bool(mask & E), bool(mask & S), bool(mask & W)
     if n:
-        for dst, src in ((0, 11), (1, 10), (2, 9), (3, 8), (4, 7), (5, 6)):
-            _copy_row(img, raw, dst, src)
+        for k in range(6):                       # rows 0..5  <- body rows 6..11
+            _copy_row(img, raw, k, 6 + k)
     if s:
-        for dst, src in ((12, 11), (13, 10), (14, 9), (15, 8)):
-            _copy_row(img, raw, dst, src)
+        for k in range(4):                       # rows 12..15 <- body rows 6..9
+            _copy_row(img, raw, 12 + k, 6 + k)
     if w:
         _copy_col(img, 0, 2)
     if e:
         _copy_col(img, 15, 13)
+    if not s and not w: _carve(img, [(0, 15), (0, 14), (1, 15)])
+    if not s and not e: _carve(img, [(15, 15), (15, 14), (14, 15)])
     return img
 
 
@@ -173,18 +197,59 @@ def build_growing_variants(tiles1: pygame.Surface | None, tile_px: int) -> dict:
     return out
 
 
+def _dither_edge(img: pygame.Surface, green: pygame.Surface, mix: int) -> None:
+    """Soften the side(s) of a ripe tile that touch a 3rd-stage tile: the outermost 3 pixel
+    lines take the 3rd-stage colours at 100% / 50% / 25% (ordered dither), so gold fades into
+    green instead of meeting it with a hard line."""
+    def level(k: int, x: int, y: int) -> bool:
+        if k == 0:
+            return True
+        if k == 1:
+            return (x + y) % 2 == 0
+        return x % 2 == 0 and y % 2 == 0
+    for k in range(3):
+        for i in range(_CELL):
+            spots = []
+            if mix & N: spots.append((i, k))
+            if mix & S: spots.append((i, _CELL - 1 - k))
+            if mix & W: spots.append((k, i))
+            if mix & E: spots.append((_CELL - 1 - k, i))
+            for x, y in spots:
+                if level(k, x, y):
+                    img.set_at((x, y), green.get_at((x, y)))
+
+
+def _subsets(bits: int):
+    """Every subset of the set bits in `bits` (including 0 and `bits`)."""
+    sub = bits
+    while True:
+        yield sub
+        if sub == 0:
+            return
+        sub = (sub - 1) & bits
+
+
 def build_ripe_variants(tiles1: pygame.Surface | None, tile_px: int) -> dict:
-    """{"Wh4#<mask>": Surface} for every reachable mask scaled to tile_px (empty if the sheet is missing)."""
+    """{"Wh4#<mask>" / "Wh4#<mask>m<mix>": Surface} for every reachable mask (and, for every side
+    that is joined, the case where that neighbour is a 3rd-stage tile) scaled to tile_px
+    (empty if the sheet is missing)."""
     if tiles1 is None:
         return {}
     raw = pygame.Surface((_CELL, _CELL), pygame.SRCALPHA)
     raw.blit(tiles1, (0, 0), pygame.Rect(_COL * _CELL, _ROW * _CELL, _CELL, _CELL))
+    raw3 = pygame.Surface((_CELL, _CELL), pygame.SRCALPHA)
+    raw3.blit(tiles1, (0, 0), pygame.Rect(_GROW_COL * _CELL, _GROW_ROW * _CELL, _CELL, _CELL))
+    green = _make_growing_variant(raw3, N | E | S | W)      # fully joined 3rd-stage body (opaque)
     out = {}
     for mask in _all_masks():
-        img = _make_variant(raw, mask)
-        if tile_px != _CELL:
-            img = pygame.transform.scale(img, (tile_px, tile_px))
-        out[variant_symbol(mask)] = img
+        base = _make_variant(raw, mask)
+        for mix in _subsets(mask & (N | E | S | W)):
+            img = base.copy()
+            if mix:
+                _dither_edge(img, green, mix)
+            if tile_px != _CELL:
+                img = pygame.transform.scale(img, (tile_px, tile_px))
+            out[variant_symbol(mask, RIPE, mix)] = img
     return out
 
 
@@ -254,7 +319,7 @@ def draw_cover(screen: pygame.Surface, entities, world, object_registry,
             for tx in range(x0 // ts, (x1 - 1) // ts + 1):
                 if objects.get((tx, ty)) != RIPE:
                     continue
-                img = object_registry.image_for(variant_symbol(connection_mask(objects, tx, ty)))
+                img = object_registry.image_for(variant_for(objects, tx, ty))
                 if img is None:
                     img = object_registry.image_for(RIPE)
                 if img is None:
