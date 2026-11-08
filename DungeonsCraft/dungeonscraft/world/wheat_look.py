@@ -12,7 +12,7 @@ Two things, both purely visual:
                  edge, like a bundle.  16 variants (N/E/S/W mask), built once
                  per display scale and looked up as "Wh4#<mask>" / "Wh3#<mask>".
 
-  * BODY COVER   anything standing in ripe wheat (player, monsters, elves,
+  * BODY COVER   anything standing in 3rd-stage or ripe wheat (player, monsters, elves,
                  sheep ...) has its lower body hidden behind the stalks, the
                  same idea as swim.draw_swimmer's waterline, no new frames.
                  It is an overlay drawn AFTER the entities: the wheat tiles
@@ -34,7 +34,8 @@ _GROW_COL, _GROW_ROW = 3, 3      # 3rd-stage wheat cell in Tiles1
 N, E, S, W = 1, 2, 4, 8          # side bits: that neighbour is ripe wheat too
 C_NE, C_SE, C_SW, C_NW = 16, 32, 64, 128   # INNER-corner bits: both sides joined, diagonal missing
 
-COVER_FRAC = 0.55                # how much of a tile height (above the feet) the stalks hide
+COVER_FRAC = 0.55                # how much of a tile height (above the feet) ripe stalks hide
+COVER_FRAC_GROWING = 0.30        # same for the 3rd stage: it hides less (shorter stalks)
 
 
 FIELD = (GROWING, RIPE)          # the stages that autotile together
@@ -286,15 +287,15 @@ def _smoothstep(lo: float, hi: float, v: float) -> float:
 
 
 def field_depth(objects: dict, px: float, py: float, ts: int) -> float:
-    """0..1 'how deep inside a ripe field is this point': bilinear blend of the 4 nearest
-    tiles (ripe = 1).  It is 0.5 exactly on the edge of the field, 1 in the middle of a tile
+    """0..1 'how deep inside a wheat field (3rd stage or ripe) is this point': bilinear blend of
+    the 4 nearest tiles (wheat = 1).  It is 0.5 exactly on the edge of the field, 1 in the middle of a tile
     whose neighbours are ripe too, and it changes SMOOTHLY while walking, so the cover below
     grows / shrinks instead of popping when the feet cross a tile boundary."""
     u, v = px / ts - 0.5, py / ts - 0.5
     ix, iy = int(u // 1), int(v // 1)
     fx, fy = u - ix, v - iy
     def at(x, y):
-        return 1.0 if objects.get((x, y)) == RIPE else 0.0
+        return 1.0 if objects.get((x, y)) in FIELD else 0.0
     top = at(ix, iy) * (1 - fx) + at(ix + 1, iy) * fx
     bot = at(ix, iy + 1) * (1 - fx) + at(ix + 1, iy + 1) * fx
     return top * (1 - fy) + bot * fy
@@ -306,7 +307,7 @@ def feet_depth(objects: dict, feet_x: float, feet_y: float, ts: int) -> float:
 
 
 def shadow_factor(objects: dict, feet_x: float, feet_y: float, ts: int) -> float:
-    """1 on open ground, 0 deep inside ripe wheat: the ground is hidden under the stalks, so
+    """1 on open ground, 0 deep inside 3rd-stage / ripe wheat: the ground is hidden under the stalks, so
     an entity casts no shadow there.  Fades with the same smooth depth as the cover."""
     if not objects:
         return 1.0
@@ -315,9 +316,10 @@ def shadow_factor(objects: dict, feet_x: float, feet_y: float, ts: int) -> float
 
 def draw_cover(screen: pygame.Surface, entities, world, object_registry,
                cam_x: int, cam_y: int, ts: int) -> None:
-    """Hide the lower body of anything standing in ripe wheat by re-blitting the wheat tiles
-    over it.  How much is hidden follows field_depth() at the feet (0 on the field's edge,
-    COVER_FRAC of a tile in the middle), so entering / leaving / crossing tiles is smooth.
+    """Hide the lower body of anything standing in 3rd-stage / ripe wheat by re-blitting the wheat
+    tiles over it.  How much is hidden follows field_depth() at the feet (0 on the field's edge,
+    COVER_FRAC of a tile in the middle), so entering / leaving / crossing tiles is smooth.  Each
+    tile hides its own share: a ripe tile COVER_FRAC, a 3rd-stage tile only COVER_FRAC_GROWING.
     The top of the hidden part is ragged (stalk tips), not a straight line.
     Call after the entities are drawn (and before lighting / particles)."""
     objects = getattr(world, "objects", None)
@@ -342,20 +344,25 @@ def draw_cover(screen: pygame.Surface, entities, world, object_registry,
         x0, x1 = rect.centerx - int(ts * 0.6), rect.centerx + int(ts * 0.6)
         for ty in range((feet - h - 2 * u) // ts, (feet - 1) // ts + 1):
             for tx in range(x0 // ts, (x1 - 1) // ts + 1):
-                if objects.get((tx, ty)) != RIPE:
+                sym = objects.get((tx, ty))
+                if sym not in FIELD:
+                    continue
+                # this tile's own cover height (3rd-stage wheat covers less than ripe)
+                ht = h if sym == RIPE else int(h * COVER_FRAC_GROWING / COVER_FRAC)
+                if ht < u:
                     continue
                 img = object_registry.image_for(variant_for(objects, tx, ty))
                 if img is None:
-                    img = object_registry.image_for(RIPE)
+                    img = object_registry.image_for(sym)
                 if img is None:
                     continue
                 tile_x, tile_y = tx * ts - cam_x, ty * ts - cam_y
                 cx0 = max(tile_x, x0 - cam_x)
                 cx1 = min(tile_x + ts, x1 - cam_x)
-                top = feet - cam_y - h                         # nominal top of the hidden part
+                top = feet - cam_y - ht                        # nominal top of the hidden part
                 # body of the cover (below the ragged tips)
                 _blit_clipped(screen, img, (tile_x, tile_y), old,
-                              pygame.Rect(cx0, top + 2 * u, cx1 - cx0, h - 2 * u), tile_y, ts)
+                              pygame.Rect(cx0, top + 2 * u, cx1 - cx0, ht - 2 * u), tile_y, ts)
                 # ragged tips: 1-art-pixel columns of different heights
                 for ax in range(cx0 // u, (cx1 + u - 1) // u):
                     wx = ax + cam_x // u

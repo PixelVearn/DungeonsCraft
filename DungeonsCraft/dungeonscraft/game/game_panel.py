@@ -5635,13 +5635,13 @@ class GamePanel:
                 self.sound.play_at("splash", ent.rect.centerx, ent.rect.bottom)
 
     def _shadow_fade(self, feet_x: float, feet_y: float) -> float:
-        """shadow.draw_shadow hook: no entity shadow inside ripe wheat (see wheat_look.py)."""
+        """shadow.draw_shadow hook: no entity shadow inside 3rd-stage / ripe wheat (see wheat_look.py)."""
         if self.world is None:
             return 1.0
         return wheat_look.shadow_factor(self.world.objects, feet_x, feet_y, self.tile_size)
 
     def _draw_wheat_cover(self):
-        """Entities standing in ripe wheat are hidden from the waist down (wheat_look.py)."""
+        """Entities standing in 3rd-stage / ripe wheat are hidden from the waist down (less in 3rd stage) (wheat_look.py)."""
         if self.world is None or self.camera is None:
             return
         ents = list(self.monsters) + list(self.sheep)
