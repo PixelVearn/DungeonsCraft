@@ -75,6 +75,11 @@ SAPLING_GROW_SECONDS = 180.0
 # Wheat: planted -> growing -> fully grown, a third of this each (see _tick_sapling_growth).
 WHEAT_GROW_SECONDS = 150.0
 WHEAT_STAGES = ("Wh1", "Wh2", "Wh3")       # object symbols, young -> ripe
+FARMLAND = ("f", "w")                      # tile chars: dry farmland, farmland with water nearby
+FARMLAND_TICK_S = 1.0                      # how often farmland re-checks its water
+FARMLAND_WATER_RANGE = 4                   # Minecraft: water within 4 tiles hydrates farmland
+FARMLAND_DRY_REVERT_CHANCE = 1.0 / 90.0    # per tick: dry farmland with NO crop turns back to dirt
+CROP_DRY_GROWTH = 0.4                      # crops on dry farmland grow at this fraction of the speed
 
 # ── Chunk viewport ────────────────────────────────────────────────────────
 # We load a 3×3 grid of chunks and stitch them together into one big map.
@@ -234,7 +239,8 @@ class GamePanel:
         # dozens Minecraft gets from individual leaf blocks.
         self.TREE_APPLE_DROP_CHANCE = 0.35
         # Swinging a hoe at a grass tile: chance that one swing shakes a wheat seed loose.
-        self.GRASS_SEED_CHANCE = 0.15
+        self.GRASS_SEED_CHANCE = 0.2
+        self._farm_t = 0.0          # countdown to the next farmland hydration check
 
         # Sign text editor limits — matches real Minecraft's original,
         # simplest sign limit exactly (4 lines, 15 characters each; later
@@ -3535,7 +3541,7 @@ class GamePanel:
             if not (0 <= ty < self.world.h and 0 <= tx < self.world.w):
                 return
             map_char = self.world.rows[ty][tx]
-            if map_char in ("#", "S", "g", "i", "b", "Q", "N", "O", ".", "x", "9", "M", "f"):
+            if map_char in ("#", "S", "g", "i", "b", "Q", "N", "O", ".", "x", "9", "M", "f", "w"):
                 symbol = map_char
                 is_map_wall = True
             else:
@@ -5313,6 +5319,7 @@ class GamePanel:
         cx, cy = x * ts + ts // 2, y * ts + ts // 2
         kind = break_kind_for_symbol(sym)
         del world.objects[pos]
+        self._sapling_growth.pop(pos, None)              # a washed-away sapling / crop stops growing
         wkey = self._wkey(pos)
         self._object_hp.pop(wkey, None)
         self._object_hit_ms.pop(wkey, None)
@@ -5950,6 +5957,7 @@ class GamePanel:
         self.world.set_tile(tx, ty, "9")
         self._record_tile_edit(tx, ty, "9")
         self.world.rebuild_blocked()
+        self._consume_tool_durability(self._selected_slot)      # making a road wears the shovel (1 use)
 
     def _till_with_hoe(self):
         """
@@ -5969,17 +5977,22 @@ class GamePanel:
         self._record_tile_edit(tx, ty, "f")
         self.world.rebuild_blocked()
         self.sound.play_place()
+        self._consume_tool_durability(self._selected_slot)      # tilling wears the hoe (1 use)
         self.particles.spawn_burst(tx * self.tile_size + self.tile_size // 2,
                                    ty * self.tile_size + self.tile_size // 2, "floor_farmland", count=6)
         if self.player is not None:
             self.player.start_placing()
 
     def _hoe_grass(self, tx: int, ty: int):
-        """LMB with a hoe on a grass tile: the grass is only brushed (the tile stays), but a swing has
-        a GRASS_SEED_CHANCE chance to shake a wheat seed loose, like breaking tall grass in Minecraft."""
+        """LMB with a hoe on a grass tile: the grass is cleared (the tile becomes dirt, and grass slowly
+        creeps back from its neighbours, see _tick_grass_spread) and the swing has a GRASS_SEED_CHANCE
+        chance to shake a wheat seed loose, like breaking tall grass in Minecraft.  Instant-break, so it
+        costs the hoe no durability."""
         cx = tx * self.tile_size + self.tile_size // 2
         cy = ty * self.tile_size + self.tile_size // 2
-        self.particles.spawn_burst(cx, cy, "floor_grass", count=3)
+        self.world.set_tile(tx, ty, "M")
+        self._record_tile_edit(tx, ty, "M")
+        self.particles.spawn_burst(cx, cy, "floor_grass", count=5)
         self.sound.play_break()
         if random.random() < self.GRASS_SEED_CHANCE:
             self._spawn_item_drop("wheat_seeds", 1, cx, cy)
@@ -6082,7 +6095,7 @@ class GamePanel:
             return (tx, ty) not in self.world.objects
 
         if item_name == "wheat_seeds":      # only on farmland, overworld only (needs daylight)
-            return (self.current_depth == 0 and self.world.rows[ty][tx] == "f"
+            return (self.current_depth == 0 and self.world.rows[ty][tx] in FARMLAND
                     and (tx, ty) not in self.world.objects)
 
         if is_plant_item(item_name):   # mushrooms / flowers
@@ -6296,7 +6309,7 @@ class GamePanel:
         if item_name == "wheat_seeds":
             if self.current_depth != 0:
                 return
-            if self.world.rows[ty][tx] != "f" or (tx, ty) in self.world.objects:
+            if self.world.rows[ty][tx] not in FARMLAND or (tx, ty) in self.world.objects:
                 return
             self.world.objects[(tx, ty)] = WHEAT_STAGES[0]
             self._sapling_growth[(tx, ty)] = 0.0
@@ -7759,11 +7772,16 @@ class GamePanel:
 
         grown: list[tuple[int, int]] = []
         ripe: list[tuple[int, int]] = []
+        uprooted: list[tuple[int, int]] = []
         for pos, elapsed in self._sapling_growth.items():
             sym = self.world.objects.get(pos)
             if sym in WHEAT_STAGES:
                 # Wheat: young -> growing -> ripe, a third of WHEAT_GROW_SECONDS each.
-                elapsed += dt
+                soil = self.world.rows[pos[1]][pos[0]]
+                if soil not in FARMLAND:                 # the farmland under it is gone: it pops off
+                    uprooted.append(pos)
+                    continue
+                elapsed += dt * (1.0 if soil == "w" else CROP_DRY_GROWTH)   # watered soil = full speed
                 self._sapling_growth[pos] = elapsed
                 stage = min(len(WHEAT_STAGES) - 1, int(elapsed / (WHEAT_GROW_SECONDS / len(WHEAT_STAGES))))
                 self.world.objects[pos] = WHEAT_STAGES[stage]
@@ -7779,6 +7797,8 @@ class GamePanel:
 
         for pos in ripe:                    # fully grown: nothing left to count
             self._sapling_growth.pop(pos, None)
+        for pos in uprooted:                # a crop whose soil vanished drops its item, like Minecraft
+            self._pop_crop(pos)
         if not grown:
             return
         for pos in grown:
@@ -7786,6 +7806,61 @@ class GamePanel:
             self._sapling_growth.pop(pos, None)
             self._object_hp.pop(self._wkey(pos), None)   # fresh tree, no partial-hit carryover
         self.world.rebuild_blocked()   # a tree is solid; the sapling it replaced wasn't
+
+    def _pop_crop(self, pos: tuple):
+        """A crop lost the farmland it stood on: it comes off as its item (a seed, or the wheat)."""
+        sym = self.world.objects.pop(pos, None)
+        self._sapling_growth.pop(pos, None)
+        kind = break_kind_for_symbol(sym) if sym else None
+        if kind in BREAK_DROPS:
+            ts = self.tile_size
+            name, count = BREAK_DROPS[kind]
+            self._spawn_item_drop(name, count, pos[0] * ts + ts // 2, pos[1] * ts + ts // 2)
+            self.particles.spawn_burst(pos[0] * ts + ts // 2, pos[1] * ts + ts // 2, kind, count=4)
+
+    def _tick_farmland(self, dt: float):
+        """
+        Minecraft farmland rules, checked once a second on the loaded area:
+          * water (a lake, a water-filled hole, a puddle) within FARMLAND_WATER_RANGE tiles in any
+            direction WATERS the soil: it turns dark ("w") and crops on it grow at full speed;
+          * dry soil ("f") grows crops slowly (CROP_DRY_GROWTH) and, if nothing is planted on it,
+            slowly dries out and turns back into dirt;
+          * a solid block built on top of farmland squashes it back to dirt.
+        The classic farm works: dig a hole, pour a water bucket in, till the 9x9 around it.
+        """
+        self._farm_t -= dt
+        if self._farm_t > 0 or self.world is None:
+            return
+        self._farm_t = FARMLAND_TICK_S
+        world = self.world
+        rows = world.rows
+        farm = [(x, y, ch) for y, row in enumerate(rows) if "f" in row or "w" in row
+                for x, ch in enumerate(row) if ch in FARMLAND]
+        if not farm:
+            return
+        water = set(getattr(world, "flow", ()))               # flooded holes / puddles
+        for y, row in enumerate(rows):
+            if "~" in row:                                      # lakes + bucket sources
+                water.update((x, y) for x, ch in enumerate(row) if ch == "~")
+        rng = FARMLAND_WATER_RANGE
+        changed = False
+        for x, y, ch in farm:
+            obj = world.objects.get((x, y))
+            if obj is not None and obj in world.blocking_objects:
+                new = "M"                                         # something solid sits on it
+            elif any((x + dx, y + dy) in water
+                     for dx in range(-rng, rng + 1) for dy in range(-rng, rng + 1)):
+                new = "w"
+            elif obj in WHEAT_STAGES or random.random() >= FARMLAND_DRY_REVERT_CHANCE:
+                new = "f"                                         # dry, but a crop keeps it / not yet
+            else:
+                new = "M"                                         # dried out with nothing planted
+            if new != ch:
+                world.set_tile(x, y, new)
+                self._record_tile_edit(x, y, new)
+                changed = True
+        if changed:
+            world.rebuild_blocked()
 
     # How far past the visible screen edge (in tiles) to still spawn fire
     # particles — small buffer so a flame just off-screen doesn't visibly
@@ -11153,6 +11228,7 @@ class GamePanel:
                 self._tick_effects(dt)
                 self._tick_grass_spread(dt)
                 self._tick_sapling_growth(dt)
+                self._tick_farmland(dt)
                 self._tick_water(dt)
                 self._tick_lava(dt)
                 self._tick_mushroom_spread(dt)

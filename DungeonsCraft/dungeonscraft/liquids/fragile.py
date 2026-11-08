@@ -23,7 +23,7 @@ _sets: dict = {}
 def _build() -> dict:
     from dungeonscraft.world.object_registry import RAIL_SYMBOLS
     from dungeonscraft.world.plants import PLANTS
-    soft = frozenset({"L", "Lv", "Y"}) | frozenset(PLANTS) | frozenset(RAIL_SYMBOLS)
+    soft = frozenset({"L", "Lv", "Y", "Wh1", "Wh2", "Wh3"}) | frozenset(PLANTS) | frozenset(RAIL_SYMBOLS)
     return {"water": soft | {"K", "Ck"}, "lava": soft}
 
 

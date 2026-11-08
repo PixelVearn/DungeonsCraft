@@ -51,7 +51,7 @@ SRC = "~"
 HOLE = "H"
 MAX_FLOW = 7
 _N4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
-GROUND = frozenset(".x9MNO")      # plain walkable ground a bucket can be poured onto
+GROUND = frozenset(".x9MNOfw")     # plain walkable ground a bucket can be poured onto (f/w = farmland)
 
 # -- how FLOWING water looks (WaterSim.draw_flow) ---------------------------
 FLOW_ANIM = True                  # False: ripples stand still

@@ -84,6 +84,8 @@ class TileSet:
         tile_sand       = t(16, 7)   # Dirt Tile variant (lighter sandy dirt, used for "x")
         tile_water      = t(17, 7)   # Water Tile (flat blue, solid/impassable)
         tile_farm       = t(13, 5)   # Farm Tile (c13,r5) — soil tilled with a hoe, char "f"
+        tile_farm_wet   = tile_farm.copy()   # hydrated farmland: the same tile, darker (like Minecraft)
+        tile_farm_wet.fill((135, 118, 108), special_flags=pygame.BLEND_RGB_MULT)
         tile_hole       = t(15, 11)  # Hole Tile (c15,r11) — what digging dirt leaves
         tile_lava       = t(*lava.LAVA_CELL)      # painted by lava.paint_art
         tile_obsidian   = t(*lava.OBSIDIAN_CELL)  # painted by lava.paint_art
@@ -155,6 +157,7 @@ class TileSet:
             "x": tile_sand,
             "9": tile_road,
             "f": tile_farm,       # farmland (tilled with a hoe; seeds are planted on it)
+            "w": tile_farm_wet,   # farmland with water within 4 tiles (crops grow faster)
             "M": tile_dirt,       # dirt / dungeon floor
             "N": tile_wood_floor, # wood floor (house interiors + mineshaft)
             "O": tile_stone_floor, # stone floor (L2 stronghold-room interiors)

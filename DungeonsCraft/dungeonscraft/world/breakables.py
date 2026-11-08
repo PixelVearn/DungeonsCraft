@@ -76,7 +76,7 @@ _FLOOR_TILE_KIND = {
     "9": "floor_road",
     # "f" (farmland) is tilled with a hoe, so digging it up with a shovel gives plain dirt back and
     # drops nothing (same "undo a tool action" logic as the road above).
-    "f": "floor_farmland",
+    "f": "floor_farmland", "w": "floor_farmland",     # dry / watered farmland
     # "M" (plain dirt) is dug with a shovel too — but unlike every other
     # floor it doesn't reveal anything underneath: it leaves a HOLE ("H").
     # Hole tiles are solid and drawn with autotiled shores (see
