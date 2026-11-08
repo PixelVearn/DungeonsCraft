@@ -155,6 +155,30 @@ def _make_variant(raw: pygame.Surface, mask: int) -> pygame.Surface:
     return img
 
 
+# The 3rd-stage sprite has short vertical dashes of a darker green in its body.  Repeated over a
+# whole field they read as dark holes, so inside the body they are swapped for lighter greens that
+# are already in the sprite (alternating by pixel parity so the area keeps a little texture).
+_DASH_DARK = (114, 150, 73)
+_DASH_LIGHT = ((171, 196, 54), (163, 184, 61))
+
+
+def _lighten_body(img: pygame.Surface, mask: int) -> None:
+    """Replace the dark dashes by lighter greens.  Kept as they are: the dark base band at an OPEN bottom (rows 12-15),
+    the ragged tuft at an OPEN top (rows 0-5) and the outer column of an OPEN left / right side,
+    because those give the edge of a patch its shading."""
+    n, e, s, w = bool(mask & N), bool(mask & E), bool(mask & S), bool(mask & W)
+    for y in range(_CELL):
+        if (y < 6 and not n) or (y >= 12 and not s):
+            continue                      # open top tuft / open dark base band stay as drawn
+        for x in range(_CELL):
+            if (x == 0 and not w) or (x == _CELL - 1 and not e):
+                continue
+            c = img.get_at((x, y))
+            if c.a and (c.r, c.g, c.b) == _DASH_DARK:
+                r, g, b = _DASH_LIGHT[(x + y) % 2]
+                img.set_at((x, y), (r, g, b, c.a))
+
+
 def _make_growing_variant(raw: pygame.Surface, mask: int) -> pygame.Surface:
     """The 3rd-stage sprite has a ragged tufted top (rows 3-5), a full-width body and a darker
     base band (rows 12-15), with no outline on the sides.  Every side that touches another
@@ -177,6 +201,7 @@ def _make_growing_variant(raw: pygame.Surface, mask: int) -> pygame.Surface:
         _copy_col(img, 0, 2)
     if e:
         _copy_col(img, 15, 13)
+    _lighten_body(img, mask)
     if not s and not w: _carve(img, [(0, 15), (0, 14), (1, 15)])
     if not s and not e: _carve(img, [(15, 15), (15, 14), (14, 15)])
     return img
