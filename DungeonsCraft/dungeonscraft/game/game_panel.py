@@ -35,6 +35,7 @@ from dungeonscraft.ui.trade_ui import TradePanel
 from dungeonscraft.ui.standing_ui import StandingPanel           # village-standing page (V)
 from dungeonscraft.worldgen.seed_manager import SeedManager
 from dungeonscraft.rendering.shadow import draw_shadow
+from dungeonscraft.rendering import shadow as _shadow_mod
 from dungeonscraft.audio.sound_manager import SoundManager
 from dungeonscraft.rendering.tileset import TileSet
 from dungeonscraft.ui.ui import UI, CRAFT_TABLE_SIZE, CRAFT_ANVIL_SIZE, ITEM_NAMES
@@ -5632,6 +5633,12 @@ class GamePanel:
                 ent._splash_ok_t = self._playtime + 0.5
                 self.sound.play_at("splash", ent.rect.centerx, ent.rect.bottom)
 
+    def _shadow_fade(self, feet_x: float, feet_y: float) -> float:
+        """shadow.draw_shadow hook: no entity shadow inside ripe wheat (see wheat_look.py)."""
+        if self.world is None:
+            return 1.0
+        return wheat_look.shadow_factor(self.world.objects, feet_x, feet_y, self.tile_size)
+
     def _draw_wheat_cover(self):
         """Entities standing in ripe wheat are hidden from the waist down (wheat_look.py)."""
         if self.world is None or self.camera is None:
@@ -10687,6 +10694,7 @@ class GamePanel:
             overlay.set_alpha(a)
             self.screen.fill((0,0,0))
             if self.world:
+                _shadow_mod.set_ground_fade(self._shadow_fade)
                 self.world.draw(self.screen, self.camera.offset, self.tileset,
                                 object_registry=self.object_registry, wall_type=self.wall_type,
                                 anim_t=self._playtime,
@@ -11771,6 +11779,7 @@ class GamePanel:
         sw = self.screen.get_width()
         sh = self.screen.get_height()
         self.screen.fill((0, 0, 0))
+        _shadow_mod.set_ground_fade(self._shadow_fade)
         self.world.draw(self.screen, self.camera.offset, self.tileset,
                         object_registry=self.object_registry, wall_type=self.wall_type,
                         anim_t=self._playtime,

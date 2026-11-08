@@ -27,7 +27,8 @@ RIPE = "Wh3"
 _CELL = 16                       # art size of a Tiles1 cell
 _COL, _ROW = 3, 3                # ripe wheat cell in Tiles1
 
-N, E, S, W = 1, 2, 4, 8          # connection mask bits
+N, E, S, W = 1, 2, 4, 8          # side bits: that neighbour is ripe wheat too
+C_NE, C_SE, C_SW, C_NW = 16, 32, 64, 128   # INNER-corner bits: both sides joined, diagonal missing
 
 COVER_FRAC = 0.55                # how much of a tile height (above the feet) the stalks hide
 
@@ -37,16 +38,41 @@ def variant_symbol(mask: int) -> str:
 
 
 def connection_mask(objects: dict, tx: int, ty: int) -> int:
-    """Which of the 4 neighbours are ripe wheat too."""
-    m = 0
-    if objects.get((tx, ty - 1)) == RIPE: m |= N
-    if objects.get((tx + 1, ty)) == RIPE: m |= E
-    if objects.get((tx, ty + 1)) == RIPE: m |= S
-    if objects.get((tx - 1, ty)) == RIPE: m |= W
+    """Side bits (N/E/S/W neighbour is ripe) plus an inner-corner bit for every corner whose
+    two sides are both joined but whose diagonal neighbour is NOT ripe (a concave corner of
+    the field: a hole or the inside of an L).  47 distinct values, like a blob autotile."""
+    def ripe(dx, dy):
+        return objects.get((tx + dx, ty + dy)) == RIPE
+    n, e, s_, w = ripe(0, -1), ripe(1, 0), ripe(0, 1), ripe(-1, 0)
+    m = (N if n else 0) | (E if e else 0) | (S if s_ else 0) | (W if w else 0)
+    if n and e and not ripe(1, -1):  m |= C_NE
+    if s_ and e and not ripe(1, 1):  m |= C_SE
+    if s_ and w and not ripe(-1, 1): m |= C_SW
+    if n and w and not ripe(-1, -1): m |= C_NW
     return m
 
 
+def _all_masks() -> list:
+    """Every mask connection_mask() can actually return."""
+    out = set()
+    for sides in range(16):
+        n, e, s_, w = bool(sides & N), bool(sides & E), bool(sides & S), bool(sides & W)
+        corners = [(C_NE, n and e), (C_SE, s_ and e), (C_SW, s_ and w), (C_NW, n and w)]
+        possible = [bit for bit, ok in corners if ok]
+        for k in range(1 << len(possible)):
+            m = sides
+            for i, bit in enumerate(possible):
+                if k >> i & 1:
+                    m |= bit
+            out.add(m)
+    return sorted(out)
+
+
 # ── variants ──────────────────────────────────────────────────────────────
+
+_OUTLINE_TOP = (174, 115, 29, 255)       # the sprite's own darker edge colours
+_OUTLINE_BOTTOM = (139, 82, 58, 255)
+
 
 def _carve(img: pygame.Surface, pts) -> None:
     for x, y in pts:
@@ -89,6 +115,15 @@ def _make_variant(raw: pygame.Surface, mask: int) -> pygame.Surface:
     if e:
         _copy_col(img, 15, 13)
 
+    # inner corners (a hole / the inside of an L): the outline of one edge has to turn into
+    # the outline of the other.  Without this the golden fill runs straight into the corner
+    # and the two outlines meet with a gap.  A small L-shaped elbow closes it.
+    for bit, cx, cy, dx, dy, col in ((C_NW, 0, 0, 1, 1, _OUTLINE_TOP), (C_NE, 15, 0, -1, 1, _OUTLINE_TOP),
+                                     (C_SW, 0, 15, 1, -1, _OUTLINE_BOTTOM), (C_SE, 15, 15, -1, -1, _OUTLINE_BOTTOM)):
+        if mask & bit:
+            for px, py in ((cx, cy), (cx + dx, cy), (cx, cy + dy)):
+                img.set_at((px, py), col)
+
     # open corners (both sides facing open ground): round them off
     if not n and not w: _carve(img, [(0, 2), (1, 2)])
     if not n and not e: _carve(img, [(15, 2), (14, 2)])
@@ -98,13 +133,13 @@ def _make_variant(raw: pygame.Surface, mask: int) -> pygame.Surface:
 
 
 def build_ripe_variants(tiles1: pygame.Surface | None, tile_px: int) -> dict:
-    """{"Wh3#0".."Wh3#15": Surface} scaled to tile_px (empty if the sheet is missing)."""
+    """{"Wh3#<mask>": Surface} for every reachable mask scaled to tile_px (empty if the sheet is missing)."""
     if tiles1 is None:
         return {}
     raw = pygame.Surface((_CELL, _CELL), pygame.SRCALPHA)
     raw.blit(tiles1, (0, 0), pygame.Rect(_COL * _CELL, _ROW * _CELL, _CELL, _CELL))
     out = {}
-    for mask in range(16):
+    for mask in _all_masks():
         img = _make_variant(raw, mask)
         if tile_px != _CELL:
             img = pygame.transform.scale(img, (tile_px, tile_px))
@@ -134,6 +169,19 @@ def field_depth(objects: dict, px: float, py: float, ts: int) -> float:
     return top * (1 - fy) + bot * fy
 
 
+def feet_depth(objects: dict, feet_x: float, feet_y: float, ts: int) -> float:
+    """field_depth() sampled just above the feet (the cover and the shadow share this)."""
+    return field_depth(objects, feet_x, feet_y - ts * 0.1, ts)
+
+
+def shadow_factor(objects: dict, feet_x: float, feet_y: float, ts: int) -> float:
+    """1 on open ground, 0 deep inside ripe wheat: the ground is hidden under the stalks, so
+    an entity casts no shadow there.  Fades with the same smooth depth as the cover."""
+    if not objects:
+        return 1.0
+    return 1.0 - _smoothstep(0.5, 0.85, feet_depth(objects, feet_x, feet_y, ts))
+
+
 def draw_cover(screen: pygame.Surface, entities, world, object_registry,
                cam_x: int, cam_y: int, ts: int) -> None:
     """Hide the lower body of anything standing in ripe wheat by re-blitting the wheat tiles
@@ -155,7 +203,7 @@ def draw_cover(screen: pygame.Surface, entities, world, object_registry,
         if rect.right - cam_x < -ts or rect.left - cam_x > sw + ts \
                 or rect.bottom - cam_y < -ts or rect.top - cam_y > sh + ts:
             continue
-        d = field_depth(objects, rect.centerx, rect.bottom - rect.height * 0.25, ts)
+        d = feet_depth(objects, rect.centerx, rect.bottom, ts)
         h = int(full * _smoothstep(0.5, 1.0, d))
         if h < u:
             continue

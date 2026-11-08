@@ -39,6 +39,17 @@ def set_wall_test(fn, tile_size: int) -> None:
     _wall_test, _wall_ts = fn, int(tile_size)
 
 
+# Optional hook: (feet_x, feet_y) -> 0..1 multiplier for ENTITY shadows (e.g. no shadow inside ripe
+# wheat, see wheat_look.shadow_factor).  Only applies to callers passing the world tile size (entities);
+# item drops pass a smaller size and keep their shadow.
+_ground_fade = None
+
+
+def set_ground_fade(fn) -> None:
+    global _ground_fade
+    _ground_fade = fn
+
+
 def _get_shadow_surface(width: int, height: int, alpha: int) -> pygame.Surface | None:
     if width <= 0 or height <= 0:
         return None
@@ -86,6 +97,10 @@ def draw_shadow(
     """
     if alpha <= 0 or scale <= 0:
         return
+    if _ground_fade is not None and tile_size == _wall_ts:
+        alpha = int(alpha * _ground_fade(feet_x, feet_y))
+        if alpha < 8:                    # the quantiser below would bump it back up to 15
+            return
     width = max(2, int(tile_size * width_ratio * scale))
     height = max(2, int(tile_size * height_ratio * scale))
     # Quantize alpha to steps of 15 so fast fades (e.g. a monster's death
