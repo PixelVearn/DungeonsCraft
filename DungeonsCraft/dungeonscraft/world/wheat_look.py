@@ -35,7 +35,7 @@ N, E, S, W = 1, 2, 4, 8          # side bits: that neighbour is ripe wheat too
 C_NE, C_SE, C_SW, C_NW = 16, 32, 64, 128   # INNER-corner bits: both sides joined, diagonal missing
 
 COVER_FRAC = 0.55                # how much of a tile height (above the feet) ripe stalks hide
-COVER_FRAC_GROWING = 0.30        # same for the 3rd stage: it hides less (shorter stalks)
+COVER_FRAC_GROWING = 0.50        # same for the 3rd stage = 24 px on a 48 px tile (3x zoom); ripe is 26 px there
 
 
 FIELD = (GROWING, RIPE)          # the stages that autotile together
