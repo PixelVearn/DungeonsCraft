@@ -280,6 +280,18 @@ class ParticleSystem:
                 alive.append(h)
         self.hearts = alive
 
+    def shift(self, dx: float, dy: float):
+        """Move every live particle by (dx, dy) pixels.  Particles live in the same sliding
+        local frame as the player: when the chunk grid slides, call this with the same delta
+        the player got, or they are drawn at the wrong place until they expire."""
+        for p in self.particles:
+            p.x += dx
+            p.y += dy
+            p._ground_y += dy
+        for h in self.hearts:
+            h["x"] += dx
+            h["y"] += dy
+
     def clear(self):
         """Drop every currently active particle immediately — used on
         depth transitions (overworld<->dungeon<->deep dungeon) so a
@@ -572,6 +584,15 @@ class FireParticleSystem:
 
     def update(self, dt: float):
         self.particles = [p for p in self.particles if p.update(dt)]
+
+    def shift(self, dx: float, dy: float):
+        """Move every live flame/ember/bubble by (dx, dy) pixels (see ParticleSystem.shift).
+        Without this, crossing into the next chunk left flames of the old torches/campfires
+        drawn at their OLD coordinates for their remaining ~0.1-0.6 s."""
+        for p in self.particles:
+            p.x += dx
+            p._base_x += dx
+            p.y += dy
 
     def clear(self):
         """Drop every currently active particle AND every source's

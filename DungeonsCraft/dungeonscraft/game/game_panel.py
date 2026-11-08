@@ -2980,6 +2980,13 @@ class GamePanel:
             drop.x -= px_shift
             drop.y -= py_shift
 
+        # ── Shift every live particle by the same delta ───────────────
+        # Particles are in this sliding frame too.  They were never shifted, so for the rest of
+        # their life (~0.1-0.6 s) the flames of torches/campfires (and any burst/smoke) were drawn
+        # at their OLD position -- the fire "flashing" for a moment whenever you crossed a chunk.
+        self.particles.shift(-px_shift, -py_shift)
+        self.fire_particles.shift(-px_shift, -py_shift)
+
         # ── 5. Shift all monsters + distance-based despawn ────────────
         # Monsters live in screen-space only. Shift them by the same pixel
         # delta as the player. Then despawn anything > 128 tiles away.
