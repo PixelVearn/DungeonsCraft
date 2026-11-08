@@ -35,7 +35,10 @@ N, E, S, W = 1, 2, 4, 8          # side bits: that neighbour is ripe wheat too
 C_NE, C_SE, C_SW, C_NW = 16, 32, 64, 128   # INNER-corner bits: both sides joined, diagonal missing
 
 COVER_FRAC = 0.55                # how much of a tile height (above the feet) ripe stalks hide
-COVER_FRAC_GROWING = 0.50        # same for the 3rd stage = 24 px on a 48 px tile (3x zoom); ripe is 26 px there
+COVER_ART_PX_GROWING = 6         # 3rd stage hides this many ART pixels (a tile is 16), so it is a
+                                 # whole number of screen pixels at every zoom: 12 / 18 / 24 px on
+                                 # 32 / 48 / 64 px tiles.  Keep it a small even number.
+COVER_FRAC_GROWING = COVER_ART_PX_GROWING / 16.0   # = 0.375 of a tile (ripe: COVER_FRAC)
 
 
 FIELD = (GROWING, RIPE)          # the stages that autotile together
@@ -337,7 +340,9 @@ def draw_cover(screen: pygame.Surface, entities, world, object_registry,
                 or rect.bottom - cam_y < -ts or rect.top - cam_y > sh + ts:
             continue
         d = feet_depth(objects, rect.centerx, rect.bottom, ts)
-        h = int(full * _smoothstep(0.5, 1.0, d))
+        k = _smoothstep(0.5, 1.0, d)                        # 0 at the field's edge .. 1 inside
+        h = int(full * k)
+        h_grow = int(round(COVER_ART_PX_GROWING * k)) * u   # 3rd stage: whole art pixels only
         if h < u:
             continue
         feet = rect.bottom
@@ -348,7 +353,7 @@ def draw_cover(screen: pygame.Surface, entities, world, object_registry,
                 if sym not in FIELD:
                     continue
                 # this tile's own cover height (3rd-stage wheat covers less than ripe)
-                ht = h if sym == RIPE else int(h * COVER_FRAC_GROWING / COVER_FRAC)
+                ht = h if sym == RIPE else h_grow
                 if ht < u:
                     continue
                 img = object_registry.image_for(variant_for(objects, tx, ty))
