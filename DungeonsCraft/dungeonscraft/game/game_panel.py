@@ -6135,8 +6135,9 @@ class GamePanel:
         if item_name in ground_tile_items:
             if self.world.rows[ty][tx] != "M":
                 return False
-        elif self.world.rows[ty][tx] not in self._sandbox_placeable_floor:
-            return False
+        elif (self.world.rows[ty][tx] not in self._sandbox_placeable_floor
+              and self.world.rows[ty][tx] not in FARMLAND):
+            return False      # (farmland is fine: a solid block squashes it back to dirt)
 
         if (tx, ty) in self.world.objects:
             return False
@@ -6386,8 +6387,9 @@ class GamePanel:
         if item_name in ground_tile_items:
             if self.world.rows[ty][tx] != "M":
                 return
-        elif self.world.rows[ty][tx] not in self._sandbox_placeable_floor:
-            return
+        elif (self.world.rows[ty][tx] not in self._sandbox_placeable_floor
+              and self.world.rows[ty][tx] not in FARMLAND):
+            return            # (farmland is fine: a solid block squashes it back to dirt)
         if (tx, ty) in self.world.objects:
             return  # already occupied
         if self._entity_blocks_placement(tx, ty, item_name):
