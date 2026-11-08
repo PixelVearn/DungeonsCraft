@@ -9497,7 +9497,7 @@ class GamePanel:
             return
         self.inv_system.quick_move_hotbar_main(idx)
 
-    def _apply_book_recipe_to_grid(self, output_item: str, which: str):
+    def _apply_book_recipe_to_grid(self, output_item: str, which: str, fill_max: bool = False):
         """
         Click a recipe in the book: fill the currently-open station's
         3x3 grid with it — matches the wiki's own description exactly
@@ -9526,6 +9526,11 @@ class GamePanel:
         screen is what's actually open) rather than raising, since a
         failed click here is a UI-only inconvenience, not a state
         corruption risk.
+
+        `fill_max` (Shift+click, like Minecraft): instead of ONE set of ingredients, put in as
+        many sets as the inventory can pay for (capped by the stack limit of each cell), so a
+        following Shift+click on the result slot crafts the most that is possible.  If not even
+        one full set is affordable it behaves like a normal click (places what is available).
         """
         if which == "anvil":
             grid, recipes = self._craft_grid_anvil, crafting.CRAFTING_RECIPES_ANVIL
@@ -9586,6 +9591,17 @@ class GamePanel:
                        if ing is not None and self.inv_system.count_item(ing) > 0)
         recipe = max(variants, key=_owned_cells)
 
+        # How many full sets go into the grid: 1 normally; with Shift as many as the inventory
+        # pays for.  Every cell of a shape holds exactly 1 per set, so a cell gets `sets` items
+        # (and never more than its stack limit -- tools / full buckets / stews stay at 1).
+        sets = 1
+        if fill_max:
+            need = recipe.ingredient_counts()             # items of each kind per set
+            affordable = min(self.inv_system.count_item(ing) // cnt for ing, cnt in need.items())
+            limit = min(crafting.stack_limit_for(ing) for ing in need)
+            if affordable >= 1:
+                sets = min(affordable, limit)
+
         # Place whatever's available, one recipe cell at a time — shape
         # rows/cols map directly onto the 3-wide grid's row-major index
         # (recipe.shape is at most 3x3, same grid size both stations
@@ -9603,9 +9619,9 @@ class GamePanel:
                 # ingredient in a single cell (this game's shapes are
                 # always drawn with each cell needing exactly 1, same
                 # as every existing Recipe(...) definition in
-                # crafting.py) — so "place up to 1" is always correct
-                # here, not "place up to the stack cap".
-                taken = self.inv_system.remove_items_by_name(ingredient, 1)
+                # crafting.py) — so one SET is 1 per cell; Shift+click
+                # asks for `sets` sets at once (see above).
+                taken = self.inv_system.remove_items_by_name(ingredient, sets)
                 if taken > 0:
                     idx = sy * 3 + sx
                     grid[idx] = (ingredient, taken)
@@ -9719,7 +9735,10 @@ class GamePanel:
                 recipe = visible[i]
                 if recipe.output in self._unlocked_recipes:
                     which = "anvil" if self.anvil_open else "table"
-                    self._apply_book_recipe_to_grid(recipe.output, which)
+                    # Minecraft: Shift+click a recipe fills the grid with as many sets as the
+                    # inventory allows (then Shift+click the result to craft them all).
+                    shifted = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
+                    self._apply_book_recipe_to_grid(recipe.output, which, fill_max=shifted)
                 # A click on a LOCKED row is still consumed (returns
                 # True) rather than falling through — same reasoning as
                 # empty panel space above: nothing should happen, but
