@@ -76,6 +76,11 @@ SAPLING_GROW_SECONDS = 180.0
 WHEAT_GROW_SECONDS = 150.0
 WHEAT_STAGES = ("Wh1", "Wh2", "Wh3")       # object symbols, young -> ripe
 FARMLAND = ("f", "w")                      # tile chars: dry farmland, farmland with water nearby
+# Markers stored in _chunk_tile_cache for water / lava poured on bare FLOOR ("open" sources).
+# They must NOT collide with a real tile char: "w" is watered farmland, and reusing it made
+# every watered farm tile turn into water when the chunk was reloaded.
+OPEN_WATER_MARK = "<"
+OPEN_LAVA_MARK  = "a"
 FARMLAND_TICK_S = 1.0                      # how often farmland re-checks its water
 FARMLAND_WATER_RANGE = 4                   # Minecraft: water within 4 tiles hydrates farmland
 FARMLAND_DRY_REVERT_CHANCE = 1.0 / 90.0    # per tick: dry farmland with NO crop turns back to dirt
@@ -1605,12 +1610,12 @@ class GamePanel:
 
     def _record_open_source(self, gx: int, gy: int, ch: str):
         """A water ("~") / lava ("A") source the player poured on bare FLOOR.  Saved in the tile
-        cache as "w" / "a" (applied back to "~" / "A" when the chunk loads) so it keeps flowing
+        cache as "<" / "a" (applied back to "~" / "A" when the chunk loads) so it keeps flowing
         over floors after a save or a chunk change.  Sources poured into a dug hole are saved as
         plain "~" / "A" and stay contained in holes, exactly as before."""
         ccx, ccy, local_lx, local_ly = self._composite_to_chunk_local(gx, gy)
         key = (ccx, ccy, self.current_depth)
-        self._chunk_tile_cache.setdefault(key, {})[(local_lx, local_ly)] = "w" if ch == "~" else "a"
+        self._chunk_tile_cache.setdefault(key, {})[(local_lx, local_ly)] = OPEN_WATER_MARK if ch == "~" else OPEN_LAVA_MARK
         self._open_src_version = getattr(self, "_open_src_version", 0) + 1
         if self.world is not None:
             self.world.liquid_src.add((gx, gy))
@@ -1637,7 +1642,7 @@ class GamePanel:
             if not (0 <= ix <= 2 * r and 0 <= iy <= 2 * r):
                 continue
             for (lx, ly), ch in edits.items():
-                if ch in ("w", "a"):
+                if ch in (OPEN_WATER_MARK, OPEN_LAVA_MARK):
                     gx, gy = 1 + ix * IW + (lx - 1), 1 + iy * IH + (ly - 1)
                     if 0 <= gx < world.w and 0 <= gy < world.h and world.rows[gy][gx] in "~A":
                         found.add((gx, gy))
@@ -1666,7 +1671,8 @@ class GamePanel:
             row = rows[local_ly]
             if not (0 <= local_lx < len(row)):
                 continue
-            new_char = {"w": "~", "a": "A"}.get(new_char, new_char)   # w / a = source poured on the FLOOR
+            new_char = {OPEN_WATER_MARK: "~", OPEN_LAVA_MARK: "A"}.get(new_char, new_char)   # source poured on the FLOOR
+            # NB: a plain "w" is watered FARMLAND and must stay as is (never turn it into water)
             if row[local_lx] == new_char:
                 continue
             rows[local_ly] = row[:local_lx] + new_char + row[local_lx + 1:]
