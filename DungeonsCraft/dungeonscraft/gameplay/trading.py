@@ -116,6 +116,7 @@ PROFESSIONS: dict[str, Profession] = {
         _o(("raw_mutton", 3), (C, 1), 12, 3, 2),
         _o((C, 1), ("sapling", 4), 10, 2, 2),
         _o(("mushroom_brown", 4), (C, 1), 10, 3, 2),
+        _o((C, 1), ("bread", 3), 12, 2, 2),             # his wheat, baked
         _o((C, 1), ("apple", 3), 12, 2, 3),
         _o((C, 2), ("composter", 1), 2, 6, 3),          # his own job block
         _o((C, 3), ("cooked_mutton", 8), 4, 8, 4),

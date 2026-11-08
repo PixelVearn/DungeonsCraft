@@ -140,7 +140,8 @@ _ITEM_TILES1_CELL = {
     "cooked_mutton": (1, 1),
     "raw_beef":      (6, 1),
     "cooked_beef":   (7, 1),
-    "leather":       (8, 1),    # Tiles1 pos.txt says c7,r1 (same as cooked beef) - assumed typo for c8
+    "leather":       (8, 1),
+    "bread":         (9, 1),    # Bread - 3 wheat in a row (crafting table), RMB: eat
     "wool":          (2, 1),
     "apple":         (3, 1),   # Apple — occasional tree-break drop
     "bowl":          (4, 1),   # Bowl
@@ -323,6 +324,7 @@ ITEM_NAMES = {
     "raw_beef":      "Raw Beef",
     "cooked_beef":   "Cooked Beef",
     "leather":       "Leather",
+    "bread":         "Bread",
     "wool":          "Wool",
     "apple":         "Apple",
     "bowl":          "Bowl",
@@ -373,6 +375,7 @@ _ITEM_USE_HINT = {
     "raw_beef":       "RMB: Eat",
     "cooked_beef":    "RMB: Eat",
     "apple":          "RMB: Eat",
+    "bread":          "RMB: Eat",
     "mushroom_soup":  "RMB: Eat",
     "suspicious_soup": "RMB: Eat (looks suspicious...)",
     "bed":            "RMB: Place",

@@ -5135,7 +5135,7 @@ class GamePanel:
             self._pour_lava()
         elif name == "milk_bucket":
             self._drink_milk()
-        elif name in ("raw_mutton", "cooked_mutton", "raw_beef", "cooked_beef", "apple"):
+        elif name in ("raw_mutton", "cooked_mutton", "raw_beef", "cooked_beef", "apple", "bread"):
             self._eat_food(name)
         elif name in crafting.SOUP_ITEMS:
             self._eat_soup(name)
@@ -5199,7 +5199,7 @@ class GamePanel:
             nm = slot[0]
             if (nm != "potion" and nm not in crafting.POTION_EFFECTS
                     and nm not in ("raw_mutton", "cooked_mutton", "raw_beef", "cooked_beef",
-                                   "apple", "milk_bucket")
+                                   "apple", "bread", "milk_bucket")
                     and nm not in crafting.SOUP_ITEMS):
                 continue
             h = max(1, int(rect.height * frac))
@@ -5749,7 +5749,7 @@ class GamePanel:
 
     def _eat_food(self, name: str):
         """
-        RMB with raw/cooked mutton or an apple held: restore hunger and
+        RMB with raw/cooked mutton, beef, an apple or bread held: restore hunger and
         consume one from the stack, same shape as the potion branch
         above restoring HP. Real Minecraft's own values — cooked mutton
         (6 points/3 icons) restores exactly 3x what raw mutton does (2
@@ -5769,6 +5769,8 @@ class GamePanel:
             restore = 3
         elif name == "apple":
             restore = 4
+        elif name == "bread":
+            restore = 5                     # Minecraft: bread = 5 points / 2.5 icons
         else:
             restore = 2
         if self.player.eat(restore):

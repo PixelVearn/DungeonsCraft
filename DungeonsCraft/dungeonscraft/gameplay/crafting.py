@@ -749,6 +749,11 @@ CRAFTING_RECIPES_TABLE.append(Recipe("bowl", 4, _r(
     [None,         "wood_plank", None],
 )))
 
+# Bread — Minecraft's recipe: 3 wheat in a row -> 1 bread.  Needs the table's 3-wide grid.
+CRAFTING_RECIPES_TABLE.append(Recipe("bread", 1, _r(
+    ["wheat", "wheat", "wheat"],
+)))
+
 # Stews — 2x2 grid, no table needed (like Minecraft's stews).
 #   Mushroom Stew    = brown mushroom + red mushroom + bowl
 #   Suspicious Stew  = the same + ANY flower (one recipe per flower, so a new
@@ -945,6 +950,7 @@ RECIPE_CATEGORY: dict[str, str] = {
     "bell": "furniture",
     # Food & kitchen (no Food tab: these sit with the other "everything else")
     "bowl": "furniture", "mushroom_soup": "furniture", "suspicious_soup": "furniture",
+    "bread": "furniture",
 }
 
 # Display order and labels for the book's tab strip. "all" is
