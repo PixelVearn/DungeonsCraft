@@ -3,12 +3,13 @@ wheat_look.py -- how fully grown wheat LOOKS (no gameplay in here)
 ------------------------------------------------------------------
 Two things, both purely visual:
 
-  * AUTOTILING   ripe wheat ("Wh4") has one 16x16 sprite.  Neighbouring ripe
-                 tiles now join up into one field: a side that touches another
+  * AUTOTILING   ripe wheat ("Wh4") and the 3rd growth stage ("Wh3") each have one
+                 16x16 sprite.  Neighbouring tiles of the SAME stage join up into one
+                 field (a Wh3 tile only joins other Wh3 tiles, a ripe tile only ripe ones): a side that touches another
                  ripe tile is closed (the notches along the top are filled in),
                  a side that faces open ground gets a slightly ragged / rounded
                  edge, like a bundle.  16 variants (N/E/S/W mask), built once
-                 per display scale and looked up as "Wh4#<mask>".
+                 per display scale and looked up as "Wh4#<mask>" / "Wh3#<mask>".
 
   * BODY COVER   anything standing in ripe wheat (player, monsters, elves,
                  sheep ...) has its lower body hidden behind the stalks, the
@@ -24,8 +25,10 @@ from __future__ import annotations
 import pygame
 
 RIPE = "Wh4"
+GROWING = "Wh3"                  # 3rd stage: autotiles too (see _make_growing_variant)
 _CELL = 16                       # art size of a Tiles1 cell
 _COL, _ROW = 4, 3                # ripe (4th stage) wheat cell in Tiles1
+_GROW_COL, _GROW_ROW = 3, 3      # 3rd-stage wheat cell in Tiles1
 
 N, E, S, W = 1, 2, 4, 8          # side bits: that neighbour is ripe wheat too
 C_NE, C_SE, C_SW, C_NW = 16, 32, 64, 128   # INNER-corner bits: both sides joined, diagonal missing
@@ -33,16 +36,16 @@ C_NE, C_SE, C_SW, C_NW = 16, 32, 64, 128   # INNER-corner bits: both sides joine
 COVER_FRAC = 0.55                # how much of a tile height (above the feet) the stalks hide
 
 
-def variant_symbol(mask: int) -> str:
-    return f"{RIPE}#{mask}"
+def variant_symbol(mask: int, sym: str = RIPE) -> str:
+    return f"{sym}#{mask}"
 
 
-def connection_mask(objects: dict, tx: int, ty: int) -> int:
-    """Side bits (N/E/S/W neighbour is ripe) plus an inner-corner bit for every corner whose
+def connection_mask(objects: dict, tx: int, ty: int, sym: str = RIPE) -> int:
+    """Side bits (N/E/S/W neighbour is the same wheat stage `sym`, ripe by default) plus an inner-corner bit for every corner whose
     two sides are both joined but whose diagonal neighbour is NOT ripe (a concave corner of
     the field: a hole or the inside of an L).  47 distinct values, like a blob autotile."""
     def ripe(dx, dy):
-        return objects.get((tx + dx, ty + dy)) == RIPE
+        return objects.get((tx + dx, ty + dy)) == sym
     n, e, s_, w = ripe(0, -1), ripe(1, 0), ripe(0, 1), ripe(-1, 0)
     m = (N if n else 0) | (E if e else 0) | (S if s_ else 0) | (W if w else 0)
     if n and e and not ripe(1, -1):  m |= C_NE
@@ -130,6 +133,44 @@ def _make_variant(raw: pygame.Surface, mask: int) -> pygame.Surface:
     if not s and not w: _carve(img, [(0, 15), (0, 14), (1, 15)])
     if not s and not e: _carve(img, [(15, 15), (15, 14), (14, 15)])
     return img
+
+
+def _make_growing_variant(raw: pygame.Surface, mask: int) -> pygame.Surface:
+    """The 3rd-stage sprite has a ragged tufted top (rows 3-5), a full-width body and a darker
+    base band (rows 12-15), with no outline on the sides.  Every side that touches another
+    3rd-stage tile is filled with the mirrored body texture so the tiles melt into one patch:
+      N joined -> the ragged top rows become body
+      S joined -> the dark base band becomes body (only the patch's front row shows the base)
+      W / E joined -> the outermost column is replaced by the column two in (no edge seam)
+    """
+    img = raw.copy()
+    n, e, s, w = bool(mask & N), bool(mask & E), bool(mask & S), bool(mask & W)
+    if n:
+        for dst, src in ((0, 11), (1, 10), (2, 9), (3, 8), (4, 7), (5, 6)):
+            _copy_row(img, raw, dst, src)
+    if s:
+        for dst, src in ((12, 11), (13, 10), (14, 9), (15, 8)):
+            _copy_row(img, raw, dst, src)
+    if w:
+        _copy_col(img, 0, 2)
+    if e:
+        _copy_col(img, 15, 13)
+    return img
+
+
+def build_growing_variants(tiles1: pygame.Surface | None, tile_px: int) -> dict:
+    """{"Wh3#<mask>": Surface} for every reachable mask scaled to tile_px (empty if the sheet is missing)."""
+    if tiles1 is None:
+        return {}
+    raw = pygame.Surface((_CELL, _CELL), pygame.SRCALPHA)
+    raw.blit(tiles1, (0, 0), pygame.Rect(_GROW_COL * _CELL, _GROW_ROW * _CELL, _CELL, _CELL))
+    out = {}
+    for mask in _all_masks():
+        img = _make_growing_variant(raw, mask)
+        if tile_px != _CELL:
+            img = pygame.transform.scale(img, (tile_px, tile_px))
+        out[variant_symbol(mask, GROWING)] = img
+    return out
 
 
 def build_ripe_variants(tiles1: pygame.Surface | None, tile_px: int) -> dict:

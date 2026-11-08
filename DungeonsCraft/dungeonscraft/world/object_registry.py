@@ -259,9 +259,11 @@ class ObjectRegistry:
         from dungeonscraft.world.plants import build_plant_images
         self.images.update(build_plant_images(tiles1, tile_px))
 
-        # Ripe wheat autotiling: "Wh4#<mask>" variants (see wheat_look.py).
-        from dungeonscraft.world.wheat_look import build_ripe_variants
+        # Wheat autotiling: "Wh4#<mask>" (ripe) and "Wh3#<mask>" (3rd stage) variants
+        # (see wheat_look.py).
+        from dungeonscraft.world.wheat_look import build_ripe_variants, build_growing_variants
         self.images.update(build_ripe_variants(tiles1, tile_px))
+        self.images.update(build_growing_variants(tiles1, tile_px))
 
         # ── Animated objects ─────────────────────────────────────────────
         # Each entry in self.images above is a SINGLE static frame (used

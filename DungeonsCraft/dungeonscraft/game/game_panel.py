@@ -76,7 +76,7 @@ GRASS_SPREAD_CHANCE        = 0.08  # chance EACH sampled candidate actually conv
 SAPLING_GROW_SECONDS = 180.0
 # Wheat: planted -> growing little -> growing medium -> fully grown, a quarter of this per stage
 # (see _tick_sapling_growth).
-WHEAT_GROW_SECONDS = 150.0
+WHEAT_GROW_SECONDS = 200.0
 WHEAT_STAGES = ("Wh1", "Wh2", "Wh3", "Wh4")  # object symbols, young -> ripe (last = fully grown)
 FARMLAND = ("f", "w")                      # tile chars: dry farmland, farmland with water nearby
 # Markers stored in _chunk_tile_cache for water / lava poured on bare FLOOR ("open" sources).
@@ -7052,9 +7052,10 @@ class GamePanel:
         itself uses. Returns None (render normally) for every other
         symbol, or for a furnace with no fuel burning.
         """
-        if symbol == wheat_look.RIPE and self.world is not None:
-            # ripe wheat joins up with ripe neighbours (autotiling, see wheat_look.py)
-            return wheat_look.variant_symbol(wheat_look.connection_mask(self.world.objects, tx, ty))
+        if symbol in (wheat_look.RIPE, wheat_look.GROWING) and self.world is not None:
+            # ripe / 3rd-stage wheat joins up with same-stage neighbours (autotiling, see wheat_look.py)
+            return wheat_look.variant_symbol(
+                wheat_look.connection_mask(self.world.objects, tx, ty, symbol), symbol)
         if symbol != "Fu":
             return None
         state = self._furnace_state.get(self._wkey((tx, ty)))
