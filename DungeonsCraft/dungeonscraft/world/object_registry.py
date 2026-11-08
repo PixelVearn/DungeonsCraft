@@ -229,7 +229,8 @@ class ObjectRegistry:
             "Y":  from_tiles1(14, 6),   # Sapling (planted, growing — not solid)
             "Wh1": from_tiles1(1, 3),   # Wheat just planted (not solid)
             "Wh2": from_tiles1(2, 3),   # Wheat growing a little (not solid)
-            "Wh3": from_tiles1(3, 3),   # Wheat fully grown = ready to harvest (not solid)
+            "Wh3": from_tiles1(3, 3),   # Wheat growing medium (not solid)
+            "Wh4": from_tiles1(4, 3),   # Wheat fully grown = ready to harvest (not solid)
             "F":  from_tiles1(9, 11),   # Fence (placeable, solid)
             "Lv": from_tiles1(10, 11),  # Lever (placeable, not solid) — static fallback;
                                         # animated frames loaded separately, see below
@@ -258,7 +259,7 @@ class ObjectRegistry:
         from dungeonscraft.world.plants import build_plant_images
         self.images.update(build_plant_images(tiles1, tile_px))
 
-        # Ripe wheat autotiling: "Wh3#<mask>" variants (see wheat_look.py).
+        # Ripe wheat autotiling: "Wh4#<mask>" variants (see wheat_look.py).
         from dungeonscraft.world.wheat_look import build_ripe_variants
         self.images.update(build_ripe_variants(tiles1, tile_px))
 

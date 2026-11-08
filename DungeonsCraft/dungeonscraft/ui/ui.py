@@ -40,7 +40,7 @@ _ITEM_TILES1_CELL = {
     "torch":      (15, 10),   # Torch — the actual craftable/placeable item
     "sapling":    (14, 6),    # Sapling — dropped by trees, plantable on dirt/grass
     "wheat_seeds": (0, 3),    # Wheat Seeds — hoe a grass tile; plant on farmland
-    "wheat":       (3, 3),    # Wheat — harvested from fully grown crops (uses the grown-wheat sprite)
+    "wheat":       (4, 3),    # Wheat — harvested from fully grown crops (uses the grown-wheat sprite)
     "fence":      (9, 11),    # Wooden fence — placeable, blocks movement but not sight
     "bell":       (8, 12),    # Bell — wall-mounted alarm, rings for the village
     "lead":       (9, 12),    # Lead — c9,r12 on the sheet

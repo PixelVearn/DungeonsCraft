@@ -3,12 +3,12 @@ wheat_look.py -- how fully grown wheat LOOKS (no gameplay in here)
 ------------------------------------------------------------------
 Two things, both purely visual:
 
-  * AUTOTILING   ripe wheat ("Wh3") has one 16x16 sprite.  Neighbouring ripe
+  * AUTOTILING   ripe wheat ("Wh4") has one 16x16 sprite.  Neighbouring ripe
                  tiles now join up into one field: a side that touches another
                  ripe tile is closed (the notches along the top are filled in),
                  a side that faces open ground gets a slightly ragged / rounded
                  edge, like a bundle.  16 variants (N/E/S/W mask), built once
-                 per display scale and looked up as "Wh3#<mask>".
+                 per display scale and looked up as "Wh4#<mask>".
 
   * BODY COVER   anything standing in ripe wheat (player, monsters, elves,
                  sheep ...) has its lower body hidden behind the stalks, the
@@ -23,9 +23,9 @@ from __future__ import annotations
 
 import pygame
 
-RIPE = "Wh3"
+RIPE = "Wh4"
 _CELL = 16                       # art size of a Tiles1 cell
-_COL, _ROW = 3, 3                # ripe wheat cell in Tiles1
+_COL, _ROW = 4, 3                # ripe (4th stage) wheat cell in Tiles1
 
 N, E, S, W = 1, 2, 4, 8          # side bits: that neighbour is ripe wheat too
 C_NE, C_SE, C_SW, C_NW = 16, 32, 64, 128   # INNER-corner bits: both sides joined, diagonal missing
@@ -133,7 +133,7 @@ def _make_variant(raw: pygame.Surface, mask: int) -> pygame.Surface:
 
 
 def build_ripe_variants(tiles1: pygame.Surface | None, tile_px: int) -> dict:
-    """{"Wh3#<mask>": Surface} for every reachable mask scaled to tile_px (empty if the sheet is missing)."""
+    """{"Wh4#<mask>": Surface} for every reachable mask scaled to tile_px (empty if the sheet is missing)."""
     if tiles1 is None:
         return {}
     raw = pygame.Surface((_CELL, _CELL), pygame.SRCALPHA)

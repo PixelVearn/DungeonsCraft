@@ -132,9 +132,9 @@ _DECOR_KIND = {"Lv": "lever", "F": "fence", "K": "campfire", "Bd": "bed",
 # the "Y" object symbol it becomes once planted (see game_panel.py's
 # _place_block/_tick_sapling_growth).
 _SAPLING_KIND = {"Y": "sapling_planted"}
-# Wheat crop (see game_panel._tick_sapling_growth): stages 1-2 are still growing (breaking one just
-# gives the seed back), stage 3 is ripe (wheat + seeds).  Not solid, 1 hit like any plant.
-_WHEAT_KIND = {"Wh1": "wheat_young", "Wh2": "wheat_young", "Wh3": "wheat_ripe"}
+# Wheat crop (see game_panel._tick_sapling_growth): stages 1-3 are still growing (breaking one just
+# gives the seed back), stage 4 is ripe (wheat + seeds).  Not solid, 1 hit like any plant.
+_WHEAT_KIND = {"Wh1": "wheat_young", "Wh2": "wheat_young", "Wh3": "wheat_young", "Wh4": "wheat_ripe"}
 # "|" is the CLOSED door only — same reasoning as chest: you can't attack
 # while a door is being toggled, and breaking an open door doesn't make
 # much sense anyway (close it first, same as everything else here).

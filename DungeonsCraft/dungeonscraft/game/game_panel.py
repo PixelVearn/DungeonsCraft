@@ -74,9 +74,10 @@ GRASS_SPREAD_CHANCE        = 0.08  # chance EACH sampled candidate actually conv
 # gating as grass spread). ~3 minutes: slow enough to feel like actual
 # growth, not instant, but well short of demanding an idle wait.
 SAPLING_GROW_SECONDS = 180.0
-# Wheat: planted -> growing -> fully grown, a third of this each (see _tick_sapling_growth).
+# Wheat: planted -> growing little -> growing medium -> fully grown, a quarter of this per stage
+# (see _tick_sapling_growth).
 WHEAT_GROW_SECONDS = 150.0
-WHEAT_STAGES = ("Wh1", "Wh2", "Wh3")       # object symbols, young -> ripe
+WHEAT_STAGES = ("Wh1", "Wh2", "Wh3", "Wh4")  # object symbols, young -> ripe (last = fully grown)
 FARMLAND = ("f", "w")                      # tile chars: dry farmland, farmland with water nearby
 # Markers stored in _chunk_tile_cache for water / lava poured on bare FLOOR ("open" sources).
 # They must NOT collide with a real tile char: "w" is watered farmland, and reusing it made
@@ -6328,7 +6329,7 @@ class GamePanel:
             return
 
         # ── Wheat seeds: plant ONLY on farmland (tilled with a hoe), overworld only like the
-        # sapling.  Starts a growth timer that _tick_sapling_growth advances through the three wheat
+        # sapling.  Starts a growth timer that _tick_sapling_growth advances through the four wheat
         # stages (the same timer dict saplings use, so saving/chunk scrolling already handle it).
         if item_name == "wheat_seeds":
             if self.current_depth != 0:
@@ -7803,7 +7804,7 @@ class GamePanel:
         for pos, elapsed in self._sapling_growth.items():
             sym = self.world.objects.get(pos)
             if sym in WHEAT_STAGES:
-                # Wheat: young -> growing -> ripe, a third of WHEAT_GROW_SECONDS each.
+                # Wheat: planted -> little -> medium -> ripe, a quarter of WHEAT_GROW_SECONDS each.
                 soil = self.world.rows[pos[1]][pos[0]]
                 if soil not in FARMLAND:                 # the farmland under it is gone: it pops off
                     uprooted.append(pos)

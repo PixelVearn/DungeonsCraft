@@ -54,7 +54,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-SAVE_VERSION   = 6          # bump when format changes (6: chest / placed-torch keys are WORLD coords)
+SAVE_VERSION   = 7          # bump when format changes (6: chest / placed-torch keys are WORLD coords; 7: wheat has 4 stages, ripe = "Wh4")
 THUMB_W        = 160        # world-list thumbnail width (px)
 THUMB_INTERVAL = 30.0       # seconds between thumbnail refreshes while playing
 AUTO_SAVE_INTERVAL  = 2.0    # seconds between full disk writes
@@ -596,10 +596,23 @@ def _migrate_local_keys(data: dict) -> None:
     data["placed_torch_seconds_remaining"] = torches
 
 
+def _migrate_wheat_stages(data: dict) -> None:
+    """Saves older than v7 had 3 wheat stages where "Wh3" was the fully grown one.  Wheat now has
+    4 stages and "Wh4" is fully grown, so a ripe "Wh3" from an old save is renamed to "Wh4"
+    (otherwise every old field would drop back to the medium stage and have to regrow)."""
+    if int(data.get("version", 1) or 1) >= 7:
+        return
+    for objs in (data.get("chunk_obj_cache", {}) or {}).values():
+        for pos, sym in objs.items():
+            if sym == "Wh3":
+                objs[pos] = "Wh4"
+
+
 def _deserialise_into(data: dict, game_panel):
     """Apply a save-dict back onto a (just-restarted) game_panel."""
     gp = game_panel
     _migrate_local_keys(data)
+    _migrate_wheat_stages(data)
 
     # chunk_obj_cache
     raw = data.get("chunk_obj_cache", {})
