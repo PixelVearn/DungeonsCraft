@@ -27,7 +27,7 @@ from typing import Optional
 import pygame
 
 from dungeonscraft.core.fonts import pixel_font
-from dungeonscraft.game.save_manager import NUM_SLOTS, SaveSlotInfo
+from dungeonscraft.game.save_manager import SaveSlotInfo
 
 # palette (same family as menu.py)
 C_BG        = (10, 10, 20)
@@ -95,7 +95,8 @@ class WorldSelect:
         self.saves = menu.saves
         self._thumb_cache: dict = {}      # path -> (mtime_ns, Surface)
         self._scroll = 0
-        self._sel = 0
+        self._sel = 0                     # ROW index in the world list (not a slot number)
+        self._n = 1                       # rows in the list; the list grows as worlds are added
         self._last_click = (-1, 0)        # (slot, ticks)
         self._banner = ""                 # one-line message under the title
         self._banner_col = C_DIM
@@ -121,18 +122,13 @@ class WorldSelect:
     def run(self, start_create: bool = False) -> Optional[dict]:
         """Show the world list.  Returns an action dict (see module doc) or None when the player backs out."""
         if start_create:
-            slot = self.saves.first_free_slot()
-            if slot is not None:
-                return self._create_flow(slot, existing=None)
-            self._banner = "All slots are full - pick a world, then Re-create or Delete it."
-            self._banner_col = C_WARN
+            return self._create_flow(self.saves.first_free_slot(), existing=None)
 
         slots = self.saves.all_slots()
         cont = self.saves.resolve_continue_slot()
-        if cont is not None:
-            self._sel = cont
-        else:
-            self._sel = next((s.slot for s in slots if s.exists), 0)
+        self._sel = next((i for i, s in enumerate(slots) if s.slot == cont), None)
+        if self._sel is None:
+            self._sel = next((i for i, s in enumerate(slots) if s.exists), 0)
         self._scroll = 0
         pending_scroll_to_sel = True
 
@@ -140,6 +136,8 @@ class WorldSelect:
             self.menu.clock.tick(60)
             self._refresh_fonts()
             slots = self.saves.all_slots()
+            self._n = len(slots)
+            self._sel = max(0, min(self._n - 1, self._sel))
             L = self._layout(slots)
             if pending_scroll_to_sel:
                 self._ensure_visible(L)
@@ -169,8 +167,8 @@ class WorldSelect:
                     if k in (pygame.K_UP, pygame.K_DOWN, pygame.K_PAGEUP, pygame.K_PAGEDOWN,
                              pygame.K_HOME, pygame.K_END):
                         step = {pygame.K_UP: -1, pygame.K_DOWN: 1, pygame.K_PAGEUP: -3,
-                                pygame.K_PAGEDOWN: 3, pygame.K_HOME: -NUM_SLOTS, pygame.K_END: NUM_SLOTS}[k]
-                        self._sel = max(0, min(NUM_SLOTS - 1, self._sel + step))
+                                pygame.K_PAGEDOWN: 3, pygame.K_HOME: -self._n, pygame.K_END: self._n}[k]
+                        self._sel = max(0, min(self._n - 1, self._sel + step))
                         self._play("move")
                         pending_scroll_to_sel = True
                     elif k in (pygame.K_RETURN, pygame.K_KP_ENTER):
@@ -199,7 +197,6 @@ class WorldSelect:
     # ═════════════════════════════════════════════════════════════════════════
     def _buttons(self, info: SaveSlotInfo, slots) -> list:
         """[(id, label, enabled, danger)] for the selected slot."""
-        free = any(not s.exists for s in slots)
         if not info.exists:
             primary = ("primary", "Create", True, False)
         elif info.corrupt:
@@ -209,7 +206,7 @@ class WorldSelect:
         return [
             primary,
             ("rename",   "Rename",    info.playable, False),
-            ("copy",     "Copy",      info.playable and free, False),
+            ("copy",     "Copy",      info.playable, False),
             ("recreate", "Re-create", info.playable, False),
             ("delete",   "Delete",    info.exists, True),
             ("back",     "Back",      True, False),
@@ -221,7 +218,7 @@ class WorldSelect:
                 return bid if enabled else None
         if L["list"].collidepoint(pos):
             idx = (pos[1] - L["list"].y + self._scroll) // L["row_h"]
-            if 0 <= idx < NUM_SLOTS:
+            if 0 <= idx < self._n:
                 now = pygame.time.get_ticks()
                 again = (self._last_click[0] == idx and now - self._last_click[1] <= DOUBLE_CLICK_MS)
                 self._sel = idx
@@ -245,15 +242,15 @@ class WorldSelect:
                     self._play("ok")
                     if self._dlg_confirm("Restore backup",
                                          [f"Replace the damaged \"{info.display_name}\" with its backup?",
-                                          "The damaged file is kept as slot_%d.json.broken." % (slot + 1)],
+                                          "The damaged file is kept as slot_%d.json.broken." % slot],
                                          "Restore", danger=False):
                         if s.restore_backup(slot):
-                            self._flash(f"Backup restored for slot {slot + 1}.", C_OK)
+                            self._flash("Backup restored.", C_OK)
                         else:
                             self._dlg_message("Restore failed", [s.last_error or "Unknown error."])
                 else:
                     self._dlg_message("Damaged save", ["This save cannot be read and has no backup.",
-                                                       "You can delete it to free the slot."])
+                                                       "You can delete it to get rid of it."])
                 return None
             self._play("ok")
             return {"action": "load_game", "slot": slot}
@@ -271,8 +268,8 @@ class WorldSelect:
             if dst is None:
                 self._dlg_message("Could not copy", [s.last_error or "Unknown error."])
             else:
-                self._sel = dst
-                self._flash(f"Copied to slot {dst + 1}.", C_OK)
+                self._sel = next((i for i, x in enumerate(self.saves.all_slots()) if x.slot == dst), self._sel)
+                self._flash("World copied.", C_OK)
             return None
         if act == "recreate":
             self._play("ok")
@@ -281,11 +278,11 @@ class WorldSelect:
             self._play("ok")
             name = info.display_name if not info.corrupt else "this damaged save"
             if self._dlg_confirm("Delete world",
-                                 [f"Delete \"{name}\" in slot {slot + 1} forever?",
+                                 [f"Delete \"{name}\" forever?",
                                   "This erases the save, its backup and its picture. It cannot be undone."],
                                  "Delete", danger=True):
                 if s.delete_slot(slot):
-                    self._flash(f"Slot {slot + 1} erased.", C_OK)
+                    self._flash("World deleted.", C_OK)
                 else:
                     self._dlg_message("Could not delete", [s.last_error or "Unknown error."])
             return None
@@ -302,9 +299,9 @@ class WorldSelect:
         if existing is not None:
             name = existing.display_name
             seed_txt = str(existing.seed)
-            warn = [f"This REPLACES the world in slot {slot + 1}. Its save is erased."]
+            warn = [f"This REPLACES \"{existing.display_name}\". Its save is erased."]
         elif self.saves.slot_info(slot).exists:
-            warn = [f"This REPLACES the save in slot {slot + 1}."]
+            warn = ["This REPLACES an existing save."]
         res = self._dlg_fields(
             "Create new world" if existing is None else "Re-create world",
             [("World name", name, 24, ""), ("Seed (empty = random)", seed_txt, 20, "random")],
@@ -373,7 +370,7 @@ class WorldSelect:
         return rects
 
     def _clamp_scroll(self, L):
-        max_scroll = max(0, NUM_SLOTS * L["row_h"] - L["list"].h)
+        max_scroll = max(0, self._n * L["row_h"] - L["list"].h)
         self._scroll = max(0, min(max_scroll, self._scroll))
 
     def _ensure_visible(self, L):
@@ -411,7 +408,7 @@ class WorldSelect:
             if ry + L["row_h"] < lr.y or ry > lr.bottom:
                 continue
             row = pygame.Rect(lr.x + 2, ry + 1, lr.w - (10 if self._needs_bar(L) else 4), L["row_h"] - 2)
-            self._draw_row(row, info, i == self._sel, row.collidepoint(mx, my) and lr.collidepoint(mx, my), L)
+            self._draw_row(row, info, i == self._sel, row.collidepoint(mx, my) and lr.collidepoint(mx, my), L, i)
         scr.set_clip(prev_clip)
         pygame.draw.rect(scr, C_LINE, lr, 1, border_radius=4)
         if self._needs_bar(L):
@@ -431,18 +428,18 @@ class WorldSelect:
             scr.blit(txt, (rect.centerx - txt.get_width() // 2, rect.centery - txt.get_height() // 2))
 
     def _needs_bar(self, L) -> bool:
-        return NUM_SLOTS * L["row_h"] > L["list"].h
+        return self._n * L["row_h"] > L["list"].h
 
     def _draw_scrollbar(self, L):
         lr = L["list"]
-        total = NUM_SLOTS * L["row_h"]
+        total = self._n * L["row_h"]
         track = pygame.Rect(lr.right - 7, lr.y + 2, 5, lr.h - 4)
         pygame.draw.rect(self.screen, C_ROW, track, border_radius=2)
         h = max(12, int(track.h * lr.h / total))
         y = track.y + int((track.h - h) * (self._scroll / max(1, total - lr.h)))
         pygame.draw.rect(self.screen, C_ACCENT, (track.x, y, track.w, h), border_radius=2)
 
-    def _draw_row(self, row, info: SaveSlotInfo, selected: bool, hovered: bool, L):
+    def _draw_row(self, row, info: SaveSlotInfo, selected: bool, hovered: bool, L, pos: int = 0):
         scr = self.screen
         bf, sf = self.f_body, self.f_small
         bg = C_ROW_SEL if selected else (C_ROW_HOVER if hovered else C_ROW)
@@ -451,12 +448,12 @@ class WorldSelect:
             pygame.draw.rect(scr, C_ACCENT, row, 2, border_radius=4)
         pad = 6
         inner_w = row.w - pad * 2
-        tag = sf.render(f"#{info.slot + 1}", True, C_DIM)
+        tag = sf.render(f"#{pos + 1}", True, C_DIM)
         scr.blit(tag, (row.right - pad - tag.get_width(), row.y + 3))
         name_w = inner_w - tag.get_width() - 6
         if not info.exists:
-            l1, c1 = "Empty slot", C_DIM
-            l2, c2 = "Create World to start playing", C_DIM
+            l1, c1 = "+ New world", C_SELECT if (selected or hovered) else C_DIM
+            l2, c2 = "Create a new world here", C_DIM
         elif info.corrupt:
             l1, c1 = "Damaged save", C_WARN
             l2 = "Has a backup - press Restore" if info.has_backup else "Cannot be read - Delete it"
@@ -498,7 +495,7 @@ class WorldSelect:
         pad = 8
         y = r.y + pad
         if not info.exists:
-            for line in wrap_text(sf, f"Slot {info.slot + 1} is empty.\nChoose Create to generate a new world here.", r.w - pad * 2):
+            for line in wrap_text(sf, "Choose Create to generate a new world.", r.w - pad * 2):
                 scr.blit(sf.render(line, True, C_DIM), (r.x + pad, y))
                 y += sf.get_linesize()
             return
@@ -704,4 +701,3 @@ class WorldSelect:
                         values[active] = values[active][:-1]
                     elif e.unicode and e.unicode.isprintable() and len(values[active]) < fields[active][2]:
                         values[active] += e.unicode
-

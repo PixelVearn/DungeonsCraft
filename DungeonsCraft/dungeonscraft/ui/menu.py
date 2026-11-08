@@ -17,7 +17,7 @@ from typing import Optional
 import pygame
 
 from dungeonscraft.core.fonts          import legacy_font
-from dungeonscraft.game.save_manager   import SaveManager, NUM_SLOTS
+from dungeonscraft.game.save_manager   import SaveManager
 from dungeonscraft.ui.world_select      import WorldSelect
 from dungeonscraft.core.settings_manager import SettingsManager, FPS_LIMITS
 
@@ -298,18 +298,21 @@ class Menu:
             title = self._r("DungeonsCraft", self.font_title, C_TITLE)
             sub   = self._r("An infinite world awaits...", self.font_small, C_DIM)
             m     = max(6, self.sh // 40)
-            ty    = m
-            self._cx(title, ty)
-            self._cx(sub,   ty + title.get_height() + 2)
 
             # Five buttons spread over whatever height is left, so the menu fits at x1 (224 px) too.
             hint = self._r("click to select", self.font_small, C_DIM)
             show_hint = self.sh >= 300
-            top  = ty + title.get_height() + sub.get_height() + m * 2
+            head_h = title.get_height() + 2 + sub.get_height() + m * 2    # title + tagline + breathing room
             bot  = self.sh - m - (hint.get_height() if show_hint else 0)
             n = 5
             gap = max(self.font_big.get_linesize() + 4,
-                      min(self.font_big.get_linesize() + 22, (bot - top) // n))
+                      min(self.font_big.get_linesize() + 22, (bot - (m + head_h)) // n))
+            # Centre the WHOLE block (title + buttons) in the window instead of hugging the top.
+            block_h = head_h + gap * n
+            ty  = max(m, (bot + m - block_h) // 2)
+            top = ty + head_h
+            self._cx(title, ty)
+            self._cx(sub,   ty + title.get_height() + 2)
             cx = self.sw // 2
             y0 = top + gap // 2
 
@@ -674,10 +677,8 @@ class Menu:
             clicked   = False
             click_pos = None
 
-            active_slot = self.saves.active_slot()
-            save_lbl = (f"Save Game  (Slot {active_slot + 1})"
-                        if active_slot is not None else "Save Game")
-            items = ["Resume", save_lbl, "Settings", "Main Menu", "Quit"]
+            items = ["Resume", "Settings", "Main Menu", "Quit"]
+            note_txt = "Progress is saved automatically"
 
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
@@ -689,16 +690,19 @@ class Menu:
                     self._play(self._snd_back)
                     return {"action": "resume"}
 
-            # Panel geometry — one row taller now that Save Game is in the list
-            # Sized from the content and clamped to the window, so all five buttons are reachable at
-            # display scale x1 (224 px high) too -- the fixed 42% x 68% panel pushed Quit off-screen.
+            # Panel geometry, sized from the content and clamped to the window so every button is
+            # reachable at display scale x1 (224 px high) too.  Equal padding above the title and
+            # below the note, so the panel looks centred on its content.
             pm   = max(6, self.sh // 40)
             ttl  = self.font_big.get_height()
+            note_h = self.font_small.get_height()
+            n_it = len(items)
             gap  = max(self.font_mid.get_linesize() + 6,
-                       min(self.font_mid.get_linesize() + 20, (self.sh - 2 * pm - ttl - 3 * pm) // 5))
-            widest = max(self.font_mid.size(t)[0] for t in items) + 56
+                       min(self.font_mid.get_linesize() + 20,
+                           (self.sh - 2 * pm - ttl - note_h - 5 * pm) // n_it))
+            widest = max(self.font_mid.size(t)[0] for t in items + [note_txt]) + 56
             pw = min(self.sw - 2 * pm, max(int(self.sw * 0.42), widest))
-            ph = min(self.sh - 2 * pm, ttl + pm * 3 + gap * 5)
+            ph = min(self.sh - 2 * pm, pm + ttl + pm + gap * n_it + pm + note_h + pm)
             px, py = self.sw//2 - pw//2, self.sh//2 - ph//2
 
             self.screen.blit(bg_snap, (0, 0))
@@ -713,14 +717,15 @@ class Menu:
             self._cx(title, py + pm)
 
             cx_p  = self.sw // 2
-            by    = py + pm + title.get_height() + gap // 2 + pm // 2
+            by    = py + pm + title.get_height() + pm + gap // 2
 
             r_res  = self._btn(items[0], self.font_mid, cx_p, by)
-            r_save = self._btn(items[1], self.font_mid, cx_p, by + gap,
-                                disabled=(active_slot is None))
-            r_set  = self._btn(items[2], self.font_mid, cx_p, by + gap*2)
-            r_menu = self._btn(items[3], self.font_mid, cx_p, by + gap*3)
-            r_quit = self._btn(items[4], self.font_mid, cx_p, by + gap*4, warn=True)
+            r_set  = self._btn(items[1], self.font_mid, cx_p, by + gap)
+            r_menu = self._btn(items[2], self.font_mid, cx_p, by + gap*2)
+            r_quit = self._btn(items[3], self.font_mid, cx_p, by + gap*3, warn=True)
+
+            note = self._r(note_txt, self.font_small, C_DIM)
+            self._cx(note, py + ph - pm - note.get_height())
 
             self._cursor()
             pygame.display.flip()
@@ -730,9 +735,6 @@ class Menu:
                 if r_res.collidepoint(mp):
                     self._play(self._snd_confirm)
                     return {"action": "resume"}
-                elif r_save.collidepoint(mp) and active_slot is not None:
-                    self._play(self._snd_confirm)
-                    return {"action": "save"}
                 elif r_set.collidepoint(mp):
                     self._play(self._snd_confirm)
                     self.screen.blit(bg_snap, (0, 0))

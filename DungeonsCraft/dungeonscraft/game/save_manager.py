@@ -42,19 +42,19 @@ BACKUP:
   Before overwriting a slot, the old file is copied to slot_N.bak
   so a single previous save is always recoverable.
 
-NUM_SLOTS SAVE SLOTS. The autosave writes INTO the active slot; there is no shared file.
+ONE SAVE SLOT PER WORLD (as many as you like). The autosave writes INTO the active slot; there is no shared file.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import time
 from pathlib import Path
 from typing import Optional
 
 SAVE_VERSION   = 6          # bump when format changes (6: chest / placed-torch keys are WORLD coords)
-NUM_SLOTS      = 8          # save slots (0 .. NUM_SLOTS-1), Minecraft-style world list
 THUMB_W        = 160        # world-list thumbnail width (px)
 THUMB_INTERVAL = 30.0       # seconds between thumbnail refreshes while playing
 AUTO_SAVE_INTERVAL  = 2.0    # seconds between full disk writes
@@ -74,6 +74,22 @@ _LAST_SLOT_FILENAME = "last_slot.json"
 
 def _slot_path(saves_dir: Path, slot: int) -> Path:
     return saves_dir / f"slot_{slot}.json"
+
+_SLOT_FILE_RE = re.compile(r"^slot_(\d+)\.json$")
+
+
+def _existing_slot_ids(saves_dir: Path) -> list:
+    """Every slot number that has a save file on disk, ascending.  There is no fixed slot count:
+    worlds are created on demand and the world list simply grows."""
+    ids = []
+    try:
+        for f in saves_dir.iterdir():
+            m = _SLOT_FILE_RE.match(f.name)
+            if m:
+                ids.append(int(m.group(1)))
+    except OSError:
+        pass
+    return sorted(ids)
 
 def _autosave_path(saves_dir: Path) -> Path:
     """Legacy global autosave — only used as a last-resort fallback when
@@ -106,7 +122,7 @@ def _read_last_slot(saves_dir: Path) -> Optional[int]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         slot = int(data.get("slot", -1))
-        if 0 <= slot < NUM_SLOTS:
+        if slot >= 0:
             return slot
     except Exception:
         pass
@@ -1114,13 +1130,8 @@ class SaveManager:
             print(f"[SaveManager] legacy autosave.json unreadable, skipping migration: {e}")
             return
 
-        target_slot = None
-        for s in range(NUM_SLOTS):
-            if not _slot_path(self._saves_dir, s).exists():
-                target_slot = s
-                break
-        if target_slot is None:
-            target_slot = 0  # all slots occupied — mirror old "one shared save" behaviour
+        ids = _existing_slot_ids(self._saves_dir)
+        target_slot = (ids[-1] + 1) if ids else 0
 
         try:
             text = json.dumps(data, indent=2)
@@ -1164,7 +1175,7 @@ class SaveManager:
 
         # Fallback: newest slot file on disk by modification time.
         newest_slot, newest_mtime = None, -1.0
-        for s in range(NUM_SLOTS):
+        for s in _existing_slot_ids(self._saves_dir):
             p = _slot_path(self._saves_dir, s)
             if p.exists():
                 mtime = p.stat().st_mtime
@@ -1217,13 +1228,17 @@ class SaveManager:
             return False
 
     def all_slots(self) -> list[SaveSlotInfo]:
-        return [self.slot_info(s) for s in range(NUM_SLOTS)]
+        """The world list: every existing world (oldest first) plus ONE empty row at the end to
+        create a new world in.  The list grows as worlds are added; there is no fixed limit."""
+        ids = _existing_slot_ids(self._saves_dir)
+        rows = [self.slot_info(s) for s in ids]
+        rows.append(self.slot_info(self.first_free_slot()))
+        return rows
 
-    def first_free_slot(self) -> Optional[int]:
-        for s in range(NUM_SLOTS):
-            if not _slot_path(self._saves_dir, s).exists():
-                return s
-        return None
+    def first_free_slot(self) -> int:
+        """Slot number for the next new world: one past the highest used, so it never fails."""
+        ids = _existing_slot_ids(self._saves_dir)
+        return (ids[-1] + 1) if ids else 0
 
     def autosave_info(self) -> Optional[SaveSlotInfo]:
         path = _autosave_path(self._saves_dir)
@@ -1701,9 +1716,6 @@ class SaveManager:
         """Duplicate a world into a free slot (named "<name> (copy)").  Returns the new slot or None."""
         if dst is None:
             dst = self.first_free_slot()
-        if dst is None:
-            self.last_error = "No free slot to copy into."
-            return None
         if _slot_path(self._saves_dir, dst).exists():
             self.last_error = "That slot is not empty."
             return None
