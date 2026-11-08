@@ -54,21 +54,40 @@ def _carve(img: pygame.Surface, pts) -> None:
             img.set_at((x, y), (0, 0, 0, 0))
 
 
+def _copy_row(img: pygame.Surface, src: pygame.Surface, dst_y: int, src_y: int) -> None:
+    for x in range(_CELL):
+        img.set_at((x, dst_y), src.get_at((x, src_y)))
+
+
+def _copy_col(img: pygame.Surface, dst_x: int, src_x: int) -> None:
+    for y in range(_CELL):
+        img.set_at((dst_x, y), img.get_at((src_x, y)))
+
+
 def _make_variant(raw: pygame.Surface, mask: int) -> pygame.Surface:
+    """The ripe sprite is a golden block with a dark outline on the sides, a tufted top and
+    a band of brown stalk bases at the bottom.  Every side that touches another ripe tile
+    loses its 'edge' look so the tiles melt into one field:
+      N joined -> the tufted top becomes plain golden body
+      S joined -> the stalk-base band becomes plain golden body (only the field's front
+                  row shows the stalk bases)
+      W / E joined -> the dark outline column is replaced by body colour
+    Open sides keep the outline; open corners are rounded."""
     img = raw.copy()
     n, e, s, w = bool(mask & N), bool(mask & E), bool(mask & S), bool(mask & W)
 
-    # closed top: fill the notches of the ragged top edge from the row below
+    # Joined sides are filled with the mirrored body texture (not a plain copy of the next
+    # row / column), so neither a stripe nor a doubled line shows up at the seam.
     if n:
-        for x in range(_CELL):
-            for y in (1, 0):
-                if img.get_at((x, y)).a == 0:
-                    img.set_at((x, y), raw.get_at((x, 2)))
-
-    # open sides: a few missing pixels so the field has a soft, uneven edge
-    if not w: _carve(img, [(0, 5), (0, 10)])
-    if not e: _carve(img, [(15, 6), (15, 11)])
-    if not s: _carve(img, [(5, 15), (10, 15)])
+        for dst, src in ((0, 7), (1, 6), (2, 5)):
+            _copy_row(img, raw, dst, src)
+    if s:
+        for dst, src in ((12, 11), (13, 10), (14, 9), (15, 8)):
+            _copy_row(img, raw, dst, src)
+    if w:
+        _copy_col(img, 0, 2)
+    if e:
+        _copy_col(img, 15, 13)
 
     # open corners (both sides facing open ground): round them off
     if not n and not w: _carve(img, [(0, 2), (1, 2)])
@@ -95,16 +114,39 @@ def build_ripe_variants(tiles1: pygame.Surface | None, tile_px: int) -> dict:
 
 # ── body cover ────────────────────────────────────────────────────────────
 
+def _smoothstep(lo: float, hi: float, v: float) -> float:
+    t = max(0.0, min(1.0, (v - lo) / (hi - lo)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def field_depth(objects: dict, px: float, py: float, ts: int) -> float:
+    """0..1 'how deep inside a ripe field is this point': bilinear blend of the 4 nearest
+    tiles (ripe = 1).  It is 0.5 exactly on the edge of the field, 1 in the middle of a tile
+    whose neighbours are ripe too, and it changes SMOOTHLY while walking, so the cover below
+    grows / shrinks instead of popping when the feet cross a tile boundary."""
+    u, v = px / ts - 0.5, py / ts - 0.5
+    ix, iy = int(u // 1), int(v // 1)
+    fx, fy = u - ix, v - iy
+    def at(x, y):
+        return 1.0 if objects.get((x, y)) == RIPE else 0.0
+    top = at(ix, iy) * (1 - fx) + at(ix + 1, iy) * fx
+    bot = at(ix, iy + 1) * (1 - fx) + at(ix + 1, iy + 1) * fx
+    return top * (1 - fy) + bot * fy
+
+
 def draw_cover(screen: pygame.Surface, entities, world, object_registry,
                cam_x: int, cam_y: int, ts: int) -> None:
-    """Re-blit the ripe wheat tiles under each entity's feet, clipped to the lower part of
-    the body, so the entity looks like it stands IN the crop.  Call after the entities are
-    drawn (and before lighting / particles)."""
+    """Hide the lower body of anything standing in ripe wheat by re-blitting the wheat tiles
+    over it.  How much is hidden follows field_depth() at the feet (0 on the field's edge,
+    COVER_FRAC of a tile in the middle), so entering / leaving / crossing tiles is smooth.
+    The top of the hidden part is ragged (stalk tips), not a straight line.
+    Call after the entities are drawn (and before lighting / particles)."""
     objects = getattr(world, "objects", None)
     if not objects or object_registry is None:
         return
     sw, sh = screen.get_size()
-    band = max(1, int(ts * COVER_FRAC))
+    u = max(1, ts // 16)                                    # one art pixel
+    full = ts * COVER_FRAC
     old = screen.get_clip()
     for ent in entities:
         rect = getattr(ent, "rect", None)
@@ -113,20 +155,45 @@ def draw_cover(screen: pygame.Surface, entities, world, object_registry,
         if rect.right - cam_x < -ts or rect.left - cam_x > sw + ts \
                 or rect.bottom - cam_y < -ts or rect.top - cam_y > sh + ts:
             continue
-        feet_ty = (rect.bottom - 1) // ts
-        for tx in range(rect.left // ts, (rect.right - 1) // ts + 1):
-            if objects.get((tx, feet_ty)) != RIPE:
-                continue
-            img = object_registry.image_for(variant_symbol(connection_mask(objects, tx, feet_ty)))
-            if img is None:
-                img = object_registry.image_for(RIPE)
-            if img is None:
-                continue
-            tile_x, tile_y = tx * ts - cam_x, feet_ty * ts - cam_y
-            line = max(tile_y, rect.bottom - cam_y - band)       # top of the hidden part
-            clip = pygame.Rect(tile_x, line, ts, tile_y + ts - line).clip(old)
-            if clip.w <= 0 or clip.h <= 0:
-                continue
-            screen.set_clip(clip)
-            screen.blit(img, (tile_x, tile_y))
+        d = field_depth(objects, rect.centerx, rect.bottom - rect.height * 0.25, ts)
+        h = int(full * _smoothstep(0.5, 1.0, d))
+        if h < u:
+            continue
+        feet = rect.bottom
+        x0, x1 = rect.centerx - int(ts * 0.6), rect.centerx + int(ts * 0.6)
+        for ty in range((feet - h - 2 * u) // ts, (feet - 1) // ts + 1):
+            for tx in range(x0 // ts, (x1 - 1) // ts + 1):
+                if objects.get((tx, ty)) != RIPE:
+                    continue
+                img = object_registry.image_for(variant_symbol(connection_mask(objects, tx, ty)))
+                if img is None:
+                    img = object_registry.image_for(RIPE)
+                if img is None:
+                    continue
+                tile_x, tile_y = tx * ts - cam_x, ty * ts - cam_y
+                cx0 = max(tile_x, x0 - cam_x)
+                cx1 = min(tile_x + ts, x1 - cam_x)
+                top = feet - cam_y - h                         # nominal top of the hidden part
+                # body of the cover (below the ragged tips)
+                _blit_clipped(screen, img, (tile_x, tile_y), old,
+                              pygame.Rect(cx0, top + 2 * u, cx1 - cx0, h - 2 * u), tile_y, ts)
+                # ragged tips: 1-art-pixel columns of different heights
+                for ax in range(cx0 // u, (cx1 + u - 1) // u):
+                    wx = ax + cam_x // u
+                    tip = (0, 1, 2, 1, 0, 2, 1)[wx % 7]         # 0..2 art px above the body line
+                    _blit_clipped(screen, img, (tile_x, tile_y), old,
+                                  pygame.Rect(ax * u, top + (2 - tip) * u, u, tip * u + 0), tile_y, ts)
     screen.set_clip(old)
+
+
+def _blit_clipped(screen, img, pos, old_clip, rect, tile_y, ts) -> None:
+    """Blit img at pos, only inside rect (and only inside its own tile rows)."""
+    top = max(rect.top, tile_y)
+    bot = min(rect.bottom, tile_y + ts)
+    if bot <= top or rect.w <= 0:
+        return
+    clip = pygame.Rect(rect.left, top, rect.w, bot - top).clip(old_clip)
+    if clip.w <= 0 or clip.h <= 0:
+        return
+    screen.set_clip(clip)
+    screen.blit(img, pos)
