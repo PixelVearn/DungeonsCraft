@@ -53,6 +53,31 @@ def _crop(sheet: pygame.Surface, col: int, row: int, out_px: int) -> pygame.Surf
     return pygame.transform.scale(raw, (out_px, out_px))
 
 
+# Watered farmland: the dry farm tile (3 browns, three furrows) repainted by hand instead of
+# tinted.  A flat multiply darkens every colour equally, which crushed the furrows into one muddy
+# slab; mapping each of the 3 browns to its own wet brown keeps the furrow rhythm readable.
+_WET_FARM_PALETTE = {
+    (117, 72, 40): (92, 58, 38),     # soil
+    (107, 67, 37): (82, 52, 35),     # furrow shadow
+    (125, 79, 46): (101, 65, 43),    # furrow ridge
+}
+# No shine pixels on purpose: one shared tile image would repeat them in a visible dot grid.
+# The wet look is just darker, slightly cooler soil with the same gentle furrow contrast as dry.
+
+
+def _wet_farmland(sheet: pygame.Surface, out_px: int) -> pygame.Surface:
+    """Hydrated farmland, painted from the dry farm tile (c13,r5) of the sheet."""
+    raw = _crop(sheet, 13, 5, _CELL)
+    for y in range(_CELL):
+        for x in range(_CELL):
+            r, g, b, a = raw.get_at((x, y))
+            if (r, g, b) in _WET_FARM_PALETTE:
+                raw.set_at((x, y), _WET_FARM_PALETTE[(r, g, b)] + (a,))
+            else:                                  # a repainted sheet: still go darker, never magenta
+                raw.set_at((x, y), (r * 3 // 4, g * 3 // 4, b * 3 // 4, a))
+    return raw if out_px == _CELL else pygame.transform.scale(raw, (out_px, out_px))
+
+
 def _solid(color: tuple, size: int) -> pygame.Surface:
     """Fallback solid-color tile when the spritesheet is unavailable."""
     s = pygame.Surface((size, size))
@@ -84,8 +109,7 @@ class TileSet:
         tile_sand       = t(16, 7)   # Dirt Tile variant (lighter sandy dirt, used for "x")
         tile_water      = t(17, 7)   # Water Tile (flat blue, solid/impassable)
         tile_farm       = t(13, 5)   # Farm Tile (c13,r5) — soil tilled with a hoe, char "f"
-        tile_farm_wet   = tile_farm.copy()   # hydrated farmland: the same tile, darker (like Minecraft)
-        tile_farm_wet.fill((135, 118, 108), special_flags=pygame.BLEND_RGB_MULT)
+        tile_farm_wet   = _wet_farmland(sh, tile_px) if sh is not None else tile_farm   # watered farmland
         tile_hole       = t(15, 11)  # Hole Tile (c15,r11) — what digging dirt leaves
         tile_lava       = t(*lava.LAVA_CELL)      # painted by lava.paint_art
         tile_obsidian   = t(*lava.OBSIDIAN_CELL)  # painted by lava.paint_art
