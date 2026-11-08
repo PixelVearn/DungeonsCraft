@@ -2962,20 +2962,25 @@ class GamePanel:
             rows_as_lists[y][0] = border_char
             rows_as_lists[y][total_w-1] = border_char
 
-        self.world.rows         = ["".join(row) for row in rows_as_lists]
-        self.world.objects      = new_objects
-        self.world.wall_torches = new_wall_torches
-        self._sapling_growth    = new_sapling_growth
-        self.world.rebuild_blocked()
-        # The grid just slid: the water sim's flow is still in the OLD coordinates.
-        # Recompute it now, before this frame is drawn, or the canals flash black
-        # (and their ripples show up in the wrong place) until the next update().
-        # Floor puddles: re-derive world.liquid_src for the NEW grid first.  It still holds the old
-        # (slid) coordinates, and adopt() flows from it -- without this the puddles vanished on
-        # every chunk crossing and slowly re-grew from nothing.
-        self._sync_open_sources()
-        self.water.adopt(self.world)
-        self.lava.adopt(self.world)
+        # One collision rebuild for the whole shift. It used to run three times here (this call,
+        # water.adopt, lava.adopt) and only the last result was used. Nothing in this block reads
+        # the blocked sets (the liquid code only reads rows / objects / flow), see
+        # WorldMap.batched_rebuild.
+        with self.world.batched_rebuild():
+            self.world.rows         = ["".join(row) for row in rows_as_lists]
+            self.world.objects      = new_objects
+            self.world.wall_torches = new_wall_torches
+            self._sapling_growth    = new_sapling_growth
+            self.world.rebuild_blocked()
+            # The grid just slid: the water sim's flow is still in the OLD coordinates.
+            # Recompute it now, before this frame is drawn, or the canals flash black
+            # (and their ripples show up in the wrong place) until the next update().
+            # Floor puddles: re-derive world.liquid_src for the NEW grid first.  It still holds the old
+            # (slid) coordinates, and adopt() flows from it -- without this the puddles vanished on
+            # every chunk crossing and slowly re-grew from nothing.
+            self._sync_open_sources()
+            self.water.adopt(self.world)
+            self.lava.adopt(self.world)
 
         # ── 4. Move player by exact integer delta ─────────────────────
         # The grid slid left/up by px_shift pixels in tile-space, so the player

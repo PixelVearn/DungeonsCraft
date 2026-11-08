@@ -1,4 +1,7 @@
 from __future__ import annotations
+import re
+from bisect import bisect_right
+from contextlib import contextmanager
 import pygame
 from dungeonscraft.entities.pathfinding import inflate_blocked
 from dungeonscraft.rendering import shadow
@@ -26,6 +29,8 @@ _NEIGHBOUR_OFFSETS = SIDE_OFFSETS + DIAG_OFFSETS
 _SHORE_OFFSETS = ((0, -1), (1, 0), (0, 1), (-1, 0),
                   (1, -1), (1, 1), (-1, 1), (-1, -1))
 _MISSING = object()
+# One horizontal run of OPEN tiles in a row of the 0/1 grid built by WorldMap._ensure_components.
+_OPEN_RUN = re.compile(rb"0+")
 
 # ---------------------------------------------------------------------------
 # Static tile-layer cache
@@ -51,6 +56,10 @@ class _TileLayer:
 
 
 class WorldMap:
+    # >0 while inside batched_rebuild(): rebuild_blocked() calls are collected and run ONCE at the end.
+    _rebuild_batch = 0
+    _rebuild_pending = False
+
     def __init__(self, rows, tile_size, solid_tiles, inflate_margin=1, objects=None, wall_torches=None):
         self.rows = rows
         self.tile_size = tile_size
@@ -123,6 +132,30 @@ class WorldMap:
         self._invalidate_wall_cache()
 
     def rebuild_blocked(self):
+        if self._rebuild_batch:             # inside batched_rebuild(): do it once, at the end
+            self._rebuild_pending = True
+            return
+        self._rebuild_blocked_now()
+
+    @contextmanager
+    def batched_rebuild(self):
+        """Run several rebuild_blocked() calls as ONE.
+
+        A chunk shift used to rebuild the collision sets three times in a row (the shift itself,
+        then water.adopt, then lava.adopt), and only the last result was ever used. Inside this
+        block the calls are just remembered; when the block ends the rebuild runs once, with the
+        final rows / objects / water / lava, i.e. exactly what the last of the old calls saw.
+        Nothing inside the block may READ raw_blocked / inflated_blocked / same_component."""
+        self._rebuild_batch += 1
+        try:
+            yield self
+        finally:
+            self._rebuild_batch -= 1
+            if self._rebuild_batch == 0 and self._rebuild_pending:
+                self._rebuild_pending = False
+                self._rebuild_blocked_now()
+
+    def _rebuild_blocked_now(self):
         solid = self.solid_tiles
         w = self.w
         flow = self.flow
@@ -221,43 +254,62 @@ class WorldMap:
     # only skips proving something that's already certain. Monsters
     # don't get any worse at finding you; they just stop wasting frames
     # re-proving the same dead end.
-    _COMPONENT_NEIGHBORS = (
-        (1, 0, False), (-1, 0, False), (0, 1, False), (0, -1, False),
-        (1, 1, True),  (1, -1, True),  (-1, 1, True),  (-1, -1, True),
-    )
+    # Implementation note: a diagonal step is only allowed when BOTH side tiles are open, and then
+    # those two side tiles already join the two cells with plain up/down/left/right steps. So
+    # "astar can find a path" is exactly 4-connectivity, and the labelling below works on whole
+    # horizontal RUNS of open tiles instead of one tile at a time. Same answers as the old
+    # tile-by-tile 8-direction flood fill (checked against it on random and real generated maps),
+    # but several times faster, and it grows with the number of runs, not the number of tiles.
 
     def _ensure_components(self):
         if self._component_ids is not None:
             return
-        w, h, blocked = self.w, self.h, self.raw_blocked
-        ids = [-1] * (w * h)
-        comp = 0
-        for sy in range(h):
-            for sx in range(w):
-                start_idx = sy * w + sx
-                if ids[start_idx] != -1 or (sx, sy) in blocked:
-                    continue
-                ids[start_idx] = comp
-                stack = [(sx, sy)]
-                while stack:
-                    cx, cy = stack.pop()
-                    for dx, dy, is_diag in self._COMPONENT_NEIGHBORS:
-                        nx, ny = cx + dx, cy + dy
-                        if not (0 <= nx < w and 0 <= ny < h):
-                            continue
-                        nidx = ny * w + nx
-                        if ids[nidx] != -1 or (nx, ny) in blocked:
-                            continue
-                        if is_diag and ((cx + dx, cy) in blocked or (cx, cy + dy) in blocked):
-                            continue
-                        ids[nidx] = comp
-                        stack.append((nx, ny))
-                comp += 1
-        self._component_ids = ids
+        w, h = self.w, self.h
+        grid = bytearray(b"0") * (w * h)            # b"0" = open, b"1" = blocked
+        for (x, y) in self.raw_blocked:
+            if 0 <= x < w and 0 <= y < h:
+                grid[y * w + x] = 49
+        parent: list[int] = []                      # union-find over runs
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        row_starts, row_ends, row_runs = [], [], []
+        prev_s = prev_e = prev_i = ()
+        finditer = _OPEN_RUN.finditer
+        for y in range(h):
+            off = y * w
+            s_l, e_l, i_l = [], [], []
+            for m in finditer(grid, off, off + w):
+                s_l.append(m.start() - off)
+                e_l.append(m.end() - off)           # exclusive
+                i_l.append(len(parent))
+                parent.append(len(parent))
+            # join each run to the runs of the row above that it overlaps (two-pointer sweep)
+            a = b = 0
+            na, nb = len(prev_s), len(s_l)
+            while a < na and b < nb:
+                if prev_s[a] < e_l[b] and s_l[b] < prev_e[a]:
+                    root_a, root_b = find(prev_i[a]), find(i_l[b])
+                    if root_a != root_b:
+                        parent[root_b] = root_a
+                if prev_e[a] <= e_l[b]:
+                    a += 1
+                else:
+                    b += 1
+            row_starts.append(s_l)
+            row_ends.append(e_l)
+            row_runs.append(i_l)
+            prev_s, prev_e, prev_i = s_l, e_l, i_l
+        row_comp = [[find(i) for i in ids] for ids in row_runs]
+        self._component_ids = (row_starts, row_ends, row_comp)
 
     def same_component(self, a: tuple[int, int], b: tuple[int, int]) -> bool:
         """True only if a real path could possibly exist between tiles a
-        and b given the CURRENT wall layout — an O(1) lookup after the
+        and b given the CURRENT wall layout — a cheap lookup after the
         first call following any wall change. False for a blocked or
         out-of-bounds tile on either end (nothing off the walkable grid
         belongs to a component)."""
@@ -266,9 +318,14 @@ class WorldMap:
         bx, by = b
         if not (0 <= ax < self.w and 0 <= ay < self.h and 0 <= bx < self.w and 0 <= by < self.h):
             return False
-        ida = self._component_ids[ay * self.w + ax]
-        idb = self._component_ids[by * self.w + bx]
-        return ida != -1 and ida == idb
+        starts, ends, comps = self._component_ids
+        i = bisect_right(starts[ay], ax) - 1        # the run of row ay that could hold ax
+        if i < 0 or ax >= ends[ay][i]:
+            return False                            # ax is blocked
+        j = bisect_right(starts[by], bx) - 1
+        if j < 0 or bx >= ends[by][j]:
+            return False
+        return comps[ay][i] == comps[by][j]
 
     def colliders_for_rect(self, r: pygame.Rect) -> list[pygame.Rect]:
         left   = max(0, r.left   // self.tile_size)
