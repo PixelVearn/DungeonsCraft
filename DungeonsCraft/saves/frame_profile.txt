@@ -1,0 +1,11 @@
+display 1920x1080  fps_limit 0  display_scale 3  pygame 2.5.2
+average of the last 120 frames (milliseconds)
+  update      1.20
+  world       1.51
+  entities    0.46
+  lighting    3.08
+  hud         4.91
+  flip        0.52
+  work       11.67   -> could reach about 86 FPS
+  idle        0.00   (spare time spent waiting for the FPS cap)
+  worst frame: 13.7 ms (hud)

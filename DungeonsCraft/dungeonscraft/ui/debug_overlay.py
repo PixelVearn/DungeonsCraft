@@ -314,6 +314,28 @@ class DebugOverlay:
         add(f"pygame {pygame.version.ver}   display {sw}×{sh}", _GREY)
         sep()
 
+        # Frame-time breakdown (see core/profiler.py). Also copied to saves/frame_profile.txt.
+        prof = getattr(gp, "profiler", None)
+        avg = prof.averages() if prof is not None else {}
+        if avg:
+            head("FRAME  ms (avg of last 120)")
+            work = sum(avg[k] for k in ("update", "world", "entities", "lighting", "hud", "flip"))
+            biggest = max(("update", "world", "entities", "lighting", "hud", "flip"), key=lambda k: avg[k])
+            for k in ("update", "world", "entities", "lighting", "hud", "flip"):
+                add(f"{k:<9}{avg[k]:6.2f}", _YELLOW if k == biggest else _WHITE)
+            add(f"work     {work:6.2f}  (~{1000.0 / work if work > 0 else 0:.0f} FPS max)",
+                _fps_colour(1000.0 / work if work > 0 else 999.0))
+            add(f"idle     {avg['idle']:6.2f}  (waiting for fps cap)", _GREY)
+            w_ms, w_phase = prof.worst()
+            add(f"worst frame {w_ms:5.1f} ms ({w_phase})", _ORANGE if w_ms > 25 else _GREY)
+            try:
+                prof.dump_every(gp.project_dir / "saves" / "frame_profile.txt",
+                                extra=f"display {sw}x{sh}  fps_limit {gp.settings.fps_limit}  "
+                                      f"display_scale {gp.display_scale}  pygame {pygame.version.ver}")
+            except Exception:
+                pass
+            sep()
+
         # World
         head("WORLD")
         wx = gp.world_state.player_wx

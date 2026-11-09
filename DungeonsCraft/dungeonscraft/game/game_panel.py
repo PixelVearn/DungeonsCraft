@@ -14,6 +14,7 @@ import pygame
 
 from dungeonscraft.entities.asset_setter import spawn_entities_from_layout, create_player
 from dungeonscraft.core.camera import Camera
+from dungeonscraft.core.profiler import FrameProfiler, NULL_PROFILER
 from dungeonscraft.core.key_handler    import KeyHandler
 from dungeonscraft.core.input_manager  import InputManager
 from dungeonscraft.ui.debug_overlay  import DebugOverlay
@@ -102,6 +103,8 @@ LOAD_RADIUS = 1   # gives 3×3 chunks
 
 
 class GamePanel:
+    profiler = NULL_PROFILER      # a real FrameProfiler is created in __init__
+
     # Every item name that can be placed into the world via RMB (sandbox
     # mode). Single source of truth — referenced by the RMB dispatch
     # whitelist, _can_place_at()'s general-case fallback, and the
@@ -158,6 +161,7 @@ class GamePanel:
         pygame.display.set_caption("DungeonsCraft")
 
         self.clock = clock if clock is not None else pygame.time.Clock()
+        self.profiler = FrameProfiler()   # frame-time breakdown, shown in the F3 overlay
         self.ui = UI(tiles_dir=project_dir / "assets" / "tiles")
 
         # ── VILLAGES: elf villages, villager schedules/reputation and the trading
@@ -10779,6 +10783,7 @@ class GamePanel:
             # Frame cap comes from Settings (0 = unlimited). The 1 ms floor keeps dt from
             # ever being exactly 0 when the cap is off and a frame finishes in < 1 ms.
             dt = max(0.001, min(self.clock.tick(self.settings.fps_limit) / 1000.0, 1/30))
+            self.profiler.mark("idle")      # time spent waiting for the fps cap
             self._playtime += dt
             self._real_playtime += dt   # true time played; sleep never changes it
             self._tick_sleep_transition(dt)
@@ -11692,8 +11697,10 @@ class GamePanel:
                 self.monsters = [m for m in self.monsters if not m.is_dead()]
                 self.sheep = [s for s in self.sheep if not s.is_dead()]
 
+            self.profiler.mark("update")    # input + all game logic of this frame
             self._draw_frame()
             pygame.display.flip()
+            self.profiler.mark("flip")
 
         # ── Leaving the game loop (menu / quit): silence everything ──
         # _handle_pause_result() stops sounds, but the rest of that final
@@ -11818,6 +11825,7 @@ class GamePanel:
         self.water.draw_flow(self.screen, self.camera.offset, self.tile_size, self.world, self.tileset)
         self.lava.draw(self.screen, self.camera.offset, self.tile_size, self.world, self.tileset)
         self.water.draw_fx(self.screen, self.camera.offset, self.tile_size)
+        self.profiler.mark("world")
         self.item_drops.draw(self.screen, int(self.camera.offset.x), int(self.camera.offset.y),
                              self.current_depth,
                              icon_fn=self.ui.get_world_item_icon, font=self.ui.font_small,
@@ -11832,10 +11840,12 @@ class GamePanel:
         self.particles.draw(self.screen, int(self.camera.offset.x), int(self.camera.offset.y))
         self.fire_particles.draw(self.screen, int(self.camera.offset.x), int(self.camera.offset.y))
         self._draw_sleep_zs()
+        self.profiler.mark("entities")
         self.lighting.draw(self.screen,
                            self._night_alpha(self._playtime,
                                is_underground=self.current_depth != DEPTH_OVERWORLD),
                            self._lights_to_render(), self.tile_size, self.camera.offset)
+        self.profiler.mark("lighting")
         self._draw_placement_highlight()
         self.ui.draw_effects(self.screen, sw, self._effects)
         if not (self.crafting_table_open or self.anvil_open):
@@ -11950,3 +11960,4 @@ class GamePanel:
         # Draw custom cursor last so it's always on top of everything
         if hasattr(self, 'input_manager'):
             self.input_manager.draw_cursor(self.screen, scaled=True)   # gameplay: follows display scale
+        self.profiler.mark("hud")
