@@ -67,3 +67,18 @@ def test_report_and_dump(tmp_path):
 def test_null_profiler_accepts_everything():
     NULL_PROFILER.mark("update"); NULL_PROFILER.dump_every("x")
     assert NULL_PROFILER.averages() == {} and NULL_PROFILER.report() == ""
+
+
+def test_f3_overlay_cost_is_reported_separately():
+    p = FrameProfiler()
+    for _ in range(8):
+        _frame(p, {"update": 0.002, "hud": 0.001, "debug": 0.004, "flip": 0.001})
+    p.mark("idle")
+    avg = p.averages()
+    assert avg["debug"] > avg["hud"]                     # the overlay is its own phase
+    text = p.report()
+    assert "the F3 overlay itself" in text and "without the overlay" in text
+    game_line = next(l for l in text.splitlines() if l.strip().startswith("game"))
+    game_ms = float(game_line.split()[1])
+    total = sum(avg[k] for k in PHASES)
+    assert abs(game_ms - (total - avg["debug"])) < 0.02  # game total excludes the overlay

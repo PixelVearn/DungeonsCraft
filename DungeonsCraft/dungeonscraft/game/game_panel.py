@@ -11841,10 +11841,15 @@ class GamePanel:
         self.fire_particles.draw(self.screen, int(self.camera.offset.x), int(self.camera.offset.y))
         self._draw_sleep_zs()
         self.profiler.mark("entities")
-        self.lighting.draw(self.screen,
-                           self._night_alpha(self._playtime,
-                               is_underground=self.current_depth != DEPTH_OVERWORLD),
-                           self._lights_to_render(), self.tile_size, self.camera.offset)
+        _night_a = self._night_alpha(self._playtime,
+                                     is_underground=self.current_depth != DEPTH_OVERWORLD)
+        # In full daylight lighting.draw() returns at once and never looks at the light list, so
+        # don't walk every object in the loaded world looking for torches / campfires / lava
+        # just to throw the answer away (it used to do that on every frame).
+        _lights = self._lights_to_render() if _night_a > 0 else []
+        self._prof_info = (_night_a, len(_lights))      # shown in the F3 profiler dump
+        self.profiler.mark("lightlist")
+        self.lighting.draw(self.screen, _night_a, _lights, self.tile_size, self.camera.offset)
         self.profiler.mark("lighting")
         self._draw_placement_highlight()
         self.ui.draw_effects(self.screen, sw, self._effects)
@@ -11905,8 +11910,10 @@ class GamePanel:
             equip_durability=self._equip_durability_lookup(),
         )
         # Debug overlay — drawn above game, below cursor
+        self.profiler.mark("hud")
         if hasattr(self, 'debug'):
             self.debug.draw(self.screen, self)
+        self.profiler.mark("debug")
         # Store respawn button rect (returned by ui.draw when game_over)
         self._respawn_btn_rect = _ui_result
         self._draw_drink_cooldown(sw, sh)

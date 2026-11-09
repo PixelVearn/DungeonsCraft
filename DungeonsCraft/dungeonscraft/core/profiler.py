@@ -7,13 +7,15 @@ The game loop calls  profiler.mark("name")  at a few fixed points.  Every call
 charges the time since the PREVIOUS mark to `name`, so the marks form one
 unbroken chain and the phases always add up to the whole frame:
 
-    idle      waiting inside clock.tick() for the FPS cap (spare CPU time)
-    update    input + all game logic (monsters, water, chunks, spawning ...)
-    world     ground tiles, objects, water, lava
-    entities  dropped items, monsters, sheep, player, particles
-    lighting  the night / torch darkness overlay
-    hud       hotbar, inventory, tooltips, debug overlay, cursor
-    flip      pygame.display.flip()
+    idle       waiting inside clock.tick() for the FPS cap (spare CPU time)
+    update     input + all game logic (monsters, water, chunks, spawning ...)
+    world      ground tiles, objects, water, lava
+    entities   dropped items, monsters, sheep, player, particles
+    lightlist  finding the torches / campfires / lava that light the screen
+    lighting   painting the night / torch darkness overlay
+    hud        hotbar, inventory, tooltips, cursor
+    debug      the F3 overlay itself (it is NOT part of the real game's cost)
+    flip       pygame.display.flip()
 
 The F3 debug overlay shows the averages and, while it is open, a text copy is
 written to  saves/frame_profile.txt  so the numbers are easy to copy.
@@ -24,8 +26,9 @@ import time
 from collections import deque
 from pathlib import Path
 
-PHASES = ("update", "world", "entities", "lighting", "hud", "flip")   # real work
-IDLE = "idle"                                                         # not work
+PHASES = ("update", "world", "entities", "lightlist", "lighting", "hud", "debug", "flip")   # real work
+IDLE = "idle"                                                                                # not work
+DEBUG = "debug"       # drawn only while F3 is open: reported separately, left out of the "game" total
 
 
 class FrameProfiler:
@@ -74,15 +77,16 @@ class FrameProfiler:
         if not avg:
             return "no frames recorded yet\n"
         work = sum(avg[k] for k in PHASES)
+        game = work - avg[DEBUG]                    # what the game costs without the F3 overlay
         worst_ms, worst_phase = self.worst()
         lines = []
         if extra:
             lines.append(extra)
         lines.append(f"average of the last {self.frames()} frames (milliseconds)")
         for k in PHASES:
-            lines.append(f"  {k:<9}{avg[k]:7.2f}")
-        lines.append(f"  {'work':<9}{work:7.2f}   -> could reach about {1000.0 / work:.0f} FPS" if work > 0 else "  work      0.00")
-        lines.append(f"  {'idle':<9}{avg[IDLE]:7.2f}   (spare time spent waiting for the FPS cap)")
+            lines.append(f"  {k:<10}{avg[k]:7.2f}" + ("   (the F3 overlay itself)" if k == DEBUG else ""))
+        lines.append(f"  {'game':<10}{game:7.2f}   -> could reach about {1000.0 / game:.0f} FPS without the overlay" if game > 0 else "  game        0.00")
+        lines.append(f"  {'idle':<10}{avg[IDLE]:7.2f}   (spare time spent waiting for the FPS cap)")
         lines.append(f"  worst frame: {worst_ms:.1f} ms ({worst_phase})")
         return "\n".join(lines) + "\n"
 

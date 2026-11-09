@@ -37,6 +37,7 @@ from __future__ import annotations
 import math
 import time
 import pygame
+from dungeonscraft.core.profiler import PHASES as _PROF_PHASES
 from typing import TYPE_CHECKING
 
 from dungeonscraft.core.fonts import pixel_font
@@ -319,19 +320,24 @@ class DebugOverlay:
         avg = prof.averages() if prof is not None else {}
         if avg:
             head("FRAME  ms (avg of last 120)")
-            work = sum(avg[k] for k in ("update", "world", "entities", "lighting", "hud", "flip"))
-            biggest = max(("update", "world", "entities", "lighting", "hud", "flip"), key=lambda k: avg[k])
-            for k in ("update", "world", "entities", "lighting", "hud", "flip"):
-                add(f"{k:<9}{avg[k]:6.2f}", _YELLOW if k == biggest else _WHITE)
-            add(f"work     {work:6.2f}  (~{1000.0 / work if work > 0 else 0:.0f} FPS max)",
-                _fps_colour(1000.0 / work if work > 0 else 999.0))
-            add(f"idle     {avg['idle']:6.2f}  (waiting for fps cap)", _GREY)
+            game = sum(avg[k] for k in _PROF_PHASES) - avg["debug"]
+            biggest = max((k for k in _PROF_PHASES if k != "debug"), key=lambda k: avg[k])
+            for k in _PROF_PHASES:
+                if k == "debug":
+                    add(f"{k:<10}{avg[k]:6.2f}  (this overlay)", _GREY)
+                else:
+                    add(f"{k:<10}{avg[k]:6.2f}", _YELLOW if k == biggest else _WHITE)
+            if game > 0:
+                add(f"game      {game:6.2f}  (~{1000.0 / game:.0f} FPS max)", _fps_colour(1000.0 / game))
+            add(f"idle      {avg['idle']:6.2f}  (waiting for fps cap)", _GREY)
             w_ms, w_phase = prof.worst()
             add(f"worst frame {w_ms:5.1f} ms ({w_phase})", _ORANGE if w_ms > 25 else _GREY)
+            info = getattr(gp, "_prof_info", None)
             try:
                 prof.dump_every(gp.project_dir / "saves" / "frame_profile.txt",
                                 extra=f"display {sw}x{sh}  fps_limit {gp.settings.fps_limit}  "
-                                      f"display_scale {gp.display_scale}  pygame {pygame.version.ver}")
+                                      f"display_scale {gp.display_scale}  pygame {pygame.version.ver}"
+                                      + (f"  night_alpha {info[0]:.0f}  lights {info[1]}" if info else ""))
             except Exception:
                 pass
             sep()
