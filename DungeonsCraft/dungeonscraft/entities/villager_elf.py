@@ -373,20 +373,26 @@ class VillagerElf(Elf):
     # They used to be chained to the village: they saw 9 tiles, gave up a chase 20 tiles from
     # the plaza and only ever walked the patrol loop.  Now they watch much further, chase a
     # mob a long way out into the countryside (it is a SOFT leash: they come back by
-    # themselves when the mob is dead or lost) and, while on duty, go on SORTIES -- walking
-    # out to look over the surroundings, then returning to their loop (see _guard_roam).
+    # themselves when the mob is dead or lost) and, while on duty, STROLL like an iron golem:
+    # a few short random hops around the village, a pause at each, then back to the loop
+    # (see _guard_roam).  A stroll stays near home: the road ends are ~14 tiles from the
+    # plaza, and these never go much past that. (They used to be 9-30 tile treks out into
+    # the wilderness, 87% of them past the village edge, which looked like guards leaving
+    # for no reason.)
     GUARD_SIGHT_TILES = 14
     GUARD_LEASH_TILES = 44     # guards do not CHASE a monster further than this from the plaza...
     GUARD_DEFEND_TILES = 9     # ...but a mob that is after THIS guard and within this many tiles of it is
                                # always fought back, leash or not (see _pick_threat)
     ROAM_CHANCE_DAY = 0.45     # when a guard finishes a watch stop: chance to go on a sortie instead
     ROAM_CHANCE_NIGHT = 0.30   # (fewer at night: that is when the village most needs them)
-    ROAM_MIN_TILES = 9         # a sortie's far point is picked between these distances from the plaza
-    ROAM_MAX_TILES = 30
-    ROAM_MAX_TILES_ALONE = 18  # the last guard of a village does not go as far
-    ROAM_LEGS = (1, 3)         # how many far points one sortie visits
-    ROAM_LOOK_S = (2.5, 5.0)   # time spent looking around at each far point
-    ROAM_MAX_S = 75.0          # a sortie never lasts longer than this: then it is time to go home
+    ROAM_MIN_TILES = 3         # a stroll's first stop is picked between these distances from the plaza
+    ROAM_MAX_TILES = 12        # (the village's road ends are ~14 tiles from the plaza)
+    ROAM_MAX_TILES_ALONE = 9   # the last guard of a village stays closer
+    ROAM_HOME_SLACK = 2        # hard limit: no stop of a stroll is ever further than ROAM_MAX + this (= the road ends)
+    ROAM_HOP_TILES = (3, 8)    # every further stop is this far from where the guard now stands
+    ROAM_LEGS = (2, 4)         # how many stops one stroll visits
+    ROAM_LOOK_S = (1.5, 4.0)   # pause at each stop, turning to look about
+    ROAM_MAX_S = 45.0          # a stroll never lasts longer than this: then it is time to go home
     ROAM_MIN_HP_FRAC = 0.6     # a wounded guard stays home (or turns back)
     ROAM_EDGE_TILES = 9        # sortie points keep this far from the loaded map's edge
     ROAM_STUCK_S = 6.0         # a leg that is not progressing is given up after this long
@@ -1825,7 +1831,8 @@ class VillagerElf(Elf):
         mgr = self.manager
         m = self.ROAM_EDGE_TILES
         plaza = mgr.tile_of_plaza(self)
-        far_cap = (self.ROAM_MAX_TILES if mgr._partner_guards(self) else self.ROAM_MAX_TILES_ALONE) + 4
+        far_cap = ((self.ROAM_MAX_TILES if mgr._partner_guards(self) else self.ROAM_MAX_TILES_ALONE)
+                   + self.ROAM_HOME_SLACK)
         for _ in range(8):
             ang = random.uniform(0.0, math.tau)
             d = random.uniform(min_d, max_d)
@@ -1890,7 +1897,7 @@ class VillagerElf(Elf):
                 if self._roam_legs <= 0:
                     self._end_roam()
                     return None
-                nxt = self._pick_roam_point(self._tile(), tile_w, tile_h, blocked, 6, 16)
+                nxt = self._pick_roam_point(self._tile(), tile_w, tile_h, blocked, *self.ROAM_HOP_TILES)
                 if nxt is None:
                     self._end_roam()
                     return None
