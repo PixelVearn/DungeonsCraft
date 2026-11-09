@@ -5231,6 +5231,11 @@ class GamePanel:
 
     # ── Buckets (see water.py) ────────────────────────────────────────────
 
+    # Natural map tiles a torch / lever / sign / bell can be mounted on (placed wall blocks
+    # Wr/Ws/Ww/Wm/Wo are checked separately): rock "#", stone "S" and obsidian "Q" -- the tile
+    # water leaves where it meets lava, which is drawn as an obsidian wall. It used to be missing
+    # here, so natural obsidian walls refused everything the other walls accept.
+    _WALL_MOUNT_TILES = ("#", "S", "Q")
     BUCKET_ITEMS = frozenset(("bucket", "water_bucket", "lava_bucket"))
 
     def _water_convert(self, x: int, y: int):
@@ -6111,12 +6116,12 @@ class GamePanel:
             # Wall-mount ONLY (same mounting slot a wall torch uses): there
             # is no free-standing bell, so anything that isn't a free wall
             # tile is simply not a legal spot.
-            is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
+            is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
             is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             return (is_natural_wall or is_placed_wall) and (tx, ty) not in self.world.wall_torches
 
         if item_name in ("torch", "lever", "sign"):
-            is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
+            is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
             is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             if is_natural_wall or is_placed_wall:
                 return (tx, ty) not in self.world.wall_torches
@@ -6226,7 +6231,7 @@ class GamePanel:
         # (Wr/Ws/Ww in world.objects) both count as mountable walls, same
         # set breakables.py already treats as "wall_*" kinds.
         if item_name == "torch":
-            is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
+            is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
             is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             if is_natural_wall or is_placed_wall:
                 if (tx, ty) in self.world.wall_torches:
@@ -6256,7 +6261,7 @@ class GamePanel:
         # a torch; nothing about that storage is torch-specific, see
         # world_map.py/world_state.py), same natural-or-placed-wall check.
         if item_name == "lever":
-            is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
+            is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
             is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             if is_natural_wall or is_placed_wall:
                 if (tx, ty) in self.world.wall_torches:
@@ -6274,7 +6279,7 @@ class GamePanel:
         # torch uses (so it can sit on a village pillar, a house wall, a
         # dungeon wall or a player-built wall, and never on open ground).
         if item_name == "bell":
-            is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
+            is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
             is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             if not (is_natural_wall or is_placed_wall):
                 return
@@ -6296,7 +6301,7 @@ class GamePanel:
         # a sign is placed — the player doesn't have to separately RMB
         # it again just to start writing on a sign they just put down.
         if item_name == "sign":
-            is_natural_wall = self.world.rows[ty][tx] in ("#", "S")
+            is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
             is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
             if is_natural_wall or is_placed_wall:
                 if (tx, ty) in self.world.wall_torches:
