@@ -37,7 +37,7 @@ class FrameProfiler:
         self._last = self._clock()
         self._cur: dict[str, float] = {}
         self._hist: deque = deque(maxlen=max(1, history))
-        self._last_dump = 0.0
+        self._last_dump = None       # None = never written yet (don't rely on the clock's origin)
 
     # ── recording ────────────────────────────────────────────────────
     def mark(self, name: str) -> None:
@@ -93,7 +93,7 @@ class FrameProfiler:
     def dump_every(self, path, seconds: float = 2.0, extra: str = "") -> None:
         """Write report() to `path`, at most once per `seconds`. Never raises."""
         now = self._clock()
-        if now - self._last_dump < seconds:
+        if self._last_dump is not None and now - self._last_dump < seconds:
             return
         self._last_dump = now
         try:

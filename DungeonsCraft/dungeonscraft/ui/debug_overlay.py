@@ -116,6 +116,36 @@ class DebugOverlay:
         self._font = pixel_font(sz)
         self._lh   = self._font.get_linesize() + 1
 
+        # Small caches that keep F3 cheap (it used to cost as much as the whole game).
+        self._strips = {}          # (w, h) -> translucent chunk-border strip
+        self._texts = {}           # (text, colour) -> rendered label
+        self._left_cache = None    # (panel surface, built_at, (sw, sh))
+
+    # ── cheap-overlay helpers ─────────────────────────────────────────
+
+    def _strip(self, w, h):
+        """A w×h translucent chunk-border colour strip, created once per size."""
+        key = (w, h)
+        s = self._strips.get(key)
+        if s is None:
+            if len(self._strips) > 8:
+                self._strips.clear()
+            s = pygame.Surface((w, h), pygame.SRCALPHA)
+            s.fill(_COL_CHUNK_LINE)
+            self._strips[key] = s
+        return s
+
+    def _text(self, text, col):
+        """font.render() with a small cache, for labels that repeat from frame to frame."""
+        key = (text, col)
+        s = self._texts.get(key)
+        if s is None:
+            if len(self._texts) > 300:
+                self._texts.clear()
+            s = self._font.render(text, True, col)
+            self._texts[key] = s
+        return s
+
     # ── public API ────────────────────────────────────────────────────
 
     def handle_event(self, event: pygame.event.Event):
@@ -189,7 +219,11 @@ class DebugOverlay:
             cx_ = getattr(gp, "_cx", 0)
             cy_ = getattr(gp, "_cy", 0)
 
-            surf = pygame.Surface((sw, sh), pygame.SRCALPHA)
+            # Each border is one thin translucent strip. This used to draw the lines onto a
+            # full-screen per-pixel-alpha surface, i.e. allocate ~8 MB and alpha-blend 2 million
+            # pixels every frame at 1080p, just to show a few 2 px lines.
+            v_strip = self._strip(2, sh)
+            h_strip = self._strip(sw, 2)
 
             # Draw one vertical line per chunk column in the 3×3 viewport
             for dcx in range(-r, r + 2):   # +2 so we draw the right edge too
@@ -197,15 +231,13 @@ class DebugOverlay:
                 vp_tile_x = 1 + (dcx + r) * IW
                 screen_x  = vp_tile_x * ts - ox
                 if -2 <= screen_x <= sw + 2:
-                    pygame.draw.line(surf, _COL_CHUNK_LINE, (screen_x, 0), (screen_x, sh), 2)
+                    screen.blit(v_strip, (screen_x - 1, 0))
 
             for dcy in range(-r, r + 2):
                 vp_tile_y = 1 + (dcy + r) * IH
                 screen_y  = vp_tile_y * ts - oy
                 if -2 <= screen_y <= sh + 2:
-                    pygame.draw.line(surf, _COL_CHUNK_LINE, (0, screen_y), (sw, screen_y), 2)
-
-            screen.blit(surf, (0, 0))
+                    screen.blit(h_strip, (0, screen_y - 1))
 
             # Label each chunk cell
             for dcx in range(-r, r + 1):
@@ -215,8 +247,7 @@ class DebugOverlay:
                     lx = vp_tile_x * ts - ox + 4
                     ly = vp_tile_y * ts - oy + 4
                     if -200 < lx < sw and -20 < ly < sh:
-                        lbl = self._font.render(
-                            f"({cx_+dcx},{cy_+dcy})", True, _COL_CHUNK_LINE[:3])
+                        lbl = self._text(f"({cx_+dcx},{cy_+dcy})", _COL_CHUNK_LINE[:3])
                         screen.blit(lbl, (lx, ly))
 
         if gp.player is None:
@@ -233,7 +264,7 @@ class DebugOverlay:
         if self.show_attack_box and gp.player.attack_hitbox_active():
             ar = gp.player.get_attack_hitbox().move(-ox, -oy)
             self._draw_rect_alpha(screen, _COL_PLAYER_ATK, ar, 2)
-            lbl = self._font.render("ATK", True, _RED)
+            lbl = self._text("ATK", _RED)
             screen.blit(lbl, (ar.x, ar.y - self._lh))
 
         # Monster (and sheep) boxes, HP bars, state, paths, vectors —
@@ -259,7 +290,7 @@ class DebugOverlay:
 
                 # Monster type name
                 mname = type(m).__name__
-                nl = self._font.render(mname, True, _ORANGE)
+                nl = self._text(mname, _ORANGE)
                 screen.blit(nl, (mr.x, mr.y - bar_h - self._lh - 2))
 
                 # State label
@@ -302,6 +333,14 @@ class DebugOverlay:
     # ── left HUD panel ────────────────────────────────────────────────
 
     def _draw_left_panel(self, screen, gp, sw, sh):
+        # The panel is ~60 lines of freshly rendered text. Rebuilding it 5 times a second
+        # (0.2 s is still fresh enough to read) instead of every frame removes most of F3's cost.
+        now = time.monotonic()
+        cached = self._left_cache
+        if cached is not None and now - cached[1] < 0.2 and cached[2] == (sw, sh):
+            screen.blit(cached[0], (2, 2))
+            return
+
         lines = []   # list of (text, colour)
 
         def add(text, col=_WHITE):      lines.append((text, col))
@@ -470,12 +509,11 @@ class DebugOverlay:
 
         panel = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
         panel.fill(_BG)
-        screen.blit(panel, (2, 2))
-
         for i, (text, col) in enumerate(lines):
             if not text: continue
-            surf = self._font.render(text, True, col)
-            screen.blit(surf, (2 + pad, 2 + pad + i * self._lh))
+            panel.blit(self._font.render(text, True, col), (pad, pad + i * self._lh))
+        self._left_cache = (panel, now, (sw, sh))
+        screen.blit(panel, (2, 2))
 
     def _add_reputation_lines(self, gp, add, sep, head):
         """Village standing for the CURRENT player: where you are, how the village sees you,
@@ -598,20 +636,20 @@ class DebugOverlay:
         px = sw - panel_w - 2
         screen.blit(panel, (px, 2))
 
-        hdr = self._font.render("DEBUG KEYS", True, _YELLOW)
+        hdr = self._text("DEBUG KEYS", _YELLOW)
         screen.blit(hdr, (px + pad, 2 + pad))
 
         for i, (key, desc, col, on) in enumerate(keys):
             y = 2 + pad + (i + 1) * self._lh
             # Key badge
-            ks   = self._font.render(key, True, col if on else _DKGREY)
+            ks   = self._text(key, col if on else _DKGREY)
             screen.blit(ks, (px + pad, y))
             # ON/OFF dot
             dot_x = px + pad + col_w + 8
             dot_col = col if on else _DKGREY
             pygame.draw.circle(screen, dot_col, (dot_x, y + self._lh // 2), 4)
             # Description
-            ds = self._font.render(desc, True, _WHITE if on else _DKGREY)
+            ds = self._text(desc, _WHITE if on else _DKGREY)
             screen.blit(ds, (dot_x + 10, y))
 
     # ── helpers ───────────────────────────────────────────────────────

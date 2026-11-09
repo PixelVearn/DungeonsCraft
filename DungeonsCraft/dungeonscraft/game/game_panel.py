@@ -11912,7 +11912,14 @@ class GamePanel:
         # Debug overlay — drawn above game, below cursor
         self.profiler.mark("hud")
         if hasattr(self, 'debug'):
-            self.debug.draw(self.screen, self)
+            try:
+                self.debug.draw(self.screen, self)
+            except Exception:
+                # The F3 overlay is a developer aid: if it ever breaks, print the error and
+                # switch it off instead of taking the whole game down with it.
+                import traceback
+                traceback.print_exc()
+                self.debug.active = False
         self.profiler.mark("debug")
         # Store respawn button rect (returned by ui.draw when game_over)
         self._respawn_btn_rect = _ui_result

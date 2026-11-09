@@ -57,7 +57,7 @@ def test_report_and_dump(tmp_path):
     f = tmp_path / "saves" / "frame_profile.txt"
     p.dump_every(f, seconds=60)                     # parent dir missing -> must not raise
     f.parent.mkdir()
-    p._last_dump = 0.0
+    p._last_dump = None
     p.dump_every(f, seconds=60)
     assert f.read_text(encoding="utf-8") == p.report("")
     f.write_text("x"); p.dump_every(f, seconds=60)  # inside the interval -> not rewritten
