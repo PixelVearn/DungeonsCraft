@@ -53,10 +53,15 @@ PALETTES: dict[str, dict[str, tuple[int, int, int]]] = {
     "alchemist":  {"main": (56, 88, 164),  "light": (92, 128, 208),  "dark": (30, 46, 98),  "mid": (72, 108, 186)},
     "prospector": {"main": (150, 56, 46),  "light": (198, 86, 66),   "dark": (86, 30, 26),  "mid": (174, 70, 56)},
     # Guards wear iron armour: a bright polished-steel cloak (the smith's is a darker slate).
+    # NOTE: only used when GUARD_USES_ORIGINAL_SKIN (below) is False.
     "guard":      {"main": (138, 150, 170), "light": (196, 206, 222), "dark": (78, 86, 102),  "mid": (166, 178, 196)},
     "commoner":   {"main": (176, 156, 128), "light": (216, 198, 166), "dark": (108, 92, 72), "mid": (196, 176, 146)},
     # (no "child" entry on purpose: babies keep the elf's ORIGINAL sprite colours, just smaller)
 }
+# Guards keep the elf's ORIGINAL art (the purple cloak from monster/elf/*.png), like the
+# babies do, instead of the steel-grey recolour in PALETTES["guard"]. Set this to False to
+# bring the steel-grey guard look back.
+GUARD_USES_ORIGINAL_SKIN = True
 _FRAME_CACHE: dict[tuple[str, int], tuple[dict, dict, list]] = {}
 
 CHILD_SCALE = 0.68          # a child is drawn this fraction of an adult's size
@@ -681,6 +686,8 @@ class VillagerElf(Elf):
 
     def _apply_palette(self) -> None:
         pal = PALETTES.get(self.profession)
+        if self.profession == "guard" and GUARD_USES_ORIGINAL_SKIN:
+            pal = None                              # guards show the original elf art
         if not pal and self.profession != "child":
             # No palette: show the ORIGINAL art. Must be set explicitly, not just
             # skipped: the profession is assigned after construction, so the frames may
