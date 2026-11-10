@@ -20,7 +20,7 @@ Layout (chunk-local coordinates, interior tiles 1..38 x 1..28)
       SW1 | SW2   |  |   | SE1 | SE2        rows 18..26  houses (door faces N)
 
 Eight building slots surround a central plaza (campfire + four torches) and a
-village sign. A village always has a forge (smith), a farm plot (farmer), a
+village sign. A village always has a forge (smith), a wheat farm (farmer), a
 barracks (guard posts) and at least one home; the remaining slots are drawn from
 workshop / alchemist hut / mine house / more homes. Every resident owns a bed
 and (specialists) a job-site block, which the game uses for their daily
@@ -237,6 +237,68 @@ def house_torch_tiles(b: dict, door) -> list[tuple[int, int]]:
     return out
 
 
+# ── The village farm ─────────────────────────────────────────────────────
+# A Minecraft-style wheat field, 7x6, gate in the bottom fence (door side):
+#
+#       x0 x1 x2 x3 x4 x5 x6
+#   y0   F  F  F  F  F  F  F       F   fence            ~   water (3-tile channel)
+#   y1   F  w  w  ~  w  w  F       w   farmland (watered) with wheat on it
+#   y2   F  w  w  ~  w  w  F       M   dirt path
+#   y3   F  w  w  ~  w  w  F       Co  composter = the farmer's job block (on dirt: a solid
+#   y4   F  w  w  M  M  Co F           block on farmland would squash it back to dirt)
+#   y5   F  F  F  M  F  F  F       gate at (3, 5)
+#
+# Water hydrates every farmland tile within 4 tiles (game_panel._tick_farmland), so the whole
+# field is "w" and its crops grow at full speed, like a real Minecraft farm. Wheat is planted
+# at mixed growth stages (Wh1 just planted ... Wh4 ripe): mostly ripe, a few still growing, so
+# the field looks lived-in and the player can harvest it (wheat + seeds) straight away.
+# Fixed pattern, no random numbers: the rest of the village must not change.
+_FARM_WATER = ((3, 1), (3, 2), (3, 3))
+_FARM_CROPS = {
+    (1, 1): "Wh4", (2, 1): "Wh3", (4, 1): "Wh4", (5, 1): "Wh4",
+    (1, 2): "Wh4", (2, 2): "Wh4", (4, 2): "Wh3", (5, 2): "Wh4",
+    (1, 3): "Wh3", (2, 3): "Wh4", (4, 3): "Wh4", (5, 3): "Wh2",
+    (1, 4): "Wh4", (2, 4): "Wh1",
+}
+
+
+def _legacy_farm_template():
+    """The OLD farm: a fenced garden of tree saplings. Only kept so already-generated villages
+    can be recognised and upgraded (see farm_tiles / VillageManager._ensure_wheat_farm)."""
+    w, h = _SIZES["farm"]
+    t = {}
+    for dx in range(w):
+        for dy in range(h):
+            edge = dx in (0, w - 1) or dy in (0, h - 1)
+            t[(dx, dy)] = (".", "F") if edge else ("M", None)
+    t[(3, h - 1)] = ("M", None)
+    for dy in (1, 3):
+        for dx in (1, 2, 4, 5):
+            t[(dx, dy)] = ("M", "Y")
+    t[(5, 4)] = ("M", "Co")
+    return t
+
+
+def _placed_farm_tiles(template: dict, b: dict) -> dict:
+    """Chunk-local {(x, y): (ground, object)} of a farm template placed as building dict `b`.
+    Buildings on the south side are mirrored so their gate faces the main road."""
+    h = b["h"]
+    if b["y"] > ROAD_Y:
+        template = {(dx, h - 1 - dy): v for (dx, dy), v in template.items()}
+    return {(b["x"] + dx, b["y"] + dy): v for (dx, dy), v in template.items()}
+
+
+def farm_tiles(b: dict) -> dict:
+    """Where every tile of the CURRENT farm layout goes, for a placed building dict
+    {kind, x, y, w, h} (chunk-local coordinates)."""
+    return _placed_farm_tiles(_make_building("farm", 3)[0], b)
+
+
+def legacy_farm_tiles(b: dict) -> dict:
+    """Same for the OLD sapling-garden layout (used to upgrade villages generated before)."""
+    return _placed_farm_tiles(_legacy_farm_template(), b)
+
+
 def _make_building(kind: str, door_dx: int):
     """Template for one building with its door on the BOTTOM wall.
 
@@ -250,17 +312,19 @@ def _make_building(kind: str, door_dx: int):
             "wall_torches": []}
 
     if kind == "farm":
-        # Fenced garden. Interior x1..5, y1..4; gate in the bottom fence.
+        # Minecraft-style wheat farm (see the picture above _FARM_CROPS). Interior x1..5, y1..4;
+        # gate in the bottom fence; the composter stays where it always was.
         for dx in range(w):
             for dy in range(h):
                 edge = dx in (0, w - 1) or dy in (0, h - 1)
                 t[(dx, dy)] = (".", "F") if edge else ("M", None)
         gate = (3, h - 1)
         t[gate] = ("M", None)
-        for dy in (1, 3):
-            for dx in (1, 2, 4, 5):
-                t[(dx, dy)] = ("M", "Y")
-        t[(5, 4)] = ("M", "Co")       # composter = the farmer's job block
+        for pos in _FARM_WATER:
+            t[pos] = ("~", None)
+        for pos, crop in _FARM_CROPS.items():
+            t[pos] = ("w", crop)
+        t[(5, 4)] = ("M", "Co")       # composter = the farmer's job block (on dirt: farmland would be squashed)
         meta.update(door=gate, jobsite=(5, 4), job_stand=(4, 4), jobsite_symbol="Co")
         return t, meta
 

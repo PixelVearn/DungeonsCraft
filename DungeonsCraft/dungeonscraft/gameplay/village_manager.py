@@ -36,7 +36,8 @@ from dungeonscraft.entities.villager_elf import Elf
 from dungeonscraft.rendering.lighting import DayNightClock
 from dungeonscraft.entities.monster import PLAYER
 from dungeonscraft.gameplay.trading import TradeState
-from dungeonscraft.worldgen.village_generator import WALL, BARRACKS_SIGN, house_torch_tiles, _NAME_A, _NAME_B
+from dungeonscraft.worldgen.village_generator import (
+    WALL, BARRACKS_SIGN, house_torch_tiles, farm_tiles, legacy_farm_tiles, _NAME_A, _NAME_B)
 from dungeonscraft.entities.villager_elf import VillagerElf
 from dungeonscraft.entities.pathfinding import astar
 from dungeonscraft.entities.traffic import Traffic
@@ -1305,6 +1306,7 @@ class VillageManager:
             self._tidy_signs(village, ccx, ccy)
             self._ensure_house_torches(village, ccx, ccy)
             self._ensure_village_bell(village, ccx, ccy)
+            self._ensure_wheat_farm(village, ccx, ccy)
             for spec in village.residents:
                 rec = self.records.get(spec.key)
                 if rec is None:
@@ -1430,6 +1432,51 @@ class VillageManager:
                     return                  # chunk not fully loaded yet: try again next sync
                 if gp.world.objects.get(t) == WALL and t not in wt:
                     wt[t] = "L"
+        self.sign_done.add(key)
+
+    def _ensure_wheat_farm(self, village, cx, cy) -> None:
+        """Villages generated BEFORE the wheat farm still have the old garden of tree saplings.
+        Turn it into the new field (a water channel with wheat on watered farmland). Once per
+        village (tracked in sign_done, which is saved), so a crop the player later harvests is
+        never put back. Only tiles that are STILL exactly as the old garden left them are
+        changed (bare dirt, a village sapling, or the tree it grew into); anything the player
+        built, tilled or planted there is left alone. New villages already have the field from
+        generation, so for them this only records that fact."""
+        key = village.vid + ":wheatfarm"
+        if key in self.sign_done:
+            return
+        farm = next((b for b in village.buildings if b["kind"] == "farm"), None)
+        if farm is None:
+            self.sign_done.add(key)
+            return
+        gp = self.gp
+        w = gp.world
+        new, old = farm_tiles(farm), legacy_farm_tiles(farm)
+        changes = []
+        for pos, (g_new, o_new) in new.items():
+            t = self.local_tile(cx, cy, *pos)
+            if not (0 <= t[0] < w.w and 0 <= t[1] < w.h):
+                return                      # chunk not fully loaded yet: try again next sync
+            g_old, o_old = old[pos]
+            if (g_new, o_new) == (g_old, o_old):
+                continue                    # fence, gate, composter: same in both layouts
+            ok_objects = (o_old, "T") if o_old == "Y" else (o_old,)     # "T": the sapling grew up
+            if w.rows[t[1]][t[0]] != g_old or w.objects.get(t) not in ok_objects + (None,):
+                continue                    # not the old garden any more (new village / player edit)
+            changes.append((t, g_new, o_new))
+        for t, g_new, o_new in changes:
+            w.set_tile(t[0], t[1], g_new)
+            gp._record_tile_edit(t[0], t[1], g_new)
+            if o_new is None:
+                w.objects.pop(t, None)
+            else:
+                w.objects[t] = o_new
+            gp._sapling_growth.pop(t, None)                 # the old sapling's growth timer
+            gp._object_hp.pop(gp._wkey(t), None)
+        if changes:
+            w.rebuild_blocked()             # a tree is gone, and water has come in
+            w.mark_water_dirty([t for t, g, o in changes if g == "~"])
+            gp.water.poke()
         self.sign_done.add(key)
 
     def _ensure_village_bell(self, village, cx, cy) -> None:
