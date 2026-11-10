@@ -10679,8 +10679,12 @@ class GamePanel:
                 continue
             self.villages.on_monster_killed(m)      # nearby villages appreciate it
             cx, cy = m.rect.center
-            item_name = "coin" if random.random() < 0.7 else "potion"
-            self._spawn_item_drop(item_name, 1, cx, cy)
+            # The usual coin-or-potion drop: always for most monsters, only sometimes for the
+            # undead (Monster.LOOT_CHANCE), whose main loot is their own DROPS below.
+            loot_chance = getattr(m, "LOOT_CHANCE", 1.0)
+            if loot_chance >= 1.0 or random.random() < loot_chance:
+                item_name = "coin" if random.random() < 0.7 else "potion"
+                self._spawn_item_drop(item_name, 1, cx, cy)
             # This kind of monster's own loot: bones from the undead, slime balls from slimes.
             for loot_name, lo, hi in getattr(m, "DROPS", ()):
                 loot_count = random.randint(lo, hi)

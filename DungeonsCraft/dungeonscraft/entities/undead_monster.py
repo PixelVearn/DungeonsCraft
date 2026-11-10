@@ -23,8 +23,10 @@ class Undead(MeleeMonster):
     SPEED = 50
     AGGRO_TILES = 9
 
-    # Like a Minecraft skeleton: 0-2 bones.
-    DROPS = (("bone", 0, 2),)
+    # Its main loot is bones: ALWAYS 1-2 of them. The usual coin-or-potion drop only comes
+    # now and then (25% of kills -> a coin on about 17% of kills, a potion on about 8%).
+    DROPS = (("bone", 1, 2),)
+    LOOT_CHANCE = 0.25
 
     ATTACK_DAMAGE = 3
     # Slow, heavy swing: long wind-up so it can be seen coming.

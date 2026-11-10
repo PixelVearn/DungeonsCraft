@@ -54,10 +54,14 @@ class Monster(LivingEntity):
 
     entity_kind: str = "mob"
 
-    # Extra loot dropped on death, on top of the coin / potion every monster gives:
-    # a tuple of (item name, min count, max count). A subclass sets its own, e.g.
-    # Undead -> bones, Slime -> slime balls (see game_panel._try_spawn_monster_drops).
+    # Extra loot dropped on death: a tuple of (item name, min count, max count). A subclass
+    # sets its own, e.g. Undead -> bones, Slime -> slime balls (see
+    # game_panel._try_spawn_monster_drops).
     DROPS: tuple = ()
+    # Chance (0..1) that this monster ALSO gives the usual coin-or-potion drop (70% coin,
+    # 30% potion). 1.0 = always, as every monster used to. A subclass whose own DROPS are
+    # its main loot lowers it, e.g. the undead.
+    LOOT_CHANCE: float = 1.0
 
     # The solid body is the same small FEET box as the player's (0.45 x 0.30 tile), bottom-anchored, so a
     # mob walking up to a wall stops with its feet at the wall and its head overlapping it -- the usual
