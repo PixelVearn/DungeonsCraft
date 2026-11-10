@@ -54,6 +54,11 @@ class Monster(LivingEntity):
 
     entity_kind: str = "mob"
 
+    # Extra loot dropped on death, on top of the coin / potion every monster gives:
+    # a tuple of (item name, min count, max count). A subclass sets its own, e.g.
+    # Undead -> bones, Slime -> slime balls (see game_panel._try_spawn_monster_drops).
+    DROPS: tuple = ()
+
     # The solid body is the same small FEET box as the player's (0.45 x 0.30 tile), bottom-anchored, so a
     # mob walking up to a wall stops with its feet at the wall and its head overlapping it -- the usual
     # top-down look. The taller box it had before (0.6 x 0.6) lives on as `hurt_rect`: that is what

@@ -740,8 +740,8 @@ ANVIL_ONLY_ITEMS: frozenset[str] = frozenset(r.output for r in CRAFTING_RECIPES_
 # separate, disjoint recipe set), PLUS the table-only wood/stone tier
 # and stations.
 # Lead (see nomads.py): right-click a villager or a sheep / cow with it to put them on a lead.
-# 3 leather + 1 stick make 2 leads, from the inventory's 2x2 grid.
-CRAFTING_RECIPES_BASIC.append(Recipe("lead", 2, [["leather", "leather"], ["leather", "stick"]]))
+# 3 leather + 1 slime ball make 2 leads, from the inventory's 2x2 grid (Minecraft: string + slime ball).
+CRAFTING_RECIPES_BASIC.append(Recipe("lead", 2, [["leather", "leather"], ["leather", "slime_ball"]]))
 
 # Bowl — Minecraft's V of planks (3 planks -> 4 bowls). Needs the table's 3-wide grid.
 CRAFTING_RECIPES_TABLE.append(Recipe("bowl", 4, _r(

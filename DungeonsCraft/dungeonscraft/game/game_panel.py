@@ -10681,6 +10681,11 @@ class GamePanel:
             cx, cy = m.rect.center
             item_name = "coin" if random.random() < 0.7 else "potion"
             self._spawn_item_drop(item_name, 1, cx, cy)
+            # This kind of monster's own loot: bones from the undead, slime balls from slimes.
+            for loot_name, lo, hi in getattr(m, "DROPS", ()):
+                loot_count = random.randint(lo, hi)
+                if loot_count > 0:
+                    self._spawn_item_drop(loot_name, loot_count, cx, cy)
             self._monster_drop_done.add(mid)
 
     def _try_spawn_sheep_drops(self):

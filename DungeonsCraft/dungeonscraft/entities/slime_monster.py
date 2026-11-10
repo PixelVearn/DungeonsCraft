@@ -20,6 +20,9 @@ class Slime(Monster):
     SPEED = 45
     AGGRO_TILES = 7
 
+    # Like Minecraft: 0-2 slime balls when it bursts.
+    DROPS = (("slime_ball", 0, 2),)
+
     # Slimes keep squishing even when standing still.
     ALWAYS_ANIMATE = True
     ANIM_FRAME_TIME = 0.18

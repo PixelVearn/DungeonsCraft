@@ -23,6 +23,9 @@ class Undead(MeleeMonster):
     SPEED = 50
     AGGRO_TILES = 9
 
+    # Like a Minecraft skeleton: 0-2 bones.
+    DROPS = (("bone", 0, 2),)
+
     ATTACK_DAMAGE = 3
     # Slow, heavy swing: long wind-up so it can be seen coming.
     ATTACK_FRAME_TIMES = (0.30, 0.12, 0.18)

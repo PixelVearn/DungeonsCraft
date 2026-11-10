@@ -143,6 +143,8 @@ _ITEM_TILES1_CELL = {
     "leather":       (8, 1),
     "bread":         (9, 1),    # Bread - 3 wheat in a row (crafting table), RMB: eat
     "wool":          (2, 1),
+    "bone":          (0, 2),    # Bone — an undead drop (c0,r2)
+    "slime_ball":    (1, 2),    # Slime ball — a slime drop, and the lead recipe's binder (c1,r2)
     "apple":         (3, 1),   # Apple — occasional tree-break drop
     "bowl":          (4, 1),   # Bowl
     "mushroom_soup": (5, 1),   # Soup
@@ -326,6 +328,8 @@ ITEM_NAMES = {
     "leather":       "Leather",
     "bread":         "Bread",
     "wool":          "Wool",
+    "bone":          "Bone",
+    "slime_ball":    "Slime Ball",
     "apple":         "Apple",
     "bowl":          "Bowl",
     "mushroom_soup": "Mushroom Stew",
