@@ -73,6 +73,8 @@ PARTICLE_COLORS: dict[str, list[tuple[int, int, int]]] = {
     "burn": [(255, 214, 80), (255, 130, 25), (215, 60, 20)],         # flames on a burning entity
     "smoke": [(70, 70, 76), (110, 110, 116), (150, 150, 156)],       # water hit lava / object burnt
     "ore_obsidian": [(24, 12, 40), (74, 40, 118), (132, 92, 186)],   # obsidian chips
+    "fertilize": [(120, 220, 90), (190, 245, 120), (70, 170, 60)],   # bone meal / harvest: green sparkle
+    "compost": [(138, 118, 60), (118, 134, 56), (96, 116, 48)],      # something dropped into a composter
 }
 
 from dungeonscraft.world.plants import PLANT_PARTICLE_COLORS

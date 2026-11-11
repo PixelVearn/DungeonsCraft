@@ -742,6 +742,8 @@ ANVIL_ONLY_ITEMS: frozenset[str] = frozenset(r.output for r in CRAFTING_RECIPES_
 # Lead (see nomads.py): right-click a villager or a sheep / cow with it to put them on a lead.
 # 3 leather + 1 slime ball make 2 leads, from the inventory's 2x2 grid (Minecraft: string + slime ball).
 CRAFTING_RECIPES_BASIC.append(Recipe("lead", 2, [["leather", "leather"], ["leather", "slime_ball"]]))
+# 1 bone makes 3 bone meal (Minecraft). A composter gives it too.
+CRAFTING_RECIPES_BASIC.append(Recipe("bone_meal", 3, [["bone"]]))
 
 # Bowl — Minecraft's V of planks (3 planks -> 4 bowls). Needs the table's 3-wide grid.
 CRAFTING_RECIPES_TABLE.append(Recipe("bowl", 4, _r(

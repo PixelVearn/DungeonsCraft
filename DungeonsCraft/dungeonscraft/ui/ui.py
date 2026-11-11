@@ -144,6 +144,7 @@ _ITEM_TILES1_CELL = {
     "bread":         (9, 1),    # Bread - 3 wheat in a row (crafting table), RMB: eat
     "wool":          (2, 1),
     "bone":          (0, 2),    # Bone — an undead drop (c0,r2)
+    "bone_meal":     (2, 2),    # Bone meal (c2,r2)
     "slime_ball":    (1, 2),    # Slime ball — a slime drop, and the lead recipe's binder (c1,r2)
     "apple":         (3, 1),   # Apple — occasional tree-break drop
     "bowl":          (4, 1),   # Bowl
@@ -329,6 +330,7 @@ ITEM_NAMES = {
     "bread":         "Bread",
     "wool":          "Wool",
     "bone":          "Bone",
+    "bone_meal":     "Bone Meal",
     "slime_ball":    "Slime Ball",
     "apple":         "Apple",
     "bowl":          "Bowl",
@@ -355,6 +357,7 @@ _ITEM_USE_HINT = {
     "rail":           "RMB: Place",
     "cauldron":       "RMB: Place on Campfire",
     "composter":      "RMB: Place",
+    "bone_meal":      "RMB: Fertilize",
     "table":          "RMB: Place",
     "empty_bottle":   "RMB: Fill at Water",
     "bucket":         "RMB: Scoop Up Water / Lava / Milk a Cow",

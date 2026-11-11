@@ -50,6 +50,7 @@ forms — see _DECOR_KIND.
 from __future__ import annotations
 
 from dungeonscraft.world.object_registry import RAIL_SYMBOLS
+from dungeonscraft.world.composting import COMPOSTER_SYMBOLS
 from dungeonscraft.world.plants import PLANT_KIND_BY_SYMBOL, PLANT_HP, PLANT_DROPS
 
 # Sandbox wall object symbol -> wall kind suffix
@@ -117,7 +118,7 @@ _DECOR_KIND = {"Lv": "lever", "F": "fence", "K": "campfire", "Bd": "bed",
                # leaves the campfire behind (see game_panel break branch).
                "Ck": "cauldron",
                # Composter: plain solid furniture (farmer job block).
-               "Co": "composter",
+               **{s: "composter" for s in COMPOSTER_SYMBOLS},   # every fill level (see composting.py)
                # "t": the plain table elf-village houses are furnished with.
                # Simple furniture -- NOT a crafting station (no UI, no craft
                # grid). Breakable so it isn't an immovable prop.

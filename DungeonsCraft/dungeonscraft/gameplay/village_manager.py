@@ -31,6 +31,7 @@ from dataclasses import dataclass
 import pygame
 
 from dungeonscraft.gameplay import nomads
+from dungeonscraft.world.composting import COMPOSTER_SYMBOLS
 from dungeonscraft.gameplay import trading
 from dungeonscraft.entities.villager_elf import Elf
 from dungeonscraft.rendering.lighting import DayNightClock
@@ -102,6 +103,9 @@ PAGE_HINT_REDEEM = "Defend it from monsters, or give it time"
 # ── Minecraft-style villager life ────────────────────────────────────────
 # workstation block symbol -> the profession it gives, and back (see nomads.JOBSITE_BY_PROFESSION)
 SYMBOL_PROFESSION = {sym: prof for prof, (sym, _n) in nomads.JOBSITE_BY_PROFESSION.items()}
+# A composter changes symbol as it fills (Co, Co1..Co7, see world/composting.py) but is the farmer's
+# workstation at every level: without this the farmer would "lose his job" the moment it was used.
+SYMBOL_PROFESSION.update({sym: "farmer" for sym in COMPOSTER_SYMBOLS})
 UNEMPLOYED = "commoner"            # "no profession" -- what a Minecraft villager shows as unemployed
 BED = "Bd"
 BELL_WALL = "Bl"                   # the bell is a wall-mounted block (see village_generator.BELL)
@@ -771,7 +775,7 @@ class VillageManager:
         w = self.gp.world
         if not (0 <= t[0] < w.w and 0 <= t[1] < w.h):
             return True              # outside the loaded grid: can't judge, don't punish
-        return w.objects.get(t) == sym
+        return nomads.is_jobsite(rec.profession, w.objects.get(t))
 
     def job_pending(self, v) -> bool:
         """An unemployed villager that has PICKED a free workstation and is on its way to it."""
@@ -843,7 +847,7 @@ class VillageManager:
             sym = nomads.jobsite_symbol(rec.profession)
             if not sym:
                 return False
-            symbols = {sym}
+            symbols = nomads.jobsite_symbols(rec.profession)
         owned = self._claimed("job_w", exclude=rec)
         tries = 0
         for _d, t in self._scan_blocks(v, symbols):
@@ -1024,7 +1028,7 @@ class VillageManager:
                     if here not in SYMBOL_PROFESSION or now - getattr(v, "_job_claimed_at", now) > self.PENDING_JOB_TIMEOUT_S:
                         rec.job_w = rec.job_stand_w = None
                         v._job_retry_at = now + self.CLAIM_RETRY_S
-                elif here != nomads.jobsite_symbol(rec.profession):
+                elif not nomads.is_jobsite(rec.profession, here):
                     if rec.nomad:
                         rec.job_w = rec.job_stand_w = None  # a nomad keeps his profession and hunts for a new block
                     else:

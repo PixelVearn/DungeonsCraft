@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import pygame
 
+from dungeonscraft.world.composting import COMPOSTER_SYMBOLS
+
 LEAD = "lead"
 
 # Leash behaviour (tiles)
@@ -54,6 +56,19 @@ ITEM_HINTS = {LEAD: "RMB villager / animal: Leash"}
 def jobsite_symbol(profession: str) -> str | None:
     e = JOBSITE_BY_PROFESSION.get(profession)
     return e[0] if e else None
+
+
+def jobsite_symbols(profession: str) -> set[str]:
+    """EVERY object symbol that counts as `profession`'s workstation. Usually just one, but a
+    composter changes symbol as it fills (Co, Co1..Co7) and is the farmer's job block at every level."""
+    e = JOBSITE_BY_PROFESSION.get(profession)
+    if not e:
+        return set()
+    return set(COMPOSTER_SYMBOLS) if e[0] == "Co" else {e[0]}
+
+
+def is_jobsite(profession: str, symbol) -> bool:
+    return symbol in jobsite_symbols(profession)
 
 
 def jobsite_name(profession: str) -> str | None:

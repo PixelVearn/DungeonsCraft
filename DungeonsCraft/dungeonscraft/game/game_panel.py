@@ -50,6 +50,7 @@ from dungeonscraft.liquids import water
 from dungeonscraft.liquids import lava
 from dungeonscraft.liquids import swim
 from dungeonscraft.world import wheat_look
+from dungeonscraft.world import composting
 from dungeonscraft.liquids import fragile as lava_fragile   # which objects water / lava wipe away
 from dungeonscraft.gameplay import crafting
 from dungeonscraft.entities import pathfinding
@@ -3740,6 +3741,10 @@ class GamePanel:
                             item[0], item[1], cx, cy,
                             torch_seconds_remaining=wear if item[0] == "torch" else None,
                             uses_remaining=wear if item[0] != "torch" else None)
+            # A READY composter spills its bone meal when it breaks (a half-full one holds
+            # nothing worth keeping), like Minecraft. The composter item itself drops below.
+            elif kind == "composter" and composting.composter_level(symbol) == composting.COMPOSTER_MAX:
+                self._spawn_item_drop("bone_meal", 1, cx, cy)
             # Breaking a still-growing sapling clears its timer — so if
             # another sapling is planted at this same tile later, it
             # starts a fresh 0-progress timer instead of silently
@@ -5148,6 +5153,8 @@ class GamePanel:
             self._eat_food(name)
         elif name in crafting.SOUP_ITEMS:
             self._eat_soup(name)
+        elif name == "bone_meal":
+            self._use_bone_meal()
         elif name and name.endswith("_hoe"):
             self._till_with_hoe()
         elif name and name.endswith("_shovel"):
@@ -5155,7 +5162,73 @@ class GamePanel:
         elif name in self.PLACEABLE_ITEMS:
             self._place_block(name)
 
+    # ── Composter + bone meal (Minecraft rules; see world/composting.py) ──────────────
+
+    def _interact_composter(self, tile) -> bool:
+        """RMB aimed at a composter. A READY one gives its bone meal (with any item in hand, or
+        none); otherwise a compostable item in hand goes in: it is always used up, but only
+        SOMETIMES raises the level. Returns True if it did something. False lets the normal RMB
+        handling go on, so eating an apple or drinking a potion while aiming at one still works."""
+        level = composting.composter_level(self.world.objects.get(tile))
+        if level is None:
+            return False
+        ts = self.tile_size
+        cx, cy = tile[0] * ts + ts // 2, tile[1] * ts + ts // 2
+        if level >= composting.COMPOSTER_MAX:                       # ready: out comes bone meal
+            self.world.objects[tile] = composting.composter_symbol(0)
+            self._spawn_item_drop("bone_meal", 1, cx, cy)
+            self.particles.spawn_burst(cx, cy, "fertilize", count=8)
+            self.sound.play_place()
+            self.player.start_placing()
+            return True
+        name = self._held_item_name()
+        if name is None:
+            return False
+        new_level, used = composting.try_compost(level, name, random.random())
+        if not used:                                                # not compostable
+            return False
+        self._remove_item_from_slot(self._selected_slot, 1)
+        if new_level != level:
+            self.world.objects[tile] = composting.composter_symbol(new_level)
+        self.particles.spawn_burst(cx, cy, "compost", count=6 if new_level != level else 3)
+        self.sound.play_place()
+        self.player.start_placing()
+        return True
+
+    def _use_bone_meal(self):
+        """RMB with bone meal on a crop or sapling, like Minecraft: young wheat jumps 1-2 growth
+        stages; a sapling has a 45% chance to become a tree at once. It is used up whenever it
+        is applied to a plant that can still grow (never wasted on ripe wheat or bare ground)."""
+        pos = self._reachable_tile_under_mouse()
+        if pos is None:
+            return
+        sym = self.world.objects.get(pos)
+        ts = self.tile_size
+        cx, cy = pos[0] * ts + ts // 2, pos[1] * ts + ts // 2
+        if sym in WHEAT_STAGES[:-1]:
+            n = len(WHEAT_STAGES)
+            stage = composting.bonemeal_wheat_stage(
+                WHEAT_STAGES.index(sym), random.randint(*composting.BONEMEAL_WHEAT_STEPS), n)
+            self.world.objects[pos] = WHEAT_STAGES[stage]
+            if stage == n - 1:
+                self._sapling_growth.pop(pos, None)                 # ripe: nothing left to count
+            else:                                                   # the timer resumes at the new stage
+                self._sapling_growth[pos] = stage * WHEAT_GROW_SECONDS / n + 0.01   # +0.01: rounding can never drop it a stage
+        elif sym == "Y":                                            # a sapling
+            if random.random() < composting.BONEMEAL_SAPLING_CHANCE:
+                self.world.objects[pos] = "T"
+                self._sapling_growth.pop(pos, None)
+                self._object_hp.pop(self._wkey(pos), None)
+                self.world.rebuild_blocked()                        # a tree is solid
+        else:
+            return                                                  # nothing to fertilise: keep it
+        self._remove_item_from_slot(self._selected_slot, 1)
+        self.particles.spawn_burst(cx, cy, "fertilize", count=10)
+        self.sound.play_place()
+        self.player.start_placing()
+
     # ── Potions / effects ────────────────────────────────────────────────
+
 
     POTION_DRINK_COOLDOWN = 1.6   # seconds -- Minecraft's 32-tick drinking time
 
@@ -11234,6 +11307,9 @@ class GamePanel:
                         pass     # RMB with a lead on a sheep / cow (or on one already leashed)
                     elif self._held_item_name() == "bucket" and self._try_milk_cow():
                         pass     # RMB with an empty bucket on a cow: milked (see _try_milk_cow)
+                    elif (target_symbol in composting.COMPOSTER_SYMBOLS
+                          and self._interact_composter(mouse_tile)):
+                        pass     # RMB on a composter: take its bone meal / put a compostable item in
                     elif target_symbol in ("c", "cm", "cs", "C"):
                         # "C" (already showing open) is included on purpose,
                         # not just "c"/"cm"/"cs" — a chest should be openable

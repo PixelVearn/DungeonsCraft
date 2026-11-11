@@ -34,6 +34,7 @@ any inventory UI involved.
 from pathlib import Path
 
 import pygame
+from dungeonscraft.world.composting import COMPOSTER_SYMBOLS, build_composter_images
 
 _CELL = 16  # Tiles1 cell size
 
@@ -169,7 +170,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "t", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co"}
+        self.blocking_objects = {"h", "t", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co"} | set(COMPOSTER_SYMBOLS)
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / "DungeonsCraft_Tiles1.png"
@@ -258,6 +259,10 @@ class ObjectRegistry:
         # Non-solid, so deliberately NOT in blocking_objects.
         from dungeonscraft.world.plants import build_plant_images
         self.images.update(build_plant_images(tiles1, tile_px))
+
+        # Composter fill levels "Co1".."Co7" (see composting.py): the composter sprite with compost
+        # painted into the barrel. They are solid like "Co" (see blocking_objects above).
+        self.images.update(build_composter_images(tiles1, tile_px))
 
         # Wheat autotiling: "Wh4#<mask>" (ripe) and "Wh3#<mask>" (3rd stage) variants
         # (see wheat_look.py).
