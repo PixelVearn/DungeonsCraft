@@ -20,8 +20,10 @@ class Slime(Monster):
     SPEED = 45
     AGGRO_TILES = 7
 
-    # Like Minecraft: 0-2 slime balls when it bursts.
-    DROPS = (("slime_ball", 0, 2),)
+    # A slime drops ONLY slime balls (always 1-2): no coin or potion. LOOT_CHANCE 0 switches the
+    # usual coin-or-potion drop off (see Monster.LOOT_CHANCE).
+    DROPS = (("slime_ball", 1, 2),)
+    LOOT_CHANCE = 0.0
 
     # Slimes keep squishing even when standing still.
     ALWAYS_ANIMATE = True
