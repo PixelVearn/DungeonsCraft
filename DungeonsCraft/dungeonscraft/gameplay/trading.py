@@ -99,15 +99,19 @@ class Profession:
 
 PROFESSIONS: dict[str, Profession] = {
     # Each trader has ONE job in the economy, so they are worth visiting for different things:
-    #   farmer      food, plants and farm goods (buys mushrooms, apples, wool, mutton)
+    #   farmer      food, plants and farm goods (buys mushrooms, apples, wool, mutton, beef, leather)
     #   smith       smelted metal in, weapons and armour out (buys INGOTS, never raw ore)
-    #   alchemist   the cauldron's trade: buys flowers + glass, sells bottles, potions, cauldron
+    #   alchemist   the cauldron's trade: buys flowers, glass, bones + slime balls; sells bottles, potions, cauldron
     #   builder     blocks and furniture; convenience crafts are sold CHEAP (near their material value)
-    #   prospector  the miner: buys RAW ore and rock, sells pickaxes, shovel, torches and rails
+    #   prospector  the miner: buys RAW ore, rock and obsidian, sells pickaxes, shovel, torches and rails
     # Rules of thumb used for the prices: a smelted ingot is worth more than its raw ore; a tool is
     # worth a little more than its materials; a bulk offer is cheaper per item than a single one;
     # nothing is sold that has no use in the game (hoes) or that is strictly worse than another
     # offer (the old gold gear), and nothing purely cosmetic (the old lever).
+    # Creature loot is priced so a KILL pays about what the old coin drop did (a bit more, since
+    # undead and slimes no longer drop coins): an undead gives 1-2 bones, a slime 1-2 slime balls,
+    # a cow 1-3 beef + 0-2 leather. Anything the player can make from a drop (bone meal) is only
+    # SOLD, never bought, so no item can be turned into coins in a loop.
     "farmer": Profession("farmer", "Farmer", "Co", "apple", (
         _o(("apple", 6), (C, 1), 12, 2, 1),
         _o(("wool", 4), (C, 1), 12, 2, 1),
@@ -117,6 +121,10 @@ PROFESSIONS: dict[str, Profession] = {
         _o((C, 1), ("sapling", 4), 10, 2, 2),
         _o(("mushroom_brown", 4), (C, 1), 10, 3, 2),
         _o((C, 1), ("bread", 3), 12, 2, 2),             # his wheat, baked
+        _o(("raw_beef", 4), (C, 1), 12, 3, 2),          # like the mutton (a cow gives more meat)
+        _o(("leather", 3), (C, 1), 10, 3, 2),
+        _o((C, 1), ("cooked_beef", 2), 10, 2, 2),
+        _o((C, 1), ("bone_meal", 6), 10, 2, 2),         # a convenience: crafting it from bones is cheaper
         _o((C, 1), ("apple", 3), 12, 2, 3),
         _o((C, 2), ("composter", 1), 2, 6, 3),          # his own job block
         _o((C, 3), ("cooked_mutton", 8), 4, 8, 4),
@@ -146,6 +154,8 @@ PROFESSIONS: dict[str, Profession] = {
         _o((C, 1), ("torch", 4), 12, 2, 1),
         _o((C, 2), ("empty_bottle", 3), 6, 3, 1),
         _o((C, 2), ("potion", 2), 6, 3, 1),
+        _o(("bone", 5), (C, 1), 12, 3, 1),               # an undead's drop: 1-2 per kill
+        _o(("slime_ball", 5), (C, 1), 12, 3, 1),         # a slime's drop: 1-2 per kill
         _o(("flower_marigold", 3), (C, 1), 10, 3, 2),
         _o(("flower_cornflower", 3), (C, 1), 10, 3, 2),
         _o((C, 3), ("campfire", 1), 4, 3, 2),
@@ -157,6 +167,7 @@ PROFESSIONS: dict[str, Profession] = {
         _o((C, 3), ("potion_regen", 1), 4, 4, 3),
         _o((C, 9), ("cauldron", 1), 2, 10, 4),           # his own job block
         _o((C, 5), ("potion_strength", 1), 3, 6, 4),
+        _o((C, 5), ("potion_fire", 1), 3, 6, 4),          # 3 min immune to lava: you can brew it yourself from obsidian
         _o((C, 7), ("potion", 12), 4, 10, 5),
         _o((C, 6), ("potion_invis", 1), 2, 8, 5),
     )),
@@ -187,6 +198,7 @@ PROFESSIONS: dict[str, Profession] = {
         _o((C, 6), ("iron_pickaxe", 1), 3, 7, 3),
         _o((C, 2), ("coal", 3), 12, 2, 3),
         _o((C, 3), ("iron_shovel", 1), 3, 6, 4),         # digs up floors (sand, grass...)
+        _o(("obsidian", 2), (C, 3), 4, 6, 4),            # hard to make (water on lava, iron pickaxe)
         _o((C, 7), ("rail", 16), 4, 8, 5),
     )),
     # No trades: a guard keeps the peace, a commoner just lives here.

@@ -38,11 +38,11 @@ BODY_PX = 24
 SMALL_PX = 16
 
 PROFESSION_BLURB = {
-    "farmer": "Grows food and saplings. Buys apples, wool, wheat and mutton.",
-    "smith": "Forges tools and armor. Buys coal, ores and ingots.",
-    "alchemist": "Brews potions and torches. Buys charcoal and raw gold.",
-    "builder": "Sells building materials. Buys wood and stone.",
-    "prospector": "Sells mining gear. Buys coal, ores and ingots.",
+    "farmer": "Grows food and saplings. Buys apples, wool, wheat, mushrooms, meat and leather. Sells bone meal.",
+    "smith": "Forges tools and armor. Buys ingots.",
+    "alchemist": "Brews potions and torches. Buys flowers, glass, bones and slime balls.",
+    "builder": "Sells building materials. Buys wood, planks and stone.",
+    "prospector": "Sells mining gear. Buys rock, coal, ore and obsidian.",
 }
 
 
