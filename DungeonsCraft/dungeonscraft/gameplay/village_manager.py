@@ -2490,6 +2490,12 @@ class VillageManager:
     def panel_open(self) -> bool:
         return bool(getattr(self.gp, "trade_open", False))
 
+    def is_trading_with_player(self, v) -> bool:
+        """Is the trade window open with THIS villager? He then stands still and faces the player
+        instead of carrying on with his routine, like a Minecraft villager you are trading with."""
+        gp = self.gp
+        return bool(getattr(gp, "trade_open", False)) and getattr(gp, "_trade_villager", None) is v
+
     def player_dist_tiles(self, v) -> float:
         gp = self.gp
         return pygame.Vector2(v.rect.center).distance_to(gp.player.rect.center) / gp.tile_size

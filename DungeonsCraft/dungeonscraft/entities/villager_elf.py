@@ -1108,7 +1108,13 @@ class VillagerElf(Elf):
         self.at_work = False
 
         ring = self._bell_ring_step(dt, tile_w, tile_h, base_blocked, blocked, reach)
-        if self.leashed:
+        # The player has the trade window open with ME: stand still and face them (Minecraft's
+        # villager does). The world keeps running while the window is open, so without this he
+        # carried on with his routine and walked away mid-trade.
+        being_traded = mgr.is_trading_with_player(self)
+        if being_traded:
+            move = pygame.Vector2(0, 0)
+        elif self.leashed:
             move, speed_mul = self._leash_step(dt, player_rect, tile_w, tile_h, blocked, reach)
         elif ring is not None:
             move, speed_mul = ring
@@ -1132,7 +1138,7 @@ class VillagerElf(Elf):
 
         # Crowd etiquette: keep right, one direction through a door at a time, step aside
         # for whoever outranks us, route around, and as a last resort walk through.
-        if not (self.sleeping or self._in_bed or self.attacking):
+        if not (self.sleeping or self._in_bed or self.attacking or being_traded):
             sx, sy = mgr.traffic.steer(self, (move.x, move.y), dt, others, base_blocked,
                                        mgr.is_door_tile, tile_w, tile_h, mgr.gp._playtime)
             move = pygame.Vector2(sx, sy)
@@ -1144,7 +1150,7 @@ class VillagerElf(Elf):
                 # (not while fighting: _guard_logic has just turned the guard to face its enemy,
                 # and turning to look at the player here made it flicker between the two)
                 to_p = pygame.Vector2(player_rect.center) - pygame.Vector2(self.rect.center)
-                if to_p.length() < 3.0 * self.tile_size and to_p.length_squared() > 0:
+                if (being_traded or to_p.length() < 3.0 * self.tile_size) and to_p.length_squared() > 0:
                     self._face_movement(to_p)
         if self.sleeping:
             self.direction = "down"
@@ -1154,6 +1160,8 @@ class VillagerElf(Elf):
         if self.attacking or self.sleeping:
             move = pygame.Vector2(0, 0)
         elif self._in_bed:
+            move = pygame.Vector2(0, 0)
+        elif being_traded:               # not even a neighbour brushing past moves him
             move = pygame.Vector2(0, 0)
         elif move.length_squared() > 0 or self.panic_t <= 0:
             px, py = mgr.traffic.separation(self, (move.x, move.y), others, self.tile_size)
