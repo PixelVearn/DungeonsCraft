@@ -4,7 +4,7 @@ import math
 import pygame
 
 from dungeonscraft.core.image_loader import load_frames, load_image
-from dungeonscraft.entities.entity import LivingEntity
+from dungeonscraft.entities.entity import LivingEntity, hitbox_size
 
 
 # ── Tool tiers in the swing animations ──────────────────────────────────
@@ -121,8 +121,7 @@ class Player(LivingEntity):
         self.assets_dir = assets_dir   # kept for rescale() — see there
         sprite_x, sprite_y = pos_px
 
-        hb_w = int(tile_size * 0.45)
-        hb_h = int(tile_size * 0.30)
+        hb_w, hb_h = hitbox_size((0.45, 0.30), tile_size, scale)
         center_x = sprite_x + tile_size // 2
         bottom_y = sprite_y + tile_size
         hitbox_x = center_x - hb_w // 2
@@ -449,8 +448,7 @@ class Player(LivingEntity):
                                         range(1, 5), self.scale)
 
     def _on_rescale(self, new_tile_size: int, new_scale: int, ratio: float) -> None:
-        hb_w = int(new_tile_size * 0.45)
-        hb_h = int(new_tile_size * 0.30)
+        hb_w, hb_h = hitbox_size((0.45, 0.30), new_tile_size, new_scale)   # same physical size at every scale
         self.rect.width = hb_w
         self.rect.height = hb_h
         self.rect.x = int(self.pos.x)

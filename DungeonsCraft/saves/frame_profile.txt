@@ -1,13 +1,13 @@
-display 1920x1080  fps_limit 0  display_scale 4  pygame 2.5.2  night_alpha 0  lights 0
+display 1920x1080  fps_limit 0  display_scale 4  pygame 2.5.2  night_alpha 215  lights 37
 average of the last 120 frames (milliseconds)
-  update       1.43
-  world        1.89
-  entities     0.43
-  lightlist    0.00
-  lighting     0.00
-  hud          0.32
-  debug        0.61   (the F3 overlay itself)
-  flip         0.76
-  game         4.84   -> could reach about 207 FPS without the overlay
+  update       1.54
+  world        2.35
+  entities     0.45
+  lightlist    0.18
+  lighting     3.36
+  hud          0.35
+  debug        0.58   (the F3 overlay itself)
+  flip         0.69
+  game         8.91   -> could reach about 112 FPS without the overlay
   idle         0.00   (spare time spent waiting for the FPS cap)
-  worst frame: 9.4 ms (flip)
+  worst frame: 13.3 ms (update)

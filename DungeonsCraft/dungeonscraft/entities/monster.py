@@ -30,7 +30,7 @@ from pathlib import Path
 import pygame
 
 from dungeonscraft.core.image_loader import load_frames
-from dungeonscraft.entities.entity import LivingEntity
+from dungeonscraft.entities.entity import LivingEntity, hitbox_size
 from dungeonscraft.entities.pathfinding import astar, has_line_of_sight
 from dungeonscraft.rendering.shadow import draw_shadow
 from dungeonscraft.liquids import swim
@@ -263,7 +263,7 @@ class Monster(LivingEntity):
 
         # Solid body = a small box at the feet (see LivingEntity.hurt_rect). Its bottom is exactly where
         # the old, taller box ended, so the sprite (drawn bottom-anchored on the rect) does not move.
-        self.rect = pygame.Rect(0, 0, int(tile_size * self.HITBOX_TILES[0]), int(tile_size * self.HITBOX_TILES[1]))
+        self.rect = pygame.Rect(0, 0, *hitbox_size(self.HITBOX_TILES, tile_size, scale))
         self.rect.midbottom = (center_x, center_y + int(tile_size * self.HURTBOX_TILES[1]) // 2)
         self.pos.update(self.rect.topleft)
 
@@ -297,8 +297,7 @@ class Monster(LivingEntity):
         self._base_size = self.frames["down"][0].get_size()
 
     def _on_rescale(self, new_tile_size: int, new_scale: int, ratio: float) -> None:
-        self.rect.width = int(new_tile_size * self.HITBOX_TILES[0])
-        self.rect.height = int(new_tile_size * self.HITBOX_TILES[1])
+        self.rect.width, self.rect.height = hitbox_size(self.HITBOX_TILES, new_tile_size, new_scale)
         self.rect.topleft = (int(self.pos.x), int(self.pos.y))
         self.aggro_radius_px = self._aggro_tiles * new_tile_size
         self.leash_radius_px = self.aggro_radius_px * 1.6

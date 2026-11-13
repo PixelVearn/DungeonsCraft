@@ -4,7 +4,7 @@ import random as _random
 import pygame
 
 from dungeonscraft.core.image_loader import load_image
-from dungeonscraft.entities.entity import LivingEntity
+from dungeonscraft.entities.entity import LivingEntity, hitbox_size
 from dungeonscraft.rendering.shadow import draw_shadow
 from dungeonscraft.gameplay import nomads
 from dungeonscraft.liquids import swim
@@ -99,7 +99,7 @@ class Sheep(LivingEntity):
         self._idle_sound_t = self._rng.uniform(self.IDLE_SOUND_MIN_S, self.IDLE_SOUND_MAX_S)
         self.wants_idle_sound = False
 
-        self.rect = pygame.Rect(0, 0, int(tile_size * self.HITBOX_TILES[0]), int(tile_size * self.HITBOX_TILES[1]))
+        self.rect = pygame.Rect(0, 0, *hitbox_size(self.HITBOX_TILES, tile_size, scale))
         self.rect.midbottom = (center_x, center_y + int(tile_size * self.HURTBOX_TILES[1]) // 2)
         self.pos.update(self.rect.topleft)
 
@@ -119,8 +119,7 @@ class Sheep(LivingEntity):
         return frames
 
     def _on_rescale(self, new_tile_size: int, new_scale: int, ratio: float) -> None:
-        self.rect.width = int(new_tile_size * self.HITBOX_TILES[0])
-        self.rect.height = int(new_tile_size * self.HITBOX_TILES[1])
+        self.rect.width, self.rect.height = hitbox_size(self.HITBOX_TILES, new_tile_size, new_scale)
         self.rect.topleft = (int(self.pos.x), int(self.pos.y))
         self.frames = self._load_sprites()
 

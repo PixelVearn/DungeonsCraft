@@ -17,6 +17,23 @@ import math
 import pygame
 
 
+BASE_TILE_PX = 16      # the art's own tile size: tile_size == BASE_TILE_PX * scale at every display scale
+
+
+def hitbox_size(fractions, tile_size: int, scale: int) -> tuple:
+    """A hitbox (width, height) in pixels from fractions of a tile, built out of WHOLE art pixels
+    times the display scale, so it is the SAME fraction of a tile -- the same physical size -- at
+    every scale.
+
+    `int(tile_size * 0.30)` is not: it is 4 px tall at x1 (0.25 of a tile) but 19 px at x4 (0.30).
+    The box then changed size whenever the scale changed; its top-left stayed put (position is
+    scaled exactly) so its bottom/right edges slid, the sprite drawn from it shifted, and a
+    character standing against a wall could end up inside it."""
+    s = max(1, int(scale))
+    base = max(1, int(tile_size) // s)
+    return tuple(max(1, round(f * base)) * s for f in fractions)
+
+
 class Entity:
     """Base world object — position, scale, and absolute world coordinates."""
 
