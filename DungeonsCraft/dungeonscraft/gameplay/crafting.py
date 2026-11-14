@@ -449,10 +449,31 @@ CRAFTING_RECIPES_BASIC: list[Recipe] = [
     #  CRAFTING_RECIPES_TABLE below.)
     # Craftable without a table — otherwise nobody could ever make the
     # first one (a table requiring a table is an impossible bootstrap).
-    # Made straight from 4 LOGS ("wood"), no planks needed.
+    # PLANKS ONLY, like real Minecraft: 4 planks (= 1 log, or 1 wall + 1
+    # floor recovered from a mineshaft).  No log / block recipe.
     Recipe("crafting_table", 1, _r(
-        ["wood", "wood"],
-        ["wood", "wood"],
+        ["wood_plank", "wood_plank"],
+        ["wood_plank", "wood_plank"],
+    )),
+
+    # ── Wood recovery (mineshaft survival) ─────────────────────────────
+    # A player trapped somewhere whose only wood is mineshaft walls/floors
+    # has NO log, and logs used to be the only way into planks, sticks and
+    # the first crafting table.  Two additions fix that without opening a
+    # duplication loop:
+    #
+    # 1. Deconstruct building blocks back into planks at EXACTLY the ratio
+    #    they are built at (enforced by tests/test_wood_recovery.py):
+    #       wall  : 9 planks -> 3 walls  => 1 wall  = 3 planks
+    #       floor : 3 planks -> 3 floors => 1 floor = 1 plank
+    #    Build -> deconstruct is therefore always break-even.
+    Recipe("wood_plank", 3, _r(["wood_block"])),
+    Recipe("wood_plank", 1, _r(["wood_floor"])),
+    # 2. Sticks from PLANKS too, like real Minecraft (2 planks -> 4 sticks).
+    #    The log stick recipe above stays.
+    Recipe("stick", 4, _r(
+        ["wood_plank"],
+        ["wood_plank"],
     )),
 ]
 
@@ -543,6 +564,15 @@ CRAFTING_RECIPES_TABLE: list[Recipe] = [
     Recipe("fence", 4, _r(
         ["wood", "stick", "wood"],
         ["wood", "stick", "wood"],
+    )),
+    # Same fence from PLANKS so wood recovered from mineshaft blocks is
+    # enough; the log version above is kept.  Costs 3 rows (6 planks +
+    # 3 sticks) because 4 planks would make a fence 4x cheaper than the
+    # log recipe (4 logs = 16 planks); a 3x3 grid can't hold more.
+    Recipe("fence", 4, _r(
+        ["wood_plank", "stick", "wood_plank"],
+        ["wood_plank", "stick", "wood_plank"],
+        ["wood_plank", "stick", "wood_plank"],
     )),
     # Lever — stick on cobblestone (this game's "rock"), single column.
     Recipe("lever", 1, _r(
