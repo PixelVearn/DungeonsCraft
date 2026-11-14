@@ -40,9 +40,9 @@ SMALL_PX = 16
 PROFESSION_BLURB = {
     "farmer": "Grows food and saplings. Buys apples, wool, wheat, mushrooms, meat and leather. Sells bone meal.",
     "smith": "Forges tools and armor. Buys ingots.",
-    "alchemist": "Brews potions and torches. Buys flowers, glass, bones and slime balls.",
+    "alchemist": "Brews potions. Buys flowers, glass, bones and slime balls.",
     "builder": "Sells building materials. Buys wood, planks and stone.",
-    "prospector": "Sells mining gear. Buys rock, coal, ore and obsidian.",
+    "prospector": "Sells mining gear and torches. Buys rock, coal, ore and obsidian.",
 }
 
 

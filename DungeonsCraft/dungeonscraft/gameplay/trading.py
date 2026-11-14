@@ -101,9 +101,10 @@ PROFESSIONS: dict[str, Profession] = {
     # Each trader has ONE job in the economy, so they are worth visiting for different things:
     #   farmer      food, plants and farm goods (buys mushrooms, apples, wool, mutton, beef, leather)
     #   smith       smelted metal in, weapons and armour out (buys INGOTS, never raw ore)
-    #   alchemist   the cauldron's trade: buys flowers, glass, bones + slime balls; sells bottles, potions, cauldron
+    #   alchemist   the cauldron's trade: buys flowers, glass, bones + slime balls; sells bottles, potions, campfire, cauldron
     #   builder     blocks and furniture; convenience crafts are sold CHEAP (near their material value)
-    #   prospector  the miner: buys RAW ore, rock and obsidian, sells pickaxes, shovel, torches and rails
+    #   prospector  the miner: buys RAW ore, rock and obsidian, sells pickaxes, shovel, torches (from level 1: you
+    #               need light before anything else) and rails
     # Rules of thumb used for the prices: a smelted ingot is worth more than its raw ore; a tool is
     # worth a little more than its materials; a bulk offer is cheaper per item than a single one;
     # nothing is sold that has no use in the game (hoes) or that is strictly worse than another
@@ -151,7 +152,6 @@ PROFESSIONS: dict[str, Profession] = {
     )),
     "alchemist": Profession("alchemist", "Alchemist", "Ck", "potion", (
         _o(("flower_dandelion", 4), (C, 1), 12, 2, 1),   # the cauldron's ingredients
-        _o((C, 1), ("torch", 4), 12, 2, 1),
         _o((C, 2), ("empty_bottle", 3), 6, 3, 1),
         _o((C, 2), ("potion", 2), 6, 3, 1),
         _o(("bone", 5), (C, 1), 12, 3, 1),               # an undead's drop: 1-2 per kill
@@ -190,6 +190,7 @@ PROFESSIONS: dict[str, Profession] = {
     "prospector": Profession("prospector", "Prospector", "Fu", "iron_pickaxe", (
         _o(("raw_iron", 1), (C, 1), 12, 3, 1),           # RAW ore + rock: the smith takes ingots
         _o(("rock", 4), (C, 1), 16, 2, 1),
+        _o((C, 1), ("torch", 4), 12, 2, 1),               # torches are made from coal: the miner's item
         _o((C, 2), ("stone_pickaxe", 1), 4, 3, 1),
         _o(("coal", 3), (C, 1), 16, 2, 2),
         _o(("raw_gold", 3), (C, 4), 8, 5, 2),            # < a smelted gold ingot (6.7 each)
