@@ -453,8 +453,6 @@ def _serialise_game(game_panel) -> dict:
     mobs = []
     try:
         from dungeonscraft.entities.monster_registry import MONSTER_CLASSES
-        from dungeonscraft.entities.sheep import Sheep
-        from dungeonscraft.entities.cow import Cow
         type_names = {cls: name for name, cls in MONSTER_CLASSES.items()}
         # Live mobs PLUS the ones frozen in unloaded chunks of this depth (Minecraft keeps
         # entities with their chunk; they must survive quitting too).
@@ -462,8 +460,8 @@ def _serialise_game(game_panel) -> dict:
                                           + [e for e in gp._frozen_mob_entries(gp.current_depth)
                                              if not (e[1].is_dead() or e[1].is_dying())]):
             if kind == "sheep":
-                # passive animals share one list; "type" tells them apart
-                name = "cow" if type(mob) is Cow else ("sheep" if type(mob) is Sheep else None)
+                # passive animals share one list; their SPECIES ("sheep" / "cow") tells them apart
+                name = getattr(mob, "SPECIES", None)
             else:
                 name = type_names.get(type(mob))
             if name is None:
@@ -892,15 +890,14 @@ def _deserialise_into(data: dict, game_panel):
     # "mobs" key and simply load with none, as before.
     try:
         from dungeonscraft.entities.monster_registry import MONSTER_CLASSES
-        from dungeonscraft.entities.sheep import Sheep
-        from dungeonscraft.entities.cow import Cow
+        from dungeonscraft.entities.animal_registry import ANIMAL_CLASSES
         mobs_depth = int(data.get("mobs_depth", data.get("depth", 0)))
         monsters_dir = gp.project_dir / "assets" / "monster"
         animal_dir = gp.project_dir / "assets" / "animal"
         snapshot = []
         for e in data.get("mobs", []):
             if e.get("kind") == "sheep":
-                animal_cls = Cow if e.get("type") == "cow" else Sheep
+                animal_cls = ANIMAL_CLASSES.get(e.get("type"), ANIMAL_CLASSES["sheep"])   # unknown -> sheep, as before
                 mob = animal_cls((0, 0), gp.tile_size, animal_dir, scale=gp.display_scale)
             else:
                 cls = MONSTER_CLASSES.get(e.get("type"))

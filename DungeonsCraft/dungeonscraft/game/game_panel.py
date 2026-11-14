@@ -8600,8 +8600,8 @@ class GamePanel:
 
         px, py = self.player.rect.center
         animal_dir = self.project_dir / "assets" / "animal"
-        from dungeonscraft.entities.sheep import Sheep
-        from dungeonscraft.entities.cow import Cow       # cows are passive animals too: same list, same spawner
+        from dungeonscraft.entities.animal_registry import ANIMAL_CLASSES   # sheep + cows: same list, same spawner
+        Sheep, Cow = ANIMAL_CLASSES["sheep"], ANIMAL_CLASSES["cow"]
 
         for _ in range(self.SHEEP_SPAWN_ATTEMPTS_PER_WAVE):
             if len(self.sheep) >= self.SHEEP_SPAWN_POPULATION_CAP:

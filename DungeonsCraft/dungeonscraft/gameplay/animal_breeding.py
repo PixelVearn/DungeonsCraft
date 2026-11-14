@@ -14,7 +14,7 @@ Minecraft-style breeding and the wheat "magnet" for the passive animals
               BABY_GROW_S.
 
 The animals' own state (baby_t / love_t / breed_cd / seek_pos) lives on
-entities.sheep.Sheep; this module only holds the rules, as plain functions
+entities.animal.Animal; this module only holds the rules, as plain functions
 over a list of animals, so they can be tested without booting the game.
 GamePanel calls prepare() before it updates the animals each frame, resolve()
 after, and feed() when the player right-clicks an animal with wheat.
@@ -69,7 +69,7 @@ def feed(a) -> str | None:
 
 
 def _same_kind(a, b) -> bool:
-    return type(a) is type(b)
+    return a.SPECIES == b.SPECIES
 
 
 def _nearest_mate(a, animals, ts: int):
@@ -141,7 +141,7 @@ def resolve(animals, ts: int, dt: float, particles=None, population_cap: int = B
 
 def make_baby_like(parent, mate):
     """Create the baby of `parent` and `mate`: same kind, standing between them."""
-    cls = type(parent)
+    cls = type(parent)                     # a Sheep makes a Sheep, a Cow makes a Cow
     baby = cls((0, 0), parent.tile_size, parent.assets_dir, scale=parent.scale)
     baby.make_baby(BABY_GROW_S)
     baby.spawn_dry_check = False          # its parents stand on dry ground
