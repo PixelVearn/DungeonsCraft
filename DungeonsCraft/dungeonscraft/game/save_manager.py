@@ -474,6 +474,8 @@ def _serialise_game(game_panel) -> dict:
                 "frac_x": float(fx), "frac_y": float(fy),
                 "hp": int(mob.hp),
                 "leashed": bool(getattr(mob, "leashed", False)),     # animal on the player's lead
+                "baby_t": float(getattr(mob, "baby_t", 0.0)),        # >0: still a baby (seconds to grow up)
+                "breed_cd": float(getattr(mob, "breed_cd", 0.0)),    # breeding cooldown left
             })
     except Exception as exc:          # never let this block a save
         print(f"[SaveManager] WARNING: could not serialise mobs: {exc}")
@@ -908,6 +910,9 @@ def _deserialise_into(data: dict, game_panel):
             mob.hp = max(1, min(mob.max_hp, int(e.get("hp", mob.max_hp))))
             if e.get("kind") == "sheep":
                 mob.leashed = bool(e.get("leashed", False))   # (it snaps, and returns the lead, if you are far away)
+                if float(e.get("baby_t", 0.0)) > 0:
+                    mob.make_baby(float(e["baby_t"]))         # a baby stays a baby across save / load
+                mob.breed_cd = float(e.get("breed_cd", 0.0))
             snapshot.append((e["kind"], mob, int(e["wx"]), int(e["wy"]),
                              float(e.get("frac_x", 0.0)), float(e.get("frac_y", 0.0))))
         if snapshot:

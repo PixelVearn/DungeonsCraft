@@ -53,6 +53,7 @@ from dungeonscraft.world import wheat_look
 from dungeonscraft.world import composting
 from dungeonscraft.liquids import fragile as lava_fragile   # which objects water / lava wipe away
 from dungeonscraft.gameplay import crafting
+from dungeonscraft.gameplay import animal_breeding   # wheat magnet + sheep / cow breeding
 from dungeonscraft.entities import pathfinding
 from dungeonscraft.gameplay import slot_rules
 
@@ -5961,6 +5962,8 @@ class GamePanel:
         if a.leashed:
             if held == "bucket" and getattr(a, "SOUND_KIND", None) == "cow":
                 return False                              # milk it (see _try_milk_cow)
+            if held == animal_breeding.FOOD:
+                return False                              # feed it (see _try_feed_animal)
             self._release_animal_lead(a)
             return True
         if held == nomads.LEAD:
@@ -6011,6 +6014,29 @@ class GamePanel:
                 pygame.draw.line(self.screen, (58, 36, 20), a0, b, w + 2)
                 pygame.draw.line(self.screen, (176, 128, 76), a0, b, w)
 
+    def _try_feed_animal(self) -> bool:
+        """RMB with WHEAT aimed at a sheep / cow within reach.  An adult goes in love
+        (hearts; it looks for a mate of its own kind -- see gameplay/animal_breeding.py);
+        a baby grows up faster.  One wheat is used only when it actually had an effect:
+        an animal that is already in love, or still on its breeding cooldown, refuses.
+        Returns True if it fed the animal, False to let the click fall through."""
+        if self.player is None or self.player.sleeping:
+            return False
+        a = self._animal_under_mouse()
+        if a is None:
+            return False
+        reach_px = animal_breeding.FEED_REACH_TILES * self.tile_size
+        if pygame.Vector2(self.player.rect.center).distance_to(a.rect.center) > reach_px:
+            return False
+        result = animal_breeding.feed(a)
+        if result is None:
+            return False
+        self._remove_item_from_slot(self._selected_slot, 1)
+        self.particles.spawn_hearts(a.rect.centerx, a.rect.top, 5 if result == "love" else 2)
+        a.wants_idle_sound = True                       # it answers with its own sound
+        self.player.start_placing()
+        return True
+
     def _try_milk_cow(self) -> bool:
         """RMB with an EMPTY bucket aimed at a cow within reach: the bucket becomes a
         milk bucket (one bucket from the stack, like Minecraft) and the cow moos.
@@ -6019,7 +6045,7 @@ class GamePanel:
         if self.player is None or self.player.sleeping:
             return False
         cow = self._cow_under_mouse()
-        if cow is None:
+        if cow is None or cow.is_baby:                  # a calf can't be milked
             return False
         reach_px = self.COW_MILK_REACH_TILES * self.tile_size
         if pygame.Vector2(self.player.rect.center).distance_to(cow.rect.center) > reach_px:
@@ -10779,6 +10805,9 @@ class GamePanel:
             sid = id(s)
             if sid in self._sheep_drop_done or not s.is_dead():
                 continue
+            if getattr(s, "is_baby", False):            # babies drop nothing
+                self._sheep_drop_done.add(sid)
+                continue
             cx, cy = s.rect.center
             if getattr(s, "SOUND_KIND", "sheep") == "cow":
                 self._spawn_item_drop("raw_beef", random.randint(1, 3), cx, cy)   # Minecraft: 1-3 beef
@@ -11301,6 +11330,8 @@ class GamePanel:
                         self.villages.interact(self.villages.hovered)
                     elif self._try_animal_lead():
                         pass     # RMB with a lead on a sheep / cow (or on one already leashed)
+                    elif self._held_item_name() == animal_breeding.FOOD and self._try_feed_animal():
+                        pass     # RMB with wheat on a sheep / cow: breed it (or speed up a baby)
                     elif self._held_item_name() == "bucket" and self._try_milk_cow():
                         pass     # RMB with an empty bucket on a cow: milked (see _try_milk_cow)
                     elif (target_symbol in composting.COMPOSTER_SYMBOLS
@@ -11456,6 +11487,13 @@ class GamePanel:
                 # ── VILLAGES: residents, doors, restocks, reputation, hover ──
                 self.villages.update(dt)
 
+                # Wheat magnet + mate-seeking: set where each animal wants to walk this frame.
+                animal_breeding.prepare(
+                    self.sheep, self.player.rect.center,
+                    holding_food=(not self.player.sleeping
+                                  and self._held_item_name() == animal_breeding.FOOD),
+                    ts=self.tile_size)
+
                 for s in self.sheep:
                     if s.spawn_dry_check and not s.is_dying() and not self._ensure_dry_spawn(s):
                         s._cull = True
@@ -11479,6 +11517,12 @@ class GamePanel:
                         self.sound.play_animal_idle(
                             s.SOUND_KIND, dist_tiles,
                             (s.rect.centerx - self.player.rect.centerx) / self.tile_size)
+
+                # Breeding: in-love pairs that met make a baby (and hearts drift off the lovers).
+                for parent_a, parent_b in animal_breeding.resolve(
+                        self.sheep, self.tile_size, dt, particles=self.particles):
+                    self.sheep.append(animal_breeding.make_baby_like(parent_a, parent_b))
+                    self.particles.spawn_hearts(parent_a.rect.centerx, parent_a.rect.top, 7)
 
                 if any(getattr(m, "_cull", False) for m in self.monsters):
                     self.monsters = [m for m in self.monsters if not getattr(m, "_cull", False)]

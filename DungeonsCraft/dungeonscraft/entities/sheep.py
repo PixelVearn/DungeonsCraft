@@ -42,6 +42,53 @@ class Sheep(LivingEntity):
     lead_snapped: bool = False
     _lead_hurry: bool = False
 
+    # ── Breeding / wheat lure (rules live in gameplay/animal_breeding.py) ──
+    # baby_t > 0  -> still a baby, grows up when it reaches 0 (smaller sprite)
+    # love_t > 0  -> "in love" (fed wheat): looks for a mate of its own kind
+    # breed_cd    -> seconds before it can be fed / bred again
+    # seek_pos    -> world point game_panel wants it to walk to this frame (the
+    #                player holding wheat, or its mate); None = wander as usual
+    baby_t: float = 0.0
+    love_t: float = 0.0
+    breed_cd: float = 0.0
+    seek_pos = None
+    seek_stop_tiles: float = 1.4
+    _seeking: bool = False
+    BABY_SPRITE_SCALE = 0.6
+    SEEK_SPEED_MULT = 1.6          # walks to wheat / a mate a bit briskly, like a "tempted" mob
+
+    @property
+    def is_baby(self) -> bool:
+        return self.baby_t > 0
+
+    def make_baby(self, grow_seconds: float) -> None:
+        """Turn this (freshly made or loaded) animal into a baby that grows up in
+        `grow_seconds`: smaller sprite, can't breed, gives no loot or milk."""
+        self.baby_t = float(grow_seconds)
+        self.love_t = 0.0
+        self.frames = self._apply_age_scale(self._load_sprites())
+
+    def _apply_age_scale(self, frames: dict) -> dict:
+        """Babies draw smaller; adults use the frames as loaded."""
+        if self.baby_t <= 0:
+            return frames
+        k = self.BABY_SPRITE_SCALE
+        return {d: [pygame.transform.scale(img, (max(1, int(img.get_width() * k)),
+                                                  max(1, int(img.get_height() * k))))
+                    for img in lst]
+                for d, lst in frames.items()}
+
+    def _tick_age(self, dt: float) -> None:
+        if self.love_t > 0:
+            self.love_t = max(0.0, self.love_t - dt)
+        if self.breed_cd > 0:
+            self.breed_cd = max(0.0, self.breed_cd - dt)
+        if self.baby_t > 0:
+            self.baby_t -= dt
+            if self.baby_t <= 0:                     # grew up: back to the full-size sprites
+                self.baby_t = 0.0
+                self.frames = self._load_sprites()
+
     def __init__(self, pos_px, tile_size: int, assets_dir: Path,
                  scale: int = 1, max_hp: int = 4):
         sprite_x, sprite_y = pos_px
@@ -121,7 +168,7 @@ class Sheep(LivingEntity):
     def _on_rescale(self, new_tile_size: int, new_scale: int, ratio: float) -> None:
         self.rect.width, self.rect.height = hitbox_size(self.HITBOX_TILES, new_tile_size, new_scale)
         self.rect.topleft = (int(self.pos.x), int(self.pos.y))
-        self.frames = self._load_sprites()
+        self.frames = self._apply_age_scale(self._load_sprites())
 
     def rescale(self, new_tile_size: int, new_scale: int) -> None:
         """Live-rescale in place — keeps current position and AI state,
@@ -195,6 +242,8 @@ class Sheep(LivingEntity):
             self._dying_t += dt
             return
 
+        self._tick_age(dt)
+
         self._idle_sound_t -= dt
         if self._idle_sound_t <= 0:
             self.wants_idle_sound = True
@@ -232,6 +281,13 @@ class Sheep(LivingEntity):
             away = pygame.Vector2(self.rect.center) - pygame.Vector2(player_rect.center)
             if away.length_squared() > 0:
                 move = away.normalize()
+        elif self.seek_pos is not None:
+            # Wheat lure / walking to a mate: head for the point game_panel set, stop near it.
+            self._wander_target = None
+            to_t = pygame.Vector2(self.seek_pos) - pygame.Vector2(self.rect.center)
+            if to_t.length() > self.seek_stop_tiles * self.tile_size:
+                move = to_t.normalize()
+                self._seeking = True
         else:
             cx = self.rect.centerx // self.tile_size
             cy = self.rect.centery // self.tile_size
@@ -261,6 +317,7 @@ class Sheep(LivingEntity):
 
         move = self.steer_clear(move, colliders_for_rect)   # no grinding on wall corners
         moving = move.length_squared() > 0
+        seeking, self._seeking = self._seeking, False
         if moving:
             if abs(move.x) > abs(move.y):
                 self.direction = "right" if move.x > 0 else "left"
@@ -268,6 +325,8 @@ class Sheep(LivingEntity):
                 self.direction = "down" if move.y > 0 else "up"
             if self._flee_t > 0:
                 speed = self.flee_speed
+            elif seeking:
+                speed = self.speed * self.SEEK_SPEED_MULT
             elif self.leashed:
                 # a stroll while close, a brisk catch-up (about the player's walking pace) when behind
                 speed = 100 * max(1, self.scale) if self._lead_hurry else self.speed * 1.5
