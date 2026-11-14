@@ -17,7 +17,7 @@ Water ("~" sources and flooded holes, see water.py) is no longer a wall:
                 the nearest free spot instead of being stuck inside the pit.
   * LOOK        no new art: the walk frames are reused, the body sinks a little,
                 everything under the waterline is hidden, it bobs 1 pixel, and a
-                small stair-stepped pixel ring pulses at the waterline.
+                small stair-stepped pixel ring pulses at the waterline (only over the visible liquid, never on the bank or its shore band).
                 No ground shadow.
 
 One call per entity per frame:   event = swim.update(entity, world, dt, other_rects)
@@ -31,6 +31,7 @@ import math
 import pygame
 
 from dungeonscraft.liquids import water
+from dungeonscraft.rendering import shore_autotile
 
 # ── tuning ────────────────────────────────────────────────────────────────
 SWIM_SPEED_MULT = 0.55      # walking speed multiplier while swimming
@@ -69,6 +70,7 @@ def update(ent, world, dt: float, extra_rects=()):
     ent.swimming = True
     ent.swim_mult = SWIM_SPEED_MULT
     ent.swim_t += dt
+    ent._ring_test = (water.is_water, world)       # the ring is only drawn over water tiles
 
     # -- current: flowing water pushes, still water does not ----------------
     dx, dy = water.flow_dir(world, tx, ty)
@@ -144,6 +146,21 @@ def _ring_cells(rx: int, ry: int):
     return cells
 
 
+def _over_liquid(is_liquid, world, wx: int, wy: int, ts: int, u: int) -> bool:
+    """Is world pixel (wx, wy) over the VISIBLE liquid?  Not enough to ask "is this tile
+    liquid": the shore art (a grassy band shore_autotile._BAND art-pixels wide) is painted
+    INSIDE the liquid tile, along every side that touches land -- so that band counts as bank."""
+    tx, ty = wx // ts, wy // ts
+    if not is_liquid(world, tx, ty):
+        return False
+    band = shore_autotile._BAND * u
+    lx, ly = wx - tx * ts, wy - ty * ts
+    return not ((lx < band and not is_liquid(world, tx - 1, ty))
+                or (lx >= ts - band and not is_liquid(world, tx + 1, ty))
+                or (ly < band and not is_liquid(world, tx, ty - 1))
+                or (ly >= ts - band and not is_liquid(world, tx, ty + 1)))
+
+
 def _body_size(ent, img) -> tuple:
     """Size of the ordinary WALK sprite.  Attack frames are bigger (32x16 sideways,
     16x32 up / down) and the waterline must not move when one plays, so everything
@@ -190,5 +207,14 @@ def draw_swimmer(screen: pygame.Surface, img: pygame.Surface, x: int, y: int,
     rx = max(3, int(nw * 0.36) // u) + k
     ry = max(1, int(nh * 0.09) // u) + (1 if k == 2 else 0)
     cx = ent.rect.centerx - cam_x
+    # The ring is a full-width circle around the entity, but an entity counts as swimming
+    # when its CENTRE is in the liquid -- so at a shore half the ring used to land on the
+    # bank.  Only draw the pieces that are over liquid (water, or lava for a lava swimmer).
+    test = getattr(ent, "_ring_test", None)
     for dx, dy in _ring_cells(rx, ry):
-        screen.fill(ring, pygame.Rect(cx + dx * u, line + dy * u, u, u))
+        rx_px, ry_px = cx + dx * u, line + dy * u
+        if test is not None:
+            is_liquid, world = test
+            if not _over_liquid(is_liquid, world, rx_px + cam_x, ry_px + cam_y, ts, u):
+                continue
+        screen.fill(ring, pygame.Rect(rx_px, ry_px, u, u))

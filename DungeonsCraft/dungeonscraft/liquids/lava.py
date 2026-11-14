@@ -70,6 +70,7 @@ LAVA_SPEED_MULT = 0.35      # walking speed multiplier while in lava
 LAVA_CURRENT_PUSH = 0.5      # tiles / second a full-strength lava flow carries you (water: 1.6)
 LAVA_HIT_DAMAGE = 2         # HP per hit (player has 10 HP: Minecraft's 4 of 20)
 LAVA_HIT_INTERVAL = 0.5     # seconds between hits while standing in lava
+LAVA_RING = (255, 226, 120)  # the swimmer's ring: pale gold (the lava itself is orange, so orange vanished)
 BURN_SECONDS = 8.0          # how long you keep burning after touching lava
 BURN_TICK = 1.5             # seconds between burn damage ticks
 BURN_DAMAGE = 1
@@ -574,8 +575,12 @@ def update_entity(ent, world, dt: float, immune: bool = False) -> list:
     if now:
         ent.swimming = True                                # reuse the swim look (sink + ring)
         ent.swim_mult = min(getattr(ent, "swim_mult", 1.0), LAVA_SPEED_MULT)
-        ent.swim_t = getattr(ent, "swim_t", 0.0) + dt
-        ent.swim_ring = (255, 150, 30)
+        # swim.update() runs first and, since this is not water, zeroes swim_t every frame,
+        # so lava keeps its OWN clock -- otherwise the bob and the pulsing ring never animate.
+        ent._lava_t = getattr(ent, "_lava_t", 0.0) + dt
+        ent.swim_t = ent._lava_t
+        ent.swim_ring = LAVA_RING                          # bright, so it shows against the lava
+        ent._ring_test = (is_lava, world)                  # ring only over lava tiles
         fdx, fdy = flow_dir(world, tx, ty)                 # flowing lava drifts you, slowly
         if (fdx or fdy) and hasattr(ent, "sweep_move"):
             lvl = world.lava_flow.get((tx, ty), 0)
@@ -594,6 +599,7 @@ def update_entity(ent, world, dt: float, immune: bool = False) -> list:
                 ent._lava_hit_t = LAVA_HIT_INTERVAL
     elif was:
         ent.swim_ring = None
+        ent._lava_t = 0.0
 
     if burn > 0 and not immune:
         ent.burn_t = burn - dt
