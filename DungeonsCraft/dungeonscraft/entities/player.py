@@ -4,7 +4,7 @@ import math
 import pygame
 
 from dungeonscraft.core.image_loader import load_frames, load_image
-from dungeonscraft.entities.entity import LivingEntity, hitbox_size
+from dungeonscraft.entities.entity import LivingEntity, hitbox_size, tile_px
 
 
 # ── Tool tiers in the swing animations ──────────────────────────────────
@@ -736,9 +736,9 @@ class Player(LivingEntity):
     def get_attack_hitbox(self):
         # A rectangle in front of the player hitbox.
         # Make the hitbox a bit larger and pushed forward so you don't need to be pixel-perfect close.
-        size_w = int(self.tile_size * 0.90)
-        size_h = int(self.tile_size * 0.70)
-        reach = int(self.tile_size * 0.35)
+        size_w = tile_px(0.90, self.tile_size, self.scale)       # whole art pixels x scale: the same
+        size_h = tile_px(0.70, self.tile_size, self.scale)       # swing at every display scale
+        reach = tile_px(0.35, self.tile_size, self.scale)
 
         if self.attack_dir == "right":
             return pygame.Rect(self.rect.right + reach, self.rect.centery - size_h // 2, size_w, size_h)

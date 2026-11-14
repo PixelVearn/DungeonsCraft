@@ -20,6 +20,18 @@ import pygame
 BASE_TILE_PX = 16      # the art's own tile size: tile_size == BASE_TILE_PX * scale at every display scale
 
 
+def tile_px(fraction: float, tile_size: int, scale: int) -> int:
+    """`fraction` of a tile in pixels, as WHOLE art pixels times the display scale: the same
+    fraction of a tile at every scale (see hitbox_size). Use it for every size that decides who can
+    hit whom, instead of int(tile_size * fraction), which drifts by up to ~5% of a tile between
+    scales. Zero stays 0 and a negative fraction scales the same way (never 0 by accident); a
+    positive one is never smaller than one art pixel."""
+    s = max(1, int(scale))
+    base = max(1, int(tile_size) // s)
+    px = round(fraction * base)
+    return (px if fraction <= 0 else max(1, px)) * s
+
+
 def hitbox_size(fractions, tile_size: int, scale: int) -> tuple:
     """A hitbox (width, height) in pixels from fractions of a tile, built out of WHOLE art pixels
     times the display scale, so it is the SAME fraction of a tile -- the same physical size -- at
@@ -29,9 +41,7 @@ def hitbox_size(fractions, tile_size: int, scale: int) -> tuple:
     The box then changed size whenever the scale changed; its top-left stayed put (position is
     scaled exactly) so its bottom/right edges slid, the sprite drawn from it shifted, and a
     character standing against a wall could end up inside it."""
-    s = max(1, int(scale))
-    base = max(1, int(tile_size) // s)
-    return tuple(max(1, round(f * base)) * s for f in fractions)
+    return tuple(tile_px(f, tile_size, scale) for f in fractions)
 
 
 class Entity:
@@ -96,8 +106,7 @@ class LivingEntity(Entity):
     def hurt_rect(self) -> pygame.Rect:
         if not self.HURTBOX_TILES:
             return self.rect
-        r = pygame.Rect(0, 0, int(self.tile_size * self.HURTBOX_TILES[0]),
-                        int(self.tile_size * self.HURTBOX_TILES[1]))
+        r = pygame.Rect(0, 0, *hitbox_size(self.HURTBOX_TILES, self.tile_size, self.scale))
         r.midbottom = self.rect.midbottom
         return r
 

@@ -35,6 +35,7 @@ from pathlib import Path
 import pygame
 
 from dungeonscraft.core.image_loader import load_frames
+from dungeonscraft.entities.entity import tile_px
 from dungeonscraft.entities.monster import Monster
 from dungeonscraft.entities.pathfinding import has_line_of_sight
 
@@ -170,8 +171,8 @@ class MeleeMonster(Monster):
         """The area a swing in `direction` covers, right now."""
         ts = self.tile_size
         if reach is None:
-            reach = int(self.ATTACK_REACH_TILES[direction] * ts)
-        thick = int(self.ATTACK_WIDTH_TILES * ts)
+            reach = tile_px(self.ATTACK_REACH_TILES[direction], ts, self.scale)
+        thick = tile_px(self.ATTACK_WIDTH_TILES, ts, self.scale)
         r = self.rect           # swings reach out of the solid (foot) body, the same box the slots around a target are
                                 # computed from, so a mob standing next to its target always reaches it
         if direction == "right":
@@ -184,7 +185,7 @@ class MeleeMonster(Monster):
 
     def _strike_reach(self, direction: str) -> int:
         """How far out the player may be for this monster to START a swing."""
-        return int((self.ATTACK_REACH_TILES[direction] - self.STRIKE_MARGIN_TILES) * self.tile_size)
+        return tile_px(self.ATTACK_REACH_TILES[direction] - self.STRIKE_MARGIN_TILES, self.tile_size, self.scale)
 
     def consume_melee_hit(self, player_rect: pygame.Rect) -> bool:
         """True exactly once per swing, on the strike frame, if the swing

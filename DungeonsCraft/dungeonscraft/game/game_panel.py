@@ -8366,17 +8366,17 @@ class GamePanel:
     # so it can meaningfully grow the population during a long session
     # without spawning unboundedly.
 
-    # Spawn ring around the player, expressed as a MULTIPLE of the
-    # current screen's half-diagonal (in tiles) rather than a fixed
-    # absolute tile count — the same absolute radius would sit right
-    # at the visible screen edge at high display scale (few tiles fit
-    # on screen) while being needlessly close at low scale (many tiles
-    # fit on screen), so scaling by the actual current view size is
-    # what keeps "just past the edge of what's visible" true at every
-    # display scale rather than only the one it happened to be tuned
-    # against.
-    MONSTER_SPAWN_INNER_RADIUS_MULT = 1.15   # just past the visible edge
-    MONSTER_SPAWN_OUTER_RADIUS_MULT = 1.8    # far enough to matter, not absurd
+    # Spawn ring around the player: a FIXED number of tiles, the same at every display scale
+    # and on every screen size. It used to be a multiple of the screen's half-diagonal in tiles,
+    # which made the game easier the more you could see: the loaded map is only ~116x86 tiles,
+    # so on a 1080p screen at x1 the ring (79-124 tiles out) lay entirely OUTSIDE it and 0% of
+    # ambient monsters ever appeared near you (59% inside at x2, 95% at x3, 100% at x4; on a
+    # 4K screen even x4 managed only 59%). 20-28 tiles is about "just past the edge of the
+    # screen" at x4 on 1080p (the old tuning), and it is always inside the loaded map: the
+    # player stands in the middle chunk, so there are always >= 28 tiles of map in every
+    # direction.
+    MONSTER_SPAWN_INNER_TILES = 20
+    MONSTER_SPAWN_OUTER_TILES = 28
 
     # Fraction of daytime overworld waves that fire at full attempt
     # count vs. get skipped outright — the "monsters spawn less during
@@ -8431,11 +8431,9 @@ class GamePanel:
         attempts-per-wave, and why it isn't simply zero.
 
         Picks a uniformly random point in the ring between
-        MONSTER_SPAWN_INNER_RADIUS_MULT and
-        MONSTER_SPAWN_OUTER_RADIUS_MULT times the current screen's
-        half-diagonal (in tiles) from the player — see those
-        constants' own comments for why a relative-to-screen-size
-        radius is used instead of a fixed absolute tile count.
+        MONSTER_SPAWN_INNER_TILES and MONSTER_SPAWN_OUTER_TILES tiles
+        from the player: a FIXED ring that does not depend on the display
+        scale or the screen size (see those constants' comment for why).
 
         Silently does nothing if self.world/self.player aren't ready
         yet (e.g. mid-transition) or dt somehow arrives negative/zero —
@@ -8467,10 +8465,8 @@ class GamePanel:
                 return
 
         ts = self.tile_size
-        sw, sh = self.screen.get_width(), self.screen.get_height()
-        half_diag_tiles = math.hypot(sw / ts, sh / ts) / 2.0
-        inner_px = half_diag_tiles * self.MONSTER_SPAWN_INNER_RADIUS_MULT * ts
-        outer_px = half_diag_tiles * self.MONSTER_SPAWN_OUTER_RADIUS_MULT * ts
+        inner_px = self.MONSTER_SPAWN_INNER_TILES * ts       # a fixed ring in tiles: see the constants
+        outer_px = self.MONSTER_SPAWN_OUTER_TILES * ts
 
         px, py = self.player.rect.center
         # Weighted by repetition.
@@ -8531,8 +8527,8 @@ class GamePanel:
     SHEEP_SPAWN_INTERVAL_S = 10.0
     SHEEP_SPAWN_ATTEMPTS_PER_WAVE = 4
     SHEEP_SPAWN_POPULATION_CAP = 10
-    SHEEP_SPAWN_INNER_RADIUS_MULT = 1.15
-    SHEEP_SPAWN_OUTER_RADIUS_MULT = 1.8
+    SHEEP_SPAWN_INNER_TILES = 20          # a fixed ring in tiles, like the monsters' (see above)
+    SHEEP_SPAWN_OUTER_TILES = 28
 
     def _tick_sheep_spawning(self, dt: float):
         """
@@ -8571,10 +8567,8 @@ class GamePanel:
             return
 
         ts = self.tile_size
-        sw, sh = self.screen.get_width(), self.screen.get_height()
-        half_diag_tiles = math.hypot(sw / ts, sh / ts) / 2.0
-        inner_px = half_diag_tiles * self.SHEEP_SPAWN_INNER_RADIUS_MULT * ts
-        outer_px = half_diag_tiles * self.SHEEP_SPAWN_OUTER_RADIUS_MULT * ts
+        inner_px = self.SHEEP_SPAWN_INNER_TILES * ts
+        outer_px = self.SHEEP_SPAWN_OUTER_TILES * ts
 
         px, py = self.player.rect.center
         animal_dir = self.project_dir / "assets" / "animal"
