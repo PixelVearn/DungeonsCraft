@@ -70,7 +70,7 @@ class DayNightClock:
     # meaningful, regularly-experienced cycle in a normal play session
     # without night dragging on so long it becomes a chore. Change this
     # one constant to retune the whole game's day length.
-    DAY_LENGTH_SECONDS = 720.0   # 12 real minutes per full cycle
+    DAY_LENGTH_SECONDS = 1200.0  # 20 real minutes per full cycle (was 12; same as Minecraft)
 
     # Darkness overlay alpha (0-255) at the deepest point of night.
     # Deliberately NOT 255 — a fully opaque overlay would make even

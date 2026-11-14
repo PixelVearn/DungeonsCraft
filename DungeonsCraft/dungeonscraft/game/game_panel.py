@@ -73,12 +73,14 @@ GRASS_SPREAD_CHANCE        = 0.08  # chance EACH sampled candidate actually conv
 
 # A planted sapling becomes a full tree after this many real seconds of
 # play (only ticks while the overworld is loaded and unpaused — same
-# gating as grass spread). ~3 minutes: slow enough to feel like actual
+# gating as grass spread). ~15 minutes: slow enough to feel like actual
 # growth, not instant, but well short of demanding an idle wait.
-SAPLING_GROW_SECONDS = 180.0
+# Now 15 real minutes (was 3): slower than wheat (10 min), since a tree is
+# a bigger, longer-term resource than a crop.
+SAPLING_GROW_SECONDS = 900.0
 # Wheat: planted -> growing little -> growing medium -> fully grown, a quarter of this per stage
 # (see _tick_sapling_growth).
-WHEAT_GROW_SECONDS = 200.0
+WHEAT_GROW_SECONDS = 600.0   # 10 real minutes on watered farmland (was ~3.3); dry soil is 0.4x speed
 WHEAT_STAGES = ("Wh1", "Wh2", "Wh3", "Wh4")  # object symbols, young -> ripe (last = fully grown)
 FARMLAND = ("f", "w")                      # tile chars: dry farmland, farmland with water nearby
 # Markers stored in _chunk_tile_cache for water / lava poured on bare FLOOR ("open" sources).
