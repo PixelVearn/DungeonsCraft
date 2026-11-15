@@ -5,8 +5,8 @@ Generates dungeon chunks for L1 (rock walls) and L2 (stone walls).
 
 Key design:
   - Each chunk is a self-contained room/corridor layout
-  - Mineshaft PATCHES are carved into chunks as biome zones (wood floor+walls)
-    NOT as entire separate levels — just like a lake is a zone in the overworld
+  - Mineshafts (branching wood tunnels) and strongholds (stone complexes) are
+    stamped into chunks by structures.py
   - Rails are placed inside mineshaft patches using full auto-tile connection logic
   - Stairs link to the overworld stair registry (connected, not parallel)
 
@@ -20,6 +20,7 @@ from collections import deque
 from dungeonscraft.world.plants import scatter_cave_mushrooms
 from dungeonscraft.worldgen.lava_gen import carve_dungeon_lava
 from dungeonscraft.worldgen.seed_generator import SeededRNG
+from dungeonscraft.worldgen.structures import carve_mineshaft, carve_stronghold, rail_autotile as _rail_autotile  # noqa: F401
 from dungeonscraft.world.world_state import ChunkData, CHUNK_W, CHUNK_H
 
 
@@ -170,7 +171,7 @@ def _maybe_carve_special_room(grid, rooms, objects, w, h, floor_tile, rng,
     # legitimate seal, not a leak, if it happens to border the room.
     SOLID_CHARS = {"#", "S", "~", "H", "g", "i", "b", "V"}
     BLOCKING_OBJECTS = {"c", "cm", "cs", "|", "D", "Id", "Io", "Tc", "Fu", "An",
-                        "Wr", "Ws", "Ww", "Wm", "Wo"}
+                        "Wr", "Ws", "Ww", "Wm", "Wo", "Bk", "F"}
 
     def leads_somewhere(cell, ox, oy):
         cx, cy = cell
@@ -322,261 +323,6 @@ def _maybe_carve_special_room(grid, rooms, objects, w, h, floor_tile, rng,
 
 
 # ---------------------------------------------------------------------------
-# Mineshaft patch carver
-# ---------------------------------------------------------------------------
-
-def _carve_mineshaft_patch(
-    grid: list[list[str]],
-    objects: dict[tuple[int, int], str],
-    rng: SeededRNG,
-    w: int,
-    h: int,
-    num_patches: int = 1,
-):
-    """
-    Carve 1-2 mineshaft patches into an existing dungeon grid.
-    Patches use wood floor 'N'. The walls around them become wood '#' visually
-    (handled by wall_type blending in renderer — we just mark patch cells with 'N').
-    Rail objects are placed inside with full auto-tile connection logic.
-    """
-    patch_rng = rng.branch("mineshaft_patches")
-    placed_rails: set[tuple[int, int]] = set()
-
-    for patch_i in range(num_patches):
-        # Find a floor region to overwrite with wood
-        prw = patch_rng.randint(5, 10)
-        prh = patch_rng.randint(4, 7)
-        prx = patch_rng.randint(3, w - prw - 3)
-        pry = patch_rng.randint(3, h - prh - 3)
-
-        # Only overwrite existing floor tiles (M) — never walls
-        patch_cells: list[tuple[int, int]] = []
-        for dy in range(prh):
-            for dx in range(prw):
-                nx, ny = prx + dx, pry + dy
-                if 1 <= nx < w - 1 and 1 <= ny < h - 1 and grid[ny][nx] == "M":
-                    grid[ny][nx] = "N"
-                    patch_cells.append((nx, ny))
-
-        if not patch_cells:
-            continue
-
-        # Place rail lines inside this patch
-        _place_rails_in_patch(grid, objects, patch_rng, patch_cells, w, h, placed_rails)
-
-        # Maybe a chest, sitting on the patch's own wood floor, clear of
-        # any rail or other object — a mineshaft doesn't always have
-        # one (real minecart chests are a minority of mineshaft tiles
-        # too), so this is a per-patch chance, not guaranteed.
-        if patch_rng.chance(0.55):
-            free_cells = [c for c in patch_cells if c not in objects]
-            if free_cells:
-                chest_pos = patch_rng.choice(free_cells)
-                objects[chest_pos] = "cm"
-
-
-def _place_rails_in_patch(
-    grid: list[list[str]],
-    objects: dict[tuple[int, int], str],
-    rng: SeededRNG,
-    patch_cells: list[tuple[int, int]],
-    w: int,
-    h: int,
-    placed_rails: set[tuple[int, int]],
-):
-    """
-    Lay a single connected rail path through a mineshaft patch, then
-    auto-tile it.
-
-    Builds the path as a random walk: pick a start cell, walk in a
-    straight line for a random length, then optionally turn 90° once
-    and continue. Never allows the path to touch itself (no cell is
-    revisited, and no newly-placed cell may end up diagonally adjacent
-    to an earlier segment) — this is what prevents degenerate shapes
-    like a closed 2x2 loop, which would auto-tile into 4 corner pieces
-    forming a disconnected-looking circle instead of a proper bend.
-
-    A "corner" only ever happens where exactly two straight segments
-    meet, end to end — never as an accidental side-effect of two
-    separate runs landing next to each other.
-    """
-    if not patch_cells:
-        return
-
-    patch_set = set(patch_cells)
-
-    def neighbors_8(cell):
-        cx, cy = cell
-        for ddx in (-1, 0, 1):
-            for ddy in (-1, 0, 1):
-                if ddx == 0 and ddy == 0:
-                    continue
-                yield (cx + ddx, cy + ddy)
-
-    def is_safe_extension(cell, path, path_set):
-        """
-        True if `cell` can be appended to the path without the path
-        touching itself, OR any rail already placed by an earlier
-        patch in this same dungeon — anywhere it shouldn't.
-
-        A brand-new cell is always diagonally adjacent to the last 1-2
-        cells already in the current path — that's just geometry, and
-        it's exactly what makes a clean L-bend look connected. Those
-        last two cells are the only exception; if `cell` touches
-        anything else already placed (this path or a previous patch's
-        rails), it would create a thickened, looped, or cross-patch
-        degenerate shape, so reject it.
-        """
-        allowed = set(path[-2:])
-        for n in neighbors_8(cell):
-            if n in placed_rails and n not in allowed:
-                return False
-            if n in path_set and n not in allowed:
-                return False
-        return True
-
-    # ── Build one connected path via random walk ───────────────────
-    # Pick a start cell that isn't on top of, or touching, rails from
-    # an earlier patch in this same dungeon.
-    candidates = [
-        c for c in patch_cells
-        if c not in placed_rails
-        and all(n not in placed_rails for n in neighbors_8(c))
-    ]
-    if not candidates:
-        return  # no room left to start a new path without touching existing rails
-    start = rng.choice(candidates)
-    path: list[tuple[int, int]] = [start]
-    path_set = {start}
-
-    DIRS = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-    direction = DIRS[rng.randint(0, 3)]
-    max_total_length = rng.randint(6, 16)
-    turns_remaining = rng.randint(1, 2)   # at most 1-2 bends in the whole path
-    min_run_before_turn = rng.randint(2, 4)  # walk straight a bit before any turn
-
-    while len(path) < max_total_length:
-        cx, cy = path[-1]
-
-        # Decide whether to deliberately turn this step (only after a
-        # minimum straight run, and only if we still have turns left).
-        want_turn = (
-            turns_remaining > 0
-            and len(path) >= min_run_before_turn
-            and rng.chance(0.30)
-        )
-
-        if not want_turn:
-            nx, ny = cx + direction[0], cy + direction[1]
-            if (nx, ny) in patch_set and (nx, ny) not in path_set \
-                    and (nx, ny) not in placed_rails \
-                    and is_safe_extension((nx, ny), path, path_set):
-                path.append((nx, ny))
-                path_set.add((nx, ny))
-                min_run_before_turn = len(path) + rng.randint(2, 4)
-                continue
-            # Straight blocked — fall through to try turning instead
-
-        # Try turning (either by choice, or because straight was blocked)
-        if turns_remaining > 0:
-            opposite = (-direction[0], -direction[1])
-            perp = [d for d in DIRS if d != direction and d != opposite]
-            rng.shuffle(perp)
-            turned = False
-            for cand_dir in perp:
-                tx, ty = cx + cand_dir[0], cy + cand_dir[1]
-                if (tx, ty) in patch_set and (tx, ty) not in path_set \
-                        and (tx, ty) not in placed_rails \
-                        and is_safe_extension((tx, ty), path, path_set):
-                    path.append((tx, ty))
-                    path_set.add((tx, ty))
-                    direction = cand_dir
-                    turns_remaining -= 1
-                    min_run_before_turn = len(path) + rng.randint(2, 4)
-                    turned = True
-                    break
-            if turned:
-                continue
-            elif want_turn:
-                # Wanted to turn but couldn't — just keep going straight
-                # instead of dead-ending the whole path over a preference.
-                nx, ny = cx + direction[0], cy + direction[1]
-                if (nx, ny) in patch_set and (nx, ny) not in path_set \
-                        and (nx, ny) not in placed_rails \
-                        and is_safe_extension((nx, ny), path, path_set):
-                    path.append((nx, ny))
-                    path_set.add((nx, ny))
-                    continue
-
-        # Dead end — stop the walk here
-        break
-
-    if len(path) < 2:
-        return  # too short to be worth placing
-
-    # ── Auto-tile the finished path ─────────────────────────────────
-    for (rx, ry) in path:
-        if (rx, ry) in placed_rails or (rx, ry) in objects:
-            continue
-        sym = _rail_autotile(rx, ry, path_set)
-        objects[(rx, ry)] = sym
-        placed_rails.add((rx, ry))
-
-
-def _rail_autotile(rx: int, ry: int, rail_cells: set[tuple[int, int]]) -> str:
-    """
-    Auto-tile a rail cell based on its neighbours in rail_cells.
-
-    Rail connection lookup using Rails_pos.txt layout:
-      N=(rx,ry-1)  S=(rx,ry+1)  E=(rx+1,ry)  W=(rx-1,ry)
-
-    Full 16-case mapping:
-      0000 → rH   (isolated — use H isolated since most rails are horizontal)
-      N000 → rVT  (open south only)
-      0S00 → rVB  (open north only)
-      00E0 → rHL  (open east — left end cap, open to right)
-      000W → rHR  (open west — right end cap, open to left)
-      NS00 → rVM  (vertical run middle)
-      00EW → rHM  (horizontal run middle)
-      N0E0 → rBL  (open N+E = bottom-left corner)
-      N00W → rBR  (open N+W = bottom-right corner)
-      0SE0 → rTL  (open S+E = top-left corner)
-      0S0W → rTR  (open S+W = top-right corner)
-      NSE0 → rVM  (T-junction — use vertical middle)
-      NS0W → rVM
-      N0EW → rHM
-      0SEW → rHM
-      NSEW → rHM  (cross — use horizontal middle)
-    """
-    N = (rx,     ry - 1) in rail_cells
-    S = (rx,     ry + 1) in rail_cells
-    E = (rx + 1, ry    ) in rail_cells
-    W = (rx - 1, ry    ) in rail_cells
-
-    # Corners (exactly two perpendicular connections)
-    if N and E and not S and not W:  return "rBL"
-    if N and W and not S and not E:  return "rBR"
-    if S and E and not N and not W:  return "rTL"
-    if S and W and not N and not E:  return "rTR"
-
-    # Runs / end caps
-    if N and S:   return "rVM"   # vertical middle (also T-junctions with N+S)
-    if E and W:   return "rHM"   # horizontal middle
-
-    if N and not S and not E and not W:  return "rVB"  # only opens south (top of a V run coming from below)
-    if S and not N and not E and not W:  return "rVT"  # only opens north
-    if E and not W and not N and not S:  return "rHL"  # open right
-    if W and not E and not N and not S:  return "rHR"  # open left
-
-    # T-junctions and cross — fall back to whichever axis dominates
-    if N or S:  return "rVM"
-    if E or W:  return "rHM"
-
-    # Isolated
-    return "rH"
-
-
-# ---------------------------------------------------------------------------
 # Level 1 — Dungeon  (rock walls, M floor, optional mineshaft patch)
 # ---------------------------------------------------------------------------
 
@@ -717,8 +463,7 @@ def generate_dungeon_chunk(
     # Mineshaft patch — 40% chance per chunk
     mine_rng = rng.branch("mineshaft")
     if mine_rng.chance(0.40) and len(rooms) >= 3:
-        num_patches = mine_rng.randint(1, 2)
-        _carve_mineshaft_patch(grid, objects, mine_rng, w, h, num_patches)
+        carve_mineshaft(grid, objects, mine_rng, w, h)   # branching tunnels, rails, beams (structures.py)
 
     # Monsters
     monster_rng = rng.branch("monsters")
@@ -801,11 +546,9 @@ def generate_deep_chunk(
     # Stronghold-like variety: mostly rock, with the occasional stone patch
     _sprinkle_stone_patches(grid, w, h, rng)
 
-    # Doors are rare — at most one room per dungeon becomes a small
-    # stone-floored "stronghold room" behind a single iron Dungeon Door.
-    _maybe_carve_special_room(grid, rooms, objects, w, h, "M", rng,
-                              room_floor_char="O", door_symbol="Id",
-                              wall_symbol="S", chest_symbol="cs")
+    # Stronghold: a multi-room stone complex (halls, prison cells, library, lava vault)
+    # behind an iron gate -- see structures.py.  Rare; edits `monsters` in place.
+    carve_stronghold(grid, objects, rng, w, h, monsters)
 
     # Cave mushrooms (deep: poisonous red only).
     rows = ["".join(row) for row in grid]
@@ -853,7 +596,7 @@ def _gen_cave_monsters(
         tx = rng.randint(3, w - 3)
         ty = rng.randint(3, h - 3)
         # Must be on a walkable floor tile
-        if grid[ty][tx] not in ("M", "N"):
+        if grid[ty][tx] not in ("M", "N", "O"):
             continue
         # Must not overlap an object (stair, chest, etc.)
         if (tx, ty) in objects:

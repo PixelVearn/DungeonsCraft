@@ -170,7 +170,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "t", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co"} | set(COMPOSTER_SYMBOLS)
+        self.blocking_objects = {"h", "t", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS)
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / "DungeonsCraft_Tiles1.png"
@@ -254,6 +254,15 @@ class ObjectRegistry:
         rails_path = tiles_dir / "Rails.png"
         rail_images = _load_rails(rails_path, tile_px)
         self.images.update(rail_images)
+
+        # Structure decor drawn in code (stronghold bookshelf, mineshaft cobwebs).
+        try:
+            from dungeonscraft.world.structure_art import build_structure_images
+            self.images.update(build_structure_images(tile_px))
+        except Exception:   # never let decor art stop the game from starting
+            self.images["Bk"] = self.images["t"]
+            for _c in range(4):
+                self.images[f"Cw{_c}"] = pygame.Surface((tile_px, tile_px), pygame.SRCALPHA)
 
         # Mushrooms + flowers (several varieties per sheet cell; see plants.py).
         # Non-solid, so deliberately NOT in blocking_objects.
