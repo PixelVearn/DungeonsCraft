@@ -232,6 +232,11 @@ class ObjectRegistry:
             "Wh2": from_tiles1(2, 3),   # Wheat growing a little (not solid)
             "Wh3": from_tiles1(3, 3),   # Wheat growing medium (not solid)
             "Wh4": from_tiles1(4, 3),   # Wheat fully grown = ready to harvest (not solid)
+            # Sugar cane: a short stalk just planted, and the tall ripe stalk.
+            # Both are walk-through plants exactly like wheat (see game_panel's
+            # SUGAR_STAGES), so neither belongs in blocking_objects.
+            "Sc1": from_tiles1(6, 3),   # Sugar cane, small (growing)
+            "Sc2": from_tiles1(7, 3),   # Sugar cane, fully grown
             "F":  from_tiles1(9, 11),   # Fence (placeable, solid)
             "Lv": from_tiles1(10, 11),  # Lever (placeable, not solid) — static fallback;
                                         # animated frames loaded separately, see below
@@ -255,14 +260,19 @@ class ObjectRegistry:
         rail_images = _load_rails(rails_path, tile_px)
         self.images.update(rail_images)
 
-        # Structure decor drawn in code (stronghold bookshelf, mineshaft cobwebs).
+        # Structure decor: the bookshelf sprite comes from Tiles1 (12,12) with book spines
+        # composited from (13,12); cobwebs are still drawn in code.
         try:
             from dungeonscraft.world.structure_art import build_structure_images
-            self.images.update(build_structure_images(tile_px))
+            self.images.update(build_structure_images(tile_px, tiles1))
         except Exception:   # never let decor art stop the game from starting
             self.images["Bk"] = self.images["t"]
             for _c in range(4):
                 self.images[f"Cw{_c}"] = pygame.Surface((tile_px, tile_px), pygame.SRCALPHA)
+
+        self.tile_px = tile_px
+        self._bookshelf_sheet = tiles1
+        self._bookshelf_cache: dict[tuple[int, int], pygame.Surface] = {}
 
         # Mushrooms + flowers (several varieties per sheet cell; see plants.py).
         # Non-solid, so deliberately NOT in blocking_objects.
@@ -349,6 +359,16 @@ class ObjectRegistry:
     def is_blocking(self, symbol: str) -> bool:
         return symbol in self.blocking_objects
 
+    def bookshelf_image(self, seed: int, count: int) -> pygame.Surface:
+        """A bookshelf with `count` books, cached per (seed, count) — see structure_art.py."""
+        key = (int(seed), int(count))
+        surf = self._bookshelf_cache.get(key)
+        if surf is None:
+            from dungeonscraft.world.structure_art import bookshelf_image
+            surf = self._bookshelf_cache[key] = bookshelf_image(
+                self._bookshelf_sheet, self.tile_px, key[0], key[1])
+        return surf
+
     def image_for(self, symbol: str, t: float = 0.0, frame_override: int | None = None):
         """
         Return the image for `symbol`.
@@ -366,7 +386,16 @@ class ObjectRegistry:
         Every non-animated symbol ignores both `t` and `frame_override`
         and returns its one static image, exactly as before either
         parameter existed.
+
+        "Bk#<seed>#<count>" is a generated bookshelf variant (how many books
+        are on the shelf); every other symbol uses the normal lookups below.
         """
+        if isinstance(symbol, str) and symbol.startswith("Bk#"):
+            try:
+                _, seed, count = symbol.split("#")
+                return self.bookshelf_image(int(seed), int(count))
+            except (ValueError, TypeError):
+                pass
         frames = self._animated_frames.get(symbol)
         if frames:
             if frame_override is not None:

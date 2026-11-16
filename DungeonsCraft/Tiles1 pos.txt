@@ -1,0 +1,242 @@
+	Obsidian = c7,r5	
+
+	Smooth stone = c8,r5
+
+	Farm Tile = c13,r5
+
+	water expand = c15,r5
+
+	left&right grass shores = c16,r5
+
+	down&up grass shores = c17,r5
+
+	Gold ore = c6,r6
+
+	Rock wall = c7,r6	
+
+	Stone wall = c8,r6
+
+	Furnace = c9,r6
+
+	Table = c10,r6
+
+	Wood floor = c11,r6
+
+	Stone floor = c12,r6
+
+	Tree = c13,r6
+
+	Sapling = c14,r6
+
+	Sign = c15,r6
+
+	Mushrooms = c16,r6
+
+	Flowers = c17,r6
+
+	Iron ore = c6,r7
+
+	Coal ore = c7,r7	
+
+	wood wall = c8,r7
+
+	Crafting Table = c9,r7
+
+	Anvil = c10,r7
+
+	Stair up = c11,r7
+
+	Stair down = c12,r7
+
+	Grass Tile = c13,r7
+
+	Dirt Tile = c14,r7
+
+	Road Tile = c15,r7
+
+	Dirt Tile = c16,r7
+
+	Water Tile  = c17,r7 
+
+	Raw Gold = c6,r8
+
+	Raw Iron = c7,r8	
+
+	Charcoal = c8,r8
+
+	Coal = c9,r8
+
+	Stick = c10,r8
+
+	Log = c11,r8
+
+	wood plank = c12,r8
+
+	Iron ingot = c13,r8
+
+	Gold ingot = c14,r8
+
+	iron pickaxe = c15,r8
+
+	iron axe = c16,r8
+
+	iron sword = c17,r8
+
+	stone pickaxe = c6,r9 
+
+	stone axe = c7,r9
+
+	stone sword = c8,r9
+
+	wooden sword = c9,r9
+
+	wooden pickaxe = c10,r9
+
+	stone hoe = c11,r9
+
+	iron hoe = c12,r9
+
+	iron shovel = c13,r9
+
+	Golden sword = c14,r9
+
+	Iron helmet = c15,r9
+
+	Iron chestplate = c16,r9
+
+	Iron leggings = c17,r9
+
+	Iron boots = c6,r10
+
+	Golden helmet = c7,r10
+
+	Golden chestplate = c8,r10
+
+	Golden leggings = c9,r10
+
+	Golden boots = c10,r10
+
+	Wooden door (closed) = c11,r10
+
+	Wooden door (opened) = c12,r10
+
+	Dungeon door (iron bars door) (closed) = c13,r10
+
+	Dungeon door (iron bars door) (opened) = c14,r10
+
+	Torch = c15,r10
+
+	Red potion = c16,r10
+
+	Coin = c17,r10
+
+	Rail icon = c6,r11 
+
+	Chest (closed) = c7,r11
+
+	Chest (opened) = c8,r11
+	
+	wooden fence = c9,r11
+
+	lever = c10  ,r11
+
+	Campfire = c11,r11
+
+	Furnace burning = c12,r11
+
+	Bed = c13,r11
+
+	sign without pillar (placed in wall for exemple) = c14,r11
+
+	Hole Tile = c15,r11
+
+	Cauldron = c16,r11
+
+	Composter = c17,r11
+
+	empty bottle = c6,r12
+
+	Glass = c7,r12
+
+	Bell = c8,r12
+
+	Lead = c9,r12
+
+	empty bucket = c10,r12
+
+	water bucket = c11,r12
+
+	Bookshelf = c12,r12
+
+	books variants (ui for putting then in Bookshelf) = c13,r12
+	
+	Book(craftable item with leather) = c14,r12 
+
+	Paper = c15,r12
+	
+
+	
+	
+	empty heart (UI or player health like minecraft) = c0,r0
+	
+	half empty heart (UI or player health like minecraft) = c1,r0
+
+	Full heart (UI or player health like minecraft) = c2,r0
+
+	empty hunger (UI or player hunger like minecraft) = c3,r0
+	
+	half empty hunger (UI or player hunger like minecraft) = c4,r0
+
+	Full hunger (UI or player hunger like minecraft) = c5,r0
+
+	empty energy (UI or player energy ) = c6,r0
+	
+	half empty hunger (UI or player energy) = c7,r0
+
+	Full hunger (UI or player energy) = c8,r0
+
+
+	Raw Mutton = c0,r1
+	
+	Cooked Mutton = c1,r1
+
+	Wool = c2,r1
+
+	Apple = c3,r1
+
+	Bowl = c4,r1
+
+	Soup = c5,r1
+	
+	Raw Beef = c6,r1
+
+	Cooked Beef = c7,r1
+	
+	Leather = c8,r1
+
+	Bread = c9,r1
+
+	Bone = c0,r2
+
+	slime ball = c1,r2
+
+	bone meal = c2,r2
+
+	wheat seeds = c0,r3
+
+	wheat just planted = c1,r3
+
+	wheat grow little = c2,r3
+
+	wheat grow medium = c3,r3
+
+	wheat fully grown = c4,r3
+	
+	Sugar Cane(item) = c5,r3
+
+	Sugar Cane(small just planted) = c6,r3
+	
+	Sugar Cane(fully grown) = c7,r3
+
+	
+	

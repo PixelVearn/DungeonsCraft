@@ -41,6 +41,10 @@ _ITEM_TILES1_CELL = {
     "sapling":    (14, 6),    # Sapling — dropped by trees, plantable on dirt/grass
     "wheat_seeds": (0, 3),    # Wheat Seeds — hoe a grass tile; plant on farmland
     "wheat":       (4, 3),    # Wheat — harvested from fully grown crops (uses the grown-wheat sprite)
+    "sugar_cane":  (5, 3),    # Sugar Cane — harvest wild cane, plant beside water
+    "paper":       (15, 12),  # Paper — 3 sugar cane in a row
+    "book":        (14, 12),  # Book — 3 paper + 1 leather
+    "bookshelf":   (12, 12),  # Bookshelf — the stronghold shelf sprite
     "fence":      (9, 11),    # Wooden fence — placeable, blocks movement but not sight
     "bell":       (8, 12),    # Bell — wall-mounted alarm, rings for the village
     "lead":       (9, 12),    # Lead — c9,r12 on the sheet
@@ -245,6 +249,10 @@ ITEM_NAMES = {
     "sapling":    "Sapling",
     "wheat_seeds": "Wheat Seeds",
     "wheat":       "Wheat",
+    "sugar_cane":  "Sugar Cane",
+    "paper":       "Paper",
+    "book":        "Book",
+    "bookshelf":   "Bookshelf",
     "fence":      "Fence",
     "lever":      "Lever",
     "bell":       "Bell",
@@ -344,6 +352,8 @@ ITEM_NAMES = {
 _ITEM_USE_HINT = {
     "potion":         "RMB: Drink",
     "torch":          "RMB: Place",
+    "sugar_cane":     "RMB: Place beside Water",
+    "bookshelf":      "RMB: Place (holds up to 6 books)",
     "rock":           "RMB: Place",
     "stone":          "RMB: Place",
     "smooth_stone":   "RMB: Place",
@@ -456,6 +466,13 @@ class UI:
         self._item_images: dict[str, pygame.Surface] = {}
         self._tiles_dir: Path | None = tiles_dir
         self._tiles1_sheet: pygame.Surface | None = None
+
+        # Chest panel shape/title. GamePanel swaps these when it opens a
+        # bookshelf (1x6, "Bookshelf") instead of a normal 3x9 chest; the
+        # rects, panel bounds and click handling all read them.
+        self.chest_rows = CHEST_ROWS
+        self.chest_cols = CHEST_COLS
+        self.chest_title = "Chest  (E to close)"
 
     def set_tiles_dir(self, tiles_dir: Path):
         """Called by GamePanel after pygame is initialised."""
@@ -1032,16 +1049,17 @@ class UI:
 
     def chest_inv_rects(self, screen_w, screen_h):
         """Slot rects for the chest panel (drawn above the player inventory)."""
-        total_w = CHEST_COLS * SLOT_OUTER - SLOT_PAD
+        cols, rows = self.chest_cols, self.chest_rows
+        total_w = cols * SLOT_OUTER - SLOT_PAD
         x0 = screen_w // 2 - total_w // 2
         hotbar_y = screen_h - SLOT_SIZE - 10
         # player inv top: hotbar_y - INV_ROWS*SLOT_OUTER - 28
         player_inv_top = hotbar_y - INV_ROWS * SLOT_OUTER - 28
         # chest panel sits above player inv with a 36px gap for the label
-        y0 = player_inv_top - CHEST_ROWS * SLOT_OUTER - 36
+        y0 = player_inv_top - rows * SLOT_OUTER - 36
         rects = []
-        for row in range(CHEST_ROWS):
-            for col in range(CHEST_COLS):
+        for row in range(rows):
+            for col in range(cols):
                 rects.append(pygame.Rect(
                     x0 + col * SLOT_OUTER,
                     y0 + row * SLOT_OUTER,
@@ -1726,12 +1744,13 @@ class UI:
         inv_r   = self.inv_rects(screen_w, screen_h)
         hb_r    = self.hotbar_rects(screen_w, screen_h)
 
-        total_w = CHEST_COLS * SLOT_OUTER - SLOT_PAD
+        chest_w = self.chest_cols * SLOT_OUTER - SLOT_PAD
         cx0 = chest_r[0].x - 8
         cy0 = chest_r[0].y - 28
-        chest_panel = pygame.Rect(cx0, cy0, total_w + 16,
-                                  CHEST_ROWS * SLOT_OUTER + 36)
+        chest_panel = pygame.Rect(cx0, cy0, chest_w + 16,
+                                  self.chest_rows * SLOT_OUTER + 36)
 
+        total_w = INV_COLS * SLOT_OUTER - SLOT_PAD
         total_inv_h = INV_ROWS * SLOT_OUTER - SLOT_PAD
         px = inv_r[0].x - 8
         py = inv_r[0].y - 28
@@ -1837,18 +1856,18 @@ class UI:
         inv_r   = self.inv_rects(screen_w, screen_h)
         hb_r    = self.hotbar_rects(screen_w, screen_h)
 
-        total_w = CHEST_COLS * SLOT_OUTER - SLOT_PAD
+        total_w = self.chest_cols * SLOT_OUTER - SLOT_PAD
 
         # ── Chest panel ──
         cx0 = chest_r[0].x - 8
         cy0 = chest_r[0].y - 28
         chest_panel = pygame.Rect(cx0, cy0,
                                   total_w + 16,
-                                  CHEST_ROWS * SLOT_OUTER + 36)
+                                  self.chest_rows * SLOT_OUTER + 36)
         pygame.draw.rect(screen, (50, 35, 20), chest_panel, border_radius=6)
         pygame.draw.rect(screen, (160, 110, 50), chest_panel, 2, border_radius=6)
 
-        chest_title = self.font.render("Chest  (E to close)", True, (220, 180, 100))
+        chest_title = self.font.render(self.chest_title, True, (220, 180, 100))
         screen.blit(chest_title,
                     (screen_w // 2 - chest_title.get_width() // 2, cy0 + 6))
 
@@ -1874,10 +1893,11 @@ class UI:
                         tooltip = ITEM_NAMES.get(name, name.title())
 
         # ── Player inventory panel ──
+        inv_w = INV_COLS * SLOT_OUTER - SLOT_PAD
         total_inv_h = INV_ROWS * SLOT_OUTER - SLOT_PAD
         px = inv_r[0].x - 8
         py = inv_r[0].y - 28
-        inv_panel = pygame.Rect(px, py, total_w + 16, total_inv_h + 36)
+        inv_panel = pygame.Rect(px, py, inv_w + 16, total_inv_h + 36)
         pygame.draw.rect(screen, (30, 30, 30), inv_panel, border_radius=6)
         pygame.draw.rect(screen, (80, 80, 80), inv_panel, 1, border_radius=6)
 

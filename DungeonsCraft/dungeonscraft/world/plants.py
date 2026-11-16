@@ -26,7 +26,7 @@ one-line hooks:
   particles       -> PLANT_PARTICLE_COLORS
   ui              -> plant_icon_16()
   game_panel      -> can_plant(), eating, spawn on break
-  world_state     -> scatter_plants()
+  world_state     -> scatter_plants(), scatter_sugar_cane()
   crafting        -> PLANT_CAULDRON_RECIPES
 """
 
@@ -234,6 +234,53 @@ def scatter_plants(rows: list[str], objects: dict, rng,
         x, y = tx + dx, ty + dy
         if free(x, y):
             objects[(x, y)] = "m2" if rng.chance(0.30) else "m1"
+
+
+def scatter_sugar_cane(rows: list[str], objects: dict, rng,
+                       skip_rect: tuple[int, int, int, int] | None = None) -> None:
+    """
+    Sprinkle wild sugar cane along the edge of fresh water in an overworld
+    chunk. Mutates `objects` in place.
+
+    Like Minecraft, cane only grows on grass, dirt or sand that directly
+    touches water (here: a "~" water source tile). It grows in short clumps
+    of 1-3 stalks, and each stalk is generated either fully grown ("Sc2") or
+    still short ("Sc1", which the normal growth timer then finishes).
+    """
+    h = len(rows)
+    w = len(rows[0]) if h else 0
+    if w < 6 or h < 6:
+        return
+
+    def water_near(x: int, y: int) -> bool:
+        return any(0 <= x + dx < w and 0 <= y + dy < h and rows[y + dy][x + dx] == "~"
+                   for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+
+    def free(x: int, y: int) -> bool:
+        if not (1 <= x < w - 1 and 1 <= y < h - 1):
+            return False
+        if rows[y][x] not in (".", "M", "x") or (x, y) in objects:
+            return False
+        if skip_rect is not None:
+            x0, y0, x1, y1 = skip_rect
+            if x0 - 1 <= x <= x1 + 1 and y0 - 1 <= y <= y1 + 1:
+                return False
+        return water_near(x, y)
+
+    candidates = [(x, y) for y in range(1, h - 1) for x in range(1, w - 1) if free(x, y)]
+    if not candidates:
+        return
+
+    # A couple of clumps per chunk at most -- cane should read as a shoreline
+    # find, not a wall of greenery everywhere water touches land.
+    for _ in range(rng.randint(0, 3)):
+        if not candidates:
+            break
+        sx, sy = rng.choice(candidates)
+        for i in range(rng.randint(1, 3)):
+            x = sx + i
+            if free(x, sy):
+                objects[(x, sy)] = "Sc2" if rng.chance(0.55) else "Sc1"
 
 
 def scatter_cave_mushrooms(rows: list[str], objects: dict, rng, depth: int) -> None:

@@ -54,11 +54,11 @@ _BAND = 4           # width of a shore band in source pixels
 SHORE_UD_CELL = (17, 5)    # up & down grass shores   (bands on top + bottom)
 SHORE_LR_CELL = (16, 5)    # left & right grass shores (bands on left + right)
 
-# The two liquids.  Water is a hole with water in it; "H" is a plain hole.
-# "A" = lava (see lava.py).  Its tile is painted into free cell (12,12) of the sheet at load time
-# (lava.paint_art) BEFORE this module reads the sheet.
-LIQUID_CELLS = {"~": (17, 7), "H": (15, 11), "A": (12, 12)}
-LIQUID_CHARS = frozenset(LIQUID_CELLS)
+# The two liquids read from the sheet.  Water is a hole with water in it; "H" is
+# a plain hole.  Lava ("A") has no sheet cell any more, so its 16x16 base grid is
+# passed in by TileSet (see ShoreAutotiler/ShoreComposer `extra_bases`).
+LIQUID_CELLS = {"~": (17, 7), "H": (15, 11)}
+LIQUID_CHARS = frozenset(LIQUID_CELLS) | {"A"}
 
 # The hole sprite has a round grey pit drawn in its centre.  That is right for
 # a lone hole, but a 2x2 hole would show four separate pits, so a hole that
@@ -191,7 +191,7 @@ class ShoreComposer:
     `read_cell(col, row)` must return a 16x16 grid for that spritesheet cell.
     """
 
-    def __init__(self, read_cell):
+    def __init__(self, read_cell, extra_bases=None):
         ud = read_cell(*SHORE_UD_CELL)
         lr = read_cell(*SHORE_LR_CELL)
 
@@ -213,6 +213,7 @@ class ShoreComposer:
         }
 
         self.bases = {ch: read_cell(*cell) for ch, cell in LIQUID_CELLS.items()}
+        self.bases.update(extra_bases or {})     # e.g. the generated lava base
         flat = _most_common_opaque(self.bases["H"])
         self.bases[FLAT_HOLE] = [[flat + (255,)] * _CELL for _ in range(_CELL)]
 
@@ -328,7 +329,7 @@ class ShoreAutotiler:
         surf = auto.tile("~", (N, E, S, W, NE, SE, SW, NW))   # style names / None
     """
 
-    def __init__(self, sheet, tile_px: int):
+    def __init__(self, sheet, tile_px: int, extra_bases=None):
         if pygame is None:
             raise RuntimeError("ShoreAutotiler needs pygame")
         self.tile_px = tile_px
@@ -341,7 +342,7 @@ class ShoreAutotiler:
                              for x in range(_CELL)])
             return grid
 
-        self._composer = ShoreComposer(read_cell)
+        self._composer = ShoreComposer(read_cell, extra_bases)
         self._surfaces: dict = {}
         self.ready = True
 

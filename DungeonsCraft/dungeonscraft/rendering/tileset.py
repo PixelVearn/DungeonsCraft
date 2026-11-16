@@ -111,8 +111,8 @@ class TileSet:
         tile_farm       = t(13, 5)   # Farm Tile (c13,r5) — soil tilled with a hoe, char "f"
         tile_farm_wet   = _wet_farmland(sh, tile_px) if sh is not None else tile_farm   # watered farmland
         tile_hole       = t(15, 11)  # Hole Tile (c15,r11) — what digging dirt leaves
-        tile_lava       = t(*lava.LAVA_CELL)      # painted by lava.paint_art
-        tile_obsidian   = t(*lava.OBSIDIAN_CELL)  # painted by lava.paint_art
+        tile_lava       = lava.lava_surface(tile_px)  # generated art (no sheet cell)
+        tile_obsidian   = t(*lava.OBSIDIAN_CELL)      # painted by lava.paint_art
 
         tile_stair_u    = t(11, 7)   # Stair up   (c11,r7)
         tile_stair_d    = t(12, 7)   # Stair down (c12,r7)
@@ -155,7 +155,8 @@ class TileSet:
         # autotiled from the 8 neighbours — see shore_autotile.py. None if the
         # spritesheet is missing; WorldMap then just draws the flat tiles below.
         self.shore_autotiler: ShoreAutotiler | None = (
-            ShoreAutotiler(sh, tile_px) if sh is not None else None
+            ShoreAutotiler(sh, tile_px, extra_bases={"A": lava.lava_grid_rgba()})
+            if sh is not None else None
         )
 
         # "Water expand" (c15,r5): water blue with pale ripple dashes. WaterSim

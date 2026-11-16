@@ -58,6 +58,9 @@ PARTICLE_COLORS: dict[str, list[tuple[int, int, int]]] = {
     "sapling_planted": [(80, 160, 60), (60, 140, 60)],  # young leaf green
     "wheat_young": [(110, 170, 60), (80, 140, 50)],      # young wheat green
     "wheat_ripe": [(222, 184, 70), (190, 150, 50)],      # ripe wheat gold
+    "sugar_young": [(120, 190, 90), (90, 160, 70)],      # young cane green
+    "sugar_ripe": [(150, 205, 100), (120, 175, 80)],     # ripe cane green
+    "bookshelf": [(150, 105, 60), (140, 60, 50)],        # wood chips + book spines
     "floor_farmland": [(110, 70, 42), (84, 52, 30)],     # tilled soil
     "door": [(140, 95, 55), (90, 60, 35)],              # wood plank brown
     "dungeon_door": [(75, 75, 85), (40, 40, 45)],        # dark iron bars

@@ -329,7 +329,8 @@ class WorldState:
             # the same (lx, ly) as the down-stairs above.
             entry_positions = self.get_dungeon_entry_positions(cx, cy)
             return generate_dungeon_chunk(rng, cx, cy, CHUNK_W, CHUNK_H,
-                                          entry_positions=entry_positions)
+                                          entry_positions=entry_positions,
+                                          world_seed=self.root_rng.seed)
 
         elif depth == DEPTH_DEEP:
             # Deep level: up-stairs go back to the dungeon chunk above.
@@ -341,7 +342,8 @@ class WorldState:
                 if sym == "d"
             ]
             return generate_deep_chunk(rng, cx, cy, CHUNK_W, CHUNK_H,
-                                       entry_positions=deep_entries)
+                                       entry_positions=deep_entries,
+                                       world_seed=self.root_rng.seed)
 
         else:
             # Fallback
@@ -388,6 +390,13 @@ class WorldState:
         if chunk_biome == "grass":
             from dungeonscraft.world.plants import scatter_plants
             scatter_plants(rows, objects, rng.branch("plants"),
+                           skip_rect=village.rect if village is not None else None)
+
+        # Wild sugar cane along the water's edge (own RNG branch). Runs for
+        # every overworld biome that can have fresh water -- it simply finds
+        # no water-adjacent soil in a dry chunk. Villages stay clean.
+        from dungeonscraft.world.plants import scatter_sugar_cane
+        scatter_sugar_cane(rows, objects, rng.branch("sugar"),
                            skip_rect=village.rect if village is not None else None)
 
         # Rare lava pool, DESERT chunks only (never villages). Own RNG branch + runs after

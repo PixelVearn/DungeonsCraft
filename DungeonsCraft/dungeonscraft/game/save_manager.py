@@ -241,6 +241,16 @@ def _serialise_game(game_panel) -> dict:
             list(s) if s is not None else None for s in slots
         ]
 
+    # bookshelf_inv_cache: ("bookshelf_inv", wx, wy, depth) → 6-slot list.
+    # Same stable (wx, wy, depth) keying as chest_inv_cache above, written as
+    # "wx,wy,depth"; the tuple tag is re-added on load.
+    bookshelf_inv_cache: dict = {}
+    for key, slots in getattr(gp, "_bookshelf_inv_cache", {}).items():
+        str_key = f"{key[1]},{key[2]},{key[3]}"
+        bookshelf_inv_cache[str_key] = [
+            list(s) if s is not None else None for s in slots
+        ]
+
     # furnace_state: keyed by (wx, wy, depth) via game_panel._wkey() — a
     # STABLE key already, unlike chunk_obj_cache above which is keyed
     # per-chunk with chunk-local tile offsets. A flat "wx,wy,depth"
@@ -515,6 +525,7 @@ def _serialise_game(game_panel) -> dict:
         "chunk_sapling_cache": chunk_sapling_cache,
         "chunk_tile_cache":   chunk_tile_cache,
         "chest_inv_cache":    chest_inv_cache,
+        "bookshelf_inv_cache": bookshelf_inv_cache,
         "furnace_state":      furnace_state,
         "effects":            {k: round(v, 2) for k, v in getattr(gp, "_effects", {}).items()},
         "lever_state":        lever_state,
@@ -676,6 +687,17 @@ def _deserialise_into(data: dict, game_panel):
             tuple(s) if s is not None else None for s in slots
         ]
     gp._chest_inv_cache = chest_inv_cache
+
+    # bookshelf_inv_cache (player-edited shelf contents: 6 book slots)
+    raw_shelf = data.get("bookshelf_inv_cache", {}) or {}
+    bookshelf_inv_cache: dict = {}
+    for str_key, slots in raw_shelf.items():
+        parts = str_key.split(",")
+        k = ("bookshelf_inv", int(parts[0]), int(parts[1]), int(parts[2]))
+        bookshelf_inv_cache[k] = [
+            tuple(s) if s is not None else None for s in slots
+        ]
+    gp._bookshelf_inv_cache = bookshelf_inv_cache
 
     # furnace_state (what's smelting, what fuel is loaded, how far
     # along) — keyed by (wx, wy, depth), same shape _wkey() produces at

@@ -786,6 +786,26 @@ CRAFTING_RECIPES_TABLE.append(Recipe("bread", 1, _r(
     ["wheat", "wheat", "wheat"],
 )))
 
+# Paper — 3 sugar cane in a row -> 3 paper (Minecraft). Needs a 3-wide grid.
+CRAFTING_RECIPES_TABLE.append(Recipe("paper", 3, _r(
+    ["sugar_cane", "sugar_cane", "sugar_cane"],
+)))
+
+# Book — 3 paper + 1 leather (Minecraft's shapeless book, laid out the obvious
+# way on the table: a paper row with the leather centred underneath).
+CRAFTING_RECIPES_TABLE.append(Recipe("book", 1, _r(
+    ["paper", "paper", "paper"],
+    [None,    "leather", None],
+)))
+
+# Bookshelf — Minecraft's shape: a 3x3 with planks on the top and bottom rows
+# and a row of books in the middle.  Six planks + three books.
+CRAFTING_RECIPES_TABLE.append(Recipe("bookshelf", 1, _r(
+    ["wood_plank", "wood_plank", "wood_plank"],
+    ["book",       "book",       "book"],
+    ["wood_plank", "wood_plank", "wood_plank"],
+)))
+
 # Stews — 2x2 grid, no table needed (like Minecraft's stews).
 #   Mushroom Stew    = brown mushroom + red mushroom + bowl
 #   Suspicious Stew  = the same + ANY flower (one recipe per flower, so a new
@@ -980,6 +1000,9 @@ RECIPE_CATEGORY: dict[str, str] = {
     "bucket": "tools",
     "sign": "furniture",
     "bell": "furniture",
+    "paper": "building",
+    "book": "furniture",
+    "bookshelf": "furniture",
     # Food & kitchen (no Food tab: these sit with the other "everything else")
     "bowl": "furniture", "mushroom_soup": "furniture", "suspicious_soup": "furniture",
     "bread": "furniture",

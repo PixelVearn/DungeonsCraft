@@ -25,6 +25,93 @@ from dungeonscraft.world.world_state import ChunkData, CHUNK_W, CHUNK_H
 
 
 # ---------------------------------------------------------------------------
+# Structure spacing
+# ---------------------------------------------------------------------------
+# Mineshafts and strongholds used to roll independently per chunk, so two big
+# structures could be stamped into directly neighbouring chunks and visually
+# merge across the chunk seam.  Each chunk now hashes its own coordinates with
+# the world seed; it only receives a structure when it wins that hash inside
+# its surrounding window.  The win condition depends on nothing but the world
+# seed and chunk coordinates, so it stays correct even though chunks are
+# generated lazily and in any order.
+MINE_SPACING = 1          # no other mineshaft within 1 chunk (min gap: 2 chunks)
+STRONGHOLD_SPACING = 2    # no other stronghold within 2 chunks
+
+_SALT_MINESHAFT = 0x4D53   # "MS"
+_SALT_STRONGHOLD = 0x5354  # "ST"
+
+
+def _hash01(world_seed: int, cx: int, cy: int, salt: int) -> float:
+    """Stable pseudo-random float in [0, 1) for one chunk + structure type."""
+    n = (int(world_seed) * 0x9E3779B1) ^ (cx * 0x85EBCA6B) ^ (cy * 0xC2B2AE35) ^ (salt * 0x27D4EB2F)
+    n &= 0xFFFFFFFF
+    n ^= n >> 15
+    n = (n * 0x2545F491) & 0xFFFFFFFF
+    n ^= n >> 13
+    n = (n * 0x27D4EB2F) & 0xFFFFFFFF
+    n ^= n >> 16
+    return n / 0xFFFFFFFF
+
+
+def _structure_slot(cx: int, cy: int, world_seed: int, salt: int, radius: int) -> bool:
+    """True if (cx, cy) is the single chunk allowed this structure in its
+    (2*radius+1) x (2*radius+1) neighbourhood.  Ties (astronomically rare with
+    32-bit hashes) are broken consistently by comparing the offset, so two
+    chunks can never both believe they won."""
+    mine = _hash01(world_seed, cx, cy, salt)
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            if dx == 0 and dy == 0:
+                continue
+            other = _hash01(world_seed, cx + dx, cy + dy, salt)
+            if other > mine or (other == mine and (dx, dy) < (0, 0)):
+                return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Wall-mounting
+# ---------------------------------------------------------------------------
+# Dungeon structures place their torches/levers as free-standing objects on
+# the floor.  In this game (and in Minecraft) a torch or lever belongs ON a
+# wall, so after the chunk is fully carved this moves each one onto an
+# adjacent solid wall tile, where world.wall_torches draws it flush against
+# the wall.  If no wall touches the tile it stays a free-standing object --
+# that is the existing fallback, not an error.
+_WALL_MOUNT_CHARS = ("#", "S", "Q")   # rock / explicit stone / obsidian
+
+
+def _mount_wall_objects(rows: list[str], objects: dict) -> dict:
+    """Move "L"/"Lv" objects onto an adjacent wall tile; return wall_torches."""
+    wall_torches: dict[tuple[int, int], str] = {}
+    if not rows:
+        return wall_torches
+    w, h = len(rows[0]), len(rows)
+    for pos, sym in list(objects.items()):
+        if sym not in ("L", "Lv"):
+            continue
+        x, y = pos
+        target = None
+        # Preference order: the wall above first (that is where the sprite's
+        # bracket reads best), then left/right, then below.
+        for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
+            wx, wy = x + dx, y + dy
+            if not (0 <= wx < w and 0 <= wy < h):
+                continue
+            if rows[wy][wx] not in _WALL_MOUNT_CHARS:
+                continue
+            if (wx, wy) in wall_torches:
+                continue
+            target = (wx, wy)
+            break
+        if target is None:
+            continue
+        del objects[pos]
+        wall_torches[target] = sym
+    return wall_torches
+
+
+# ---------------------------------------------------------------------------
 # Shared room carver
 # ---------------------------------------------------------------------------
 
@@ -408,6 +495,7 @@ def generate_dungeon_chunk(
     w: int = CHUNK_W,
     h: int = CHUNK_H,
     entry_positions: list[tuple[int, int]] | None = None,
+    world_seed: int = 0,
 ) -> ChunkData:
     """
     Generate a L=1 dungeon chunk.
@@ -460,9 +548,12 @@ def generate_dungeon_chunk(
     # only appear inside a mineshaft patch or the special house room
     # (both handled below), so most rooms have no treasure at all.
 
-    # Mineshaft patch — 40% chance per chunk
+    # Mineshaft patch — 40% chance per chunk, and only in a chunk that wins the
+    # mineshaft spacing hash (see _structure_slot), so two shafts never end up
+    # back-to-back across a chunk border.
     mine_rng = rng.branch("mineshaft")
-    if mine_rng.chance(0.40) and len(rooms) >= 3:
+    if (_structure_slot(cx, cy, world_seed, _SALT_MINESHAFT, MINE_SPACING)
+            and mine_rng.chance(0.40) and len(rooms) >= 3):
         carve_mineshaft(grid, objects, mine_rng, w, h)   # branching tunnels, rails, beams (structures.py)
 
     # Monsters
@@ -489,7 +580,10 @@ def generate_dungeon_chunk(
     grid = [list(r) for r in rows]
     carve_dungeon_lava(grid, objects, monsters, rooms, rng.branch("lava"), w, h, depth=1)
     rows = ["".join(r) for r in grid]
-    return ChunkData(rows=rows, objects=objects, monster_placements=monsters)
+    # Torches/levers belong on a wall, not in the middle of the floor.
+    wall_torches = _mount_wall_objects(rows, objects)
+    return ChunkData(rows=rows, objects=objects, monster_placements=monsters,
+                     wall_torches=wall_torches)
 
 
 # ---------------------------------------------------------------------------
@@ -503,6 +597,7 @@ def generate_deep_chunk(
     w: int = CHUNK_W,
     h: int = CHUNK_H,
     entry_positions: list[tuple[int, int]] | None = None,
+    world_seed: int = 0,
 ) -> ChunkData:
     """
     Generate a L=2 deep dungeon chunk.
@@ -547,8 +642,11 @@ def generate_deep_chunk(
     _sprinkle_stone_patches(grid, w, h, rng)
 
     # Stronghold: a multi-room stone complex (halls, prison cells, library, lava vault)
-    # behind an iron gate -- see structures.py.  Rare; edits `monsters` in place.
-    carve_stronghold(grid, objects, rng, w, h, monsters)
+    # behind an iron gate -- see structures.py.  Rarer than it looks: it is only
+    # attempted in a chunk that wins the stronghold spacing hash, so no two
+    # strongholds ever generate within STRONGHOLD_SPACING chunks of each other.
+    if _structure_slot(cx, cy, world_seed, _SALT_STRONGHOLD, STRONGHOLD_SPACING):
+        carve_stronghold(grid, objects, rng, w, h, monsters, chance=1.0)
 
     # Cave mushrooms (deep: poisonous red only).
     rows = ["".join(row) for row in grid]
@@ -559,7 +657,10 @@ def generate_deep_chunk(
     grid = [list(r) for r in rows]
     carve_dungeon_lava(grid, objects, monsters, rooms, rng.branch("lava"), w, h, depth=2)
     rows = ["".join(r) for r in grid]
-    return ChunkData(rows=rows, objects=objects, monster_placements=monsters)
+    # Torches/levers belong on a wall, not in the middle of the floor.
+    wall_torches = _mount_wall_objects(rows, objects)
+    return ChunkData(rows=rows, objects=objects, monster_placements=monsters,
+                     wall_torches=wall_torches)
 
 
 # ---------------------------------------------------------------------------

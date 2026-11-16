@@ -45,6 +45,10 @@ gating idea as ore), since they're stone/metal, not wood. The Torch
 breaks in a single hit, same as real Minecraft. Sign also breaks in a
 single hit, both the free-standing ("Sg") and wall-mounted ("Sw")
 forms — see _DECOR_KIND.
+
+Sugar cane ("Sc1" short / "Sc2" tall, see game_panel.SUGAR_STAGES) is a
+one-hit plant like wheat: a short stalk gives its cane back, a tall one
+sometimes gives a second piece.  It is not solid and drops itself.
 """
 
 from __future__ import annotations
@@ -95,7 +99,7 @@ _STATION_KIND = {"Tc": "station_table", "Fu": "station_furnace", "An": "station_
 # entry here. "cm"/"cs" are the mineshaft/stronghold loot-table variants —
 # visually identical to "c", same HP/drop/particles, they just remember
 # which loot table to roll from when first opened or broken unopened.
-_CONTAINER_KIND = {"c": "chest", "cm": "chest", "cs": "chest"}
+_CONTAINER_KIND = {"c": "chest", "cm": "chest", "cs": "chest", "Bk": "bookshelf"}
 _LIGHT_KIND = {"L": "torch"}
 # Simple placeable decorations with no special mechanics of their own —
 # lever can ALSO be wall-mounted (see game_panel.py's wall_torches dict,
@@ -136,6 +140,9 @@ _SAPLING_KIND = {"Y": "sapling_planted"}
 # Wheat crop (see game_panel._tick_sapling_growth): stages 1-3 are still growing (breaking one just
 # gives the seed back), stage 4 is ripe (wheat + seeds).  Not solid, 1 hit like any plant.
 _WHEAT_KIND = {"Wh1": "wheat_young", "Wh2": "wheat_young", "Wh3": "wheat_young", "Wh4": "wheat_ripe"}
+# Sugar cane (see game_panel.SUGAR_STAGES): the short stalk gives its cane back, the tall one
+# gives a little extra (rolled in _hit_breakable_objects, same idea as the tree's wood bonus).
+_SUGAR_KIND = {"Sc1": "sugar_young", "Sc2": "sugar_ripe"}
 # "|" is the CLOSED door only — same reasoning as chest: you can't attack
 # while a door is being toggled, and breaking an open door doesn't make
 # much sense anyway (close it first, same as everything else here).
@@ -365,6 +372,7 @@ MINING_TOOL_CATEGORY: dict[str, str] = {
     # Wooden furniture is axe territory too (like Minecraft).
     "station_table": "axe", "chest": "axe", "door": "axe",
     "fence": "axe", "table": "axe", "composter": "axe",
+    "bookshelf": "axe",
     # Floors / dirt-type blocks are shovel territory.
     "floor_wood": "shovel", "floor_stone": "shovel",
     "floor_grass": "shovel", "floor_sand": "shovel", "floor_dirt": "shovel",
@@ -513,6 +521,8 @@ def break_kind_for_symbol(symbol: str, wall_material: str | None = None) -> str 
         return _SAPLING_KIND[symbol]
     if symbol in _WHEAT_KIND:
         return _WHEAT_KIND[symbol]
+    if symbol in _SUGAR_KIND:
+        return _SUGAR_KIND[symbol]
     if symbol in PLANT_KIND_BY_SYMBOL:
         return PLANT_KIND_BY_SYMBOL[symbol]   # mushrooms / flowers
     if symbol in _DOOR_KIND:
@@ -563,10 +573,13 @@ BREAKABLE_HP: dict[str, int] = {
     "station_furnace": 12,
     "station_anvil": 18,
     "chest": 6,
+    "bookshelf": 6,
     "torch": 1,
     "sapling_planted": 1,
     "wheat_young": 1,
     "wheat_ripe": 1,
+    "sugar_young": 1,
+    "sugar_ripe": 1,
     "lever": 1,
     "bell": 9,    # metal: needs a pickaxe, a few hits (see _hit_breakable_objects)
     "fence": 4,
@@ -608,10 +621,13 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "station_furnace": ("furnace", 1),
     "station_anvil": ("anvil", 1),
     "chest": ("chest", 1),
+    "bookshelf": ("bookshelf", 1),
     "torch": ("torch", 1),
     "sapling_planted": ("sapling", 1),
     "wheat_young": ("wheat_seeds", 1),
     "wheat_ripe": ("wheat", 1),      # + 1-3 seeds, rolled in game_panel
+    "sugar_young": ("sugar_cane", 1),
+    "sugar_ripe": ("sugar_cane", 1),  # + 0-1 extra cane, rolled in game_panel
     "lever": ("lever", 1),
     "bell": ("bell", 1),
     "fence": ("fence", 1),

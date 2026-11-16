@@ -39,7 +39,7 @@ from dungeonscraft.rendering.shadow import draw_shadow
 from dungeonscraft.rendering import shadow as _shadow_mod
 from dungeonscraft.audio.sound_manager import SoundManager
 from dungeonscraft.rendering.tileset import TileSet
-from dungeonscraft.ui.ui import UI, CRAFT_TABLE_SIZE, CRAFT_ANVIL_SIZE, ITEM_NAMES
+from dungeonscraft.ui.ui import UI, CRAFT_TABLE_SIZE, CRAFT_ANVIL_SIZE, ITEM_NAMES, CHEST_ROWS, CHEST_COLS
 from dungeonscraft.world.world_map import WorldMap
 from dungeonscraft.world.world_state import (WorldState, CHUNK_W, CHUNK_H,
                          DEPTH_OVERWORLD, DEPTH_DUNGEON, DEPTH_DEEP,
@@ -83,6 +83,10 @@ SAPLING_GROW_SECONDS = 900.0
 # (see _tick_sapling_growth).
 WHEAT_GROW_SECONDS = 600.0   # 10 real minutes on watered farmland (was ~3.3); dry soil is 0.4x speed
 WHEAT_STAGES = ("Wh1", "Wh2", "Wh3", "Wh4")  # object symbols, young -> ripe (last = fully grown)
+# Sugar cane: small -> tall.  Grows on grass/dirt/sand that touches water, overworld only.
+SUGAR_STAGES = ("Sc1", "Sc2")
+SUGAR_GROW_SECONDS = 300.0   # 5 real minutes per stalk
+SUGAR_SOIL = (".", "M", "x")  # grass / dirt / sand, like Minecraft
 FARMLAND = ("f", "w")                      # tile chars: dry farmland, farmland with water nearby
 # Markers stored in _chunk_tile_cache for water / lava poured on bare FLOOR ("open" sources).
 # They must NOT collide with a real tile char: "w" is watered farmland, and reusing it made
@@ -123,6 +127,7 @@ class GamePanel:
         "door", "dungeon_door", "wood_floor", "stone_floor",
         "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "lever", "campfire", "bed",
         "sign", "cauldron", "composter", "table", "bell",
+        "bookshelf", "sugar_cane",
         # mushrooms + flowers (see plants.py)
         "mushroom_brown", "mushroom_red", "flower_dandelion",
         "flower_marigold", "flower_cornflower", "flower_poppy",
@@ -372,6 +377,8 @@ class GamePanel:
         self._open_chest_tile: tuple[int, int] | None = None
         self._open_chest_symbol: str | None = None   # which closed variant ('c'/'cm'/'cs') to restore on close
         self._chest_slots: list = []   # 27-slot list, (name,count)|None
+        self._chest_container: str = "chest"   # "chest" | "bookshelf" (see _open_bookshelf)
+        self._bookshelf_inv_cache: dict = {}   # ("bookshelf_inv", wx, wy, depth) -> 6 slots
 
         # ── Furnace smelting ─────────────────────────────────────────────
         # Per-furnace-tile state. Keyed by the STABLE (world_x, world_y,
@@ -3744,6 +3751,17 @@ class GamePanel:
                             item[0], item[1], cx, cy,
                             torch_seconds_remaining=wear if item[0] == "torch" else None,
                             uses_remaining=wear if item[0] != "torch" else None)
+            # A bookshelf spills every book it holds, then drops itself below.
+            # A never-opened natural shelf rolls its deterministic contents first.
+            elif kind == "bookshelf":
+                cache_key = self._bookshelf_key((tx, ty))
+                if cache_key in self._bookshelf_inv_cache:
+                    contents = self._bookshelf_inv_cache.pop(cache_key)
+                else:
+                    contents = self._fresh_bookshelf_books((tx, ty))
+                for item in contents:
+                    if item:
+                        self._spawn_item_drop(item[0], item[1], cx, cy)
             # A READY composter spills its bone meal when it breaks (a half-full one holds
             # nothing worth keeping), like Minecraft. The composter item itself drops below.
             elif kind == "composter" and composting.composter_level(symbol) == composting.COMPOSTER_MAX:
@@ -3752,7 +3770,8 @@ class GamePanel:
             # another sapling is planted at this same tile later, it
             # starts a fresh 0-progress timer instead of silently
             # inheriting whatever progress the old one had made.
-            elif kind in ("sapling_planted", "wheat_young", "wheat_ripe"):
+            elif kind in ("sapling_planted", "wheat_young", "wheat_ripe",
+                          "sugar_young", "sugar_ripe"):
                 self._sapling_growth.pop(pos, None)
             # Breaking your spawn bed clears the spawn point (falls back
             # to the world's default spawn) rather than leaving a
@@ -3802,6 +3821,9 @@ class GamePanel:
             if kind == "wheat_ripe":
                 # A harvest gives the wheat itself PLUS seeds to replant (BREAK_DROPS has the wheat).
                 self._spawn_item_drop("wheat_seeds", random.randint(1, 3), cx, cy)
+            if kind == "sugar_ripe" and random.random() < 0.5:
+                # A tall stalk sometimes gives one extra cane on top of BREAK_DROPS' 1.
+                self._spawn_item_drop("sugar_cane", 1, cx, cy)
             if kind == "tree":
                 # Trees also drop 1-3 saplings on top of their normal
                 # wood drop — separate _spawn_item_drop call (not baked
@@ -6240,6 +6262,14 @@ class GamePanel:
             return (self.current_depth == 0 and self.world.rows[ty][tx] in FARMLAND
                     and (tx, ty) not in self.world.objects)
 
+        if item_name == "sugar_cane":
+            # Same rule _place_block enforces: grass/dirt/sand touching fresh
+            # water, overworld only (cane needs daylight), and an empty tile.
+            return (self.current_depth == 0
+                    and self.world.rows[ty][tx] in SUGAR_SOIL
+                    and (tx, ty) not in self.world.objects
+                    and self._touches_fresh_water(tx, ty))
+
         if is_plant_item(item_name):   # mushrooms / flowers
             return (can_plant(item_name, self.world.rows[ty][tx], self.current_depth)
                     and (tx, ty) not in self.world.objects)
@@ -6461,6 +6491,25 @@ class GamePanel:
             self.player.start_placing()
             return
 
+        # ── Sugar cane: grass/dirt/sand that touches fresh water, overworld only
+        # (it needs daylight).  Starts short ("Sc1") and the shared growth timer
+        # below turns it tall ("Sc2") after SUGAR_GROW_SECONDS.
+        if item_name == "sugar_cane":
+            if self.current_depth != 0:
+                return
+            if self.world.rows[ty][tx] not in SUGAR_SOIL:
+                return
+            if (tx, ty) in self.world.objects:
+                return
+            if not self._touches_fresh_water(tx, ty):
+                return
+            self.world.objects[(tx, ty)] = SUGAR_STAGES[0]
+            self._sapling_growth[(tx, ty)] = 0.0
+            self._remove_item_from_slot(self._selected_slot, 1)
+            self.sound.play_place()
+            self.player.start_placing()
+            return
+
         # ── Mushrooms / flowers: plant on grass or dirt (flowers overworld-only,
         # mushrooms anywhere). Non-solid, so no collision rebuild is needed.
         if is_plant_item(item_name):
@@ -6536,6 +6585,10 @@ class GamePanel:
             # generate_chest_loot() the first time this one is opened.
             from dungeonscraft.world.chest_loot import CHEST_SIZE
             self._chest_inv_cache.setdefault(self._chest_key((tx, ty)), [None] * CHEST_SIZE)
+        elif item_name == "bookshelf":
+            self.world.objects[(tx, ty)] = "Bk"
+            # Player-made shelves start empty (natural ones lazily roll books).
+            self._bookshelf_inv_cache.setdefault(self._bookshelf_key((tx, ty)), [None] * 6)
         elif item_name == "torch":
             self.world.objects[(tx, ty)] = "L"
             # Same capture as the wall-mounted branch above, for the
@@ -6660,6 +6713,37 @@ class GamePanel:
         wx, wy, depth = self._wkey(tile)
         return ("chest_inv", wx, wy, depth)
 
+    def _bookshelf_key(self, tile: tuple[int, int]) -> tuple:
+        """Stable cache key of the bookshelf at LOCAL viewport `tile`:
+        ("bookshelf_inv", wx, wy, depth). Same world-key reasoning as _chest_key."""
+        wx, wy, depth = self._wkey(tile)
+        return ("bookshelf_inv", wx, wy, depth)
+
+    def _bookshelf_seed(self, tile: tuple[int, int]) -> int:
+        """A stable, cross-session seed for the shelf at `tile`."""
+        wx, wy, depth = self._wkey(tile)
+        world_seed = int(self.seed_manager.seed or 0)
+        n = (world_seed * 0x9E3779B1) ^ (wx * 0x85EBCA6B) \
+            ^ (wy * 0xC2B2AE35) ^ (depth * 0x27D4EB2F)
+        return abs(n) & 0x7FFFFFFF
+
+    def _fresh_bookshelf_books(self, tile: tuple[int, int]) -> list:
+        """Natural stronghold shelves: 0..6 books, deterministic per world + tile.
+        Player-placed shelves are pre-seeded with six empty slots instead."""
+        rnd = random.Random(self._bookshelf_seed(tile))
+        slots: list = [None] * 6
+        for i in range(rnd.randint(0, 6)):
+            slots[i] = ("book", 1)
+        return slots
+
+    def _bookshelf_book_count(self, tile: tuple[int, int]) -> int:
+        """How many books the shelf at `tile` should display right now."""
+        slots = self._bookshelf_inv_cache.get(self._bookshelf_key(tile))
+        if slots is None:
+            # Never opened: use the same deterministic roll _open_bookshelf will seed.
+            slots = self._fresh_bookshelf_books(tile)
+        return sum(1 for s in slots if s)
+
     def _fresh_chest_loot(self, tile: tuple[int, int], loot_kind: str) -> list:
         """The untouched loot of the chest at local `tile`: deterministic per world seed + position."""
         from dungeonscraft.world.chest_loot import generate_chest_loot
@@ -6679,6 +6763,10 @@ class GamePanel:
           structure this specific chest was found in.
         """
         from dungeonscraft.world.chest_loot import generate_chest_loot, CHEST_SIZE
+
+        self._chest_container = "chest"
+        self.ui.chest_rows, self.ui.chest_cols = CHEST_ROWS, CHEST_COLS
+        self.ui.chest_title = "Chest  (E to close)"
 
         original_symbol = self.world.objects.get(tile, "c")
         if original_symbol == "C":
@@ -6719,6 +6807,41 @@ class GamePanel:
         self.anvil_open = False
         self.furnace_open = False
 
+    def _open_bookshelf(self, tile: tuple[int, int]):
+        """Open the bookshelf at `tile` as a 1x6 container (books only).
+
+        Natural stronghold shelves lazily roll 0..6 books the first time they
+        are opened; player-placed shelves were pre-seeded with six empty slots
+        when placed, so they stay empty. The shelf's world sprite does not
+        change while open (unlike a chest) — the UI dims the world anyway.
+        """
+        self._chest_container = "bookshelf"
+        self.ui.chest_rows, self.ui.chest_cols = 1, 6
+        self.ui.chest_title = "Bookshelf  (E to close)"
+        self._open_chest_tile = tile
+        self._open_chest_symbol = None
+        self._drag_wear = None
+
+        cache_key = self._bookshelf_key(tile)
+        slots = self._bookshelf_inv_cache.get(cache_key)
+        if slots is None:
+            slots = self._fresh_bookshelf_books(tile)
+        self._chest_slots = list(slots)
+
+        self.chest_open = True
+        self.sound.play_treasure()
+        self._close_inventory()
+        self.crafting_table_open = False
+        self.anvil_open = False
+        self.furnace_open = False
+
+    def _chest_accepts(self, item_name: str) -> bool:
+        """Whether a container slot may hold `item_name`: any item in a chest,
+        books only on a bookshelf."""
+        if self._chest_container == "bookshelf":
+            return item_name == "book"
+        return True
+
     def _close_chest(self):
         """
         Close the chest UI and persist its contents to cache.
@@ -6734,16 +6857,21 @@ class GamePanel:
             self._drag_src_area = None
         self._drag_wear = None
 
-        # Persist chest contents to cache
+        # Persist chest / bookshelf contents to the right cache
         if self._open_chest_tile is not None:
-            self._chest_inv_cache[self._chest_key(self._open_chest_tile)] = list(self._chest_slots)
+            if self._chest_container == "bookshelf":
+                self._bookshelf_inv_cache[self._bookshelf_key(self._open_chest_tile)] = \
+                    list(self._chest_slots)
+            else:
+                self._chest_inv_cache[self._chest_key(self._open_chest_tile)] = list(self._chest_slots)
 
-            # Restore closed-chest sprite so it is interactable again
-            if self._open_chest_tile in self.world.objects:
-                self.world.objects[self._open_chest_tile] = getattr(self, "_open_chest_symbol", "c") or "c"
-                self.world.rebuild_blocked()
+                # Restore closed-chest sprite so it is interactable again
+                if self._open_chest_tile in self.world.objects:
+                    self.world.objects[self._open_chest_tile] = getattr(self, "_open_chest_symbol", "c") or "c"
+                    self.world.rebuild_blocked()
 
         self.chest_open = False
+        self._chest_container = "chest"
         self._open_chest_tile = None
         self._open_chest_symbol = None
         self._chest_slots = []
@@ -7174,6 +7302,12 @@ class GamePanel:
         if symbol in wheat_look.FIELD and self.world is not None:
             # 3rd-stage / ripe wheat joins up with neighbouring wheat (autotiling, see wheat_look.py)
             return wheat_look.variant_for(self.world.objects, tx, ty)
+        if symbol == "Bk":
+            # Generate "Bk#<seed>#<count>" so the shelf shows its contents.
+            # Natural shelves have no cache entry yet: the count is the same
+            # deterministic roll _open_bookshelf would create.
+            seed = self._bookshelf_seed((tx, ty))
+            return f"Bk#{seed}#{self._bookshelf_book_count((tx, ty))}"
         if symbol != "Fu":
             return None
         state = self._furnace_state.get(self._wkey((tx, ty)))
@@ -7873,6 +8007,15 @@ class GamePanel:
         self._mushroom_spread_t = MUSHROOM_SPREAD_INTERVAL_S
         try_spread_mushroom(self.world.rows, self.world.objects, self.current_depth, random)
 
+    def _touches_fresh_water(self, tx: int, ty: int) -> bool:
+        """True if one of the four orthogonal neighbours is water (source or flow)."""
+        if self.world is None:
+            return False
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            if water.is_water(self.world, tx + dx, ty + dy):
+                return True
+        return False
+
     def _tick_sapling_growth(self, dt: float):
         """
         Advance every planted sapling's growth timer; once one crosses
@@ -7913,6 +8056,9 @@ class GamePanel:
                     # a young crop that lost its timer (older save): resume at the start of its stage
                     self._sapling_growth[pos] = (WHEAT_STAGES.index(sym)
                                                  * WHEAT_GROW_SECONDS / len(WHEAT_STAGES))
+                elif sym == SUGAR_STAGES[0] and pos not in self._sapling_growth:
+                    # wild/withered cane that lost its timer: assume it just sprouted
+                    self._sapling_growth[pos] = 0.0
 
         if not self._sapling_growth:
             return
@@ -7933,6 +8079,23 @@ class GamePanel:
                 stage = min(len(WHEAT_STAGES) - 1, int(elapsed / (WHEAT_GROW_SECONDS / len(WHEAT_STAGES))))
                 self.world.objects[pos] = WHEAT_STAGES[stage]
                 if stage == len(WHEAT_STAGES) - 1:
+                    ripe.append(pos)
+                continue
+            if sym in SUGAR_STAGES:
+                # Sugar cane needs its water: if the shoreline was dug away the
+                # stalk pops off (and drops its cane) exactly like a crop losing
+                # its farmland.  A tall stalk is done growing.
+                if (self.world.rows[pos[1]][pos[0]] not in SUGAR_SOIL
+                        or not self._touches_fresh_water(*pos)):
+                    uprooted.append(pos)
+                    continue
+                if sym == SUGAR_STAGES[-1]:
+                    ripe.append(pos)          # mature: nothing left to count
+                    continue
+                elapsed += dt
+                self._sapling_growth[pos] = elapsed
+                if elapsed >= SUGAR_GROW_SECONDS:
+                    self.world.objects[pos] = SUGAR_STAGES[-1]
                     ripe.append(pos)
                 continue
             if sym != "Y":
@@ -9943,8 +10106,8 @@ class GamePanel:
         "Wear inside a chest" above. Picking one up TAKES its wear onto the cursor
         (self._drag_wear); setting it down PUTS it on the destination slot.
         """
-        from dungeonscraft.ui.ui import HOTBAR_SLOTS, INV_ROWS, INV_COLS, CHEST_ROWS, CHEST_COLS
-        CHEST_SIZE = CHEST_ROWS * CHEST_COLS   # 27
+        from dungeonscraft.ui.ui import HOTBAR_SLOTS, INV_ROWS, INV_COLS
+        CHEST_SIZE = self.ui.chest_rows * self.ui.chest_cols
         KEEP = object()                        # "leave this slot's wear alone"
 
         sw = self.screen.get_width()
@@ -10014,6 +10177,12 @@ class GamePanel:
         mods    = pygame.key.get_mods()
         shifted = bool(mods & pygame.KMOD_SHIFT)
 
+        # A bookshelf only accepts books: refuse any placement/swap from the
+        # cursor into its slots. Picking items UP out of it is still allowed.
+        if (self._dragging is not None and area == "chest"
+                and not self._chest_accepts(self._dragging[0])):
+            return
+
         # ── Shift+click: quick-move to the other panel (Minecraft's rules) ──
         # chest -> player fills the hotbar right->left first, then the main
         # grid bottom-up; player -> chest fills the chest from its first slot.
@@ -10024,6 +10193,8 @@ class GamePanel:
                 name, cnt = item[0], item[1]
                 wear = self._wear_peek(area, local_idx, item)
                 dest_area = "player" if area == "chest" else "chest"
+                if dest_area == "chest" and not self._chest_accepts(name):
+                    return          # a bookshelf only takes books
 
                 if dest_area == "player":
                     if wear is None:
@@ -10203,6 +10374,11 @@ class GamePanel:
             self.inv_system.handle_drag_motion(mouse_pos)
             return
 
+        # Drag-painting is disabled while a bookshelf is open: its slots take
+        # books only, and a drag gesture across the panel is too easy to misfire.
+        if self.chest_open and self._chest_container != "chest":
+            return
+
         sw, sh = self.screen.get_width(), self.screen.get_height()
 
         if self.chest_open:
@@ -10259,6 +10435,8 @@ class GamePanel:
         if self._dragging is None:
             return
         name, cnt = self._dragging
+        if area == "chest" and not self._chest_accepts(name):
+            return          # a bookshelf only takes books
 
         if area == "chest":
             grid, i = self._chest_slots, idx
@@ -11349,6 +11527,8 @@ class GamePanel:
                         # means this won't need revisiting if/when a second
                         # viewer becomes possible later.
                         self._open_chest(mouse_tile)
+                    elif target_symbol == "Bk":
+                        self._open_bookshelf(mouse_tile)
                     elif target_symbol in ("|", "D"):
                         # Wood doors still open by hand. Iron doors ("Id"/
                         # "Io") are deliberately excluded here — they no

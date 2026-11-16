@@ -1,52 +1,78 @@
 """
 structure_art.py -- sprites for the decor that dungeon structures use
 ---------------------------------------------------------------------
-Two small objects the spritesheet has no art for, drawn in code (16x16, then
-scaled with nearest-neighbour like every other tile) so no sheet edit is needed:
+The bookshelf now uses the artist's own sprite from Tiles1:
 
-    "Bk"                      bookshelf   -- SOLID   (stronghold library)
-    "Cw0" "Cw1" "Cw2" "Cw3"   cobweb in the top-left / top-right / bottom-left /
-                              bottom-right corner of its tile -- NOT solid
-                              (mineshaft corners and dead ends)
+    (12,12)  the empty wooden shelf frame
+    (13,12)  ten 2x4-pixel book spines (5 per row), layered into the frame
 
-The worldgen picks the cobweb variant that matches the corner it sits in
-(see structures.py).  If anything goes wrong here the caller falls back to
-existing sprites, so a drawing bug can never stop the game from starting.
+A shelf holds at most six books; `bookshelf_image` composites a deterministic
+selection of spines into the dark interior strip (x=2..13, y=8..10).  The result
+is cached per (seed, count) by ObjectRegistry.
+
+Cobwebs ("Cw0".."Cw3") still have no sheet art, so they are drawn in code: one
+corner of its tile each, NOT solid.  The worldgen picks the variant that matches
+the corner it sits in (see structures.py).
+
+If anything goes wrong here the caller falls back to existing sprites, so a
+drawing bug can never stop the game from starting.
 """
 from __future__ import annotations
 
+import random
+
 import pygame
 
-BOOK_COLOURS = [
-    (150, 44, 44), (60, 92, 152), (62, 122, 72), (196, 152, 62),
-    (122, 72, 142), (170, 96, 52), (88, 88, 96),
-]
-FRAME = (112, 74, 40)
-FRAME_DARK = (72, 46, 24)
-FRAME_LIGHT = (148, 104, 60)
-BACK = (38, 26, 16)
+BOOKSHELF_CELL = (12, 12)
+BOOK_SPINES_CELL = (13, 12)
+
+# Book spines inside (13,12): five 2px-wide columns per row, two rows.
+_SPINE_X = (2, 5, 8, 11, 14)
+_SPINE_Y = (0, 5)
+_SPINE_W = 2
+_SPINE_H = 3                 # top three rows fit the shelf's 3px interior strip
+# Six slots, 2px each, fill the 12px interior strip (x=2..13) at y=8..10.
+_SLOT_X = (2, 4, 6, 8, 10, 12)
+_SHELF_Y = 8
+MAX_BOOKS = len(_SLOT_X)
+
 WEB = (232, 232, 238, 215)
 
 
-def _bookshelf(px: int) -> pygame.Surface:
-    s = pygame.Surface((16, 16), pygame.SRCALPHA)
-    s.fill(FRAME_DARK)
-    pygame.draw.rect(s, FRAME, pygame.Rect(0, 0, 16, 16), 1)
-    pygame.draw.rect(s, BACK, pygame.Rect(1, 1, 14, 14))
-    # two shelves of books (rows y=2..6 and y=9..13), plank between and below
-    for top in (2, 9):
-        x = 1
-        i = top * 3
-        while x < 15:
-            bw = 2 if (i % 3) else 1
-            bh = 5 - (i % 2)                       # slightly uneven spines
-            col = BOOK_COLOURS[i % len(BOOK_COLOURS)]
-            pygame.draw.rect(s, col, pygame.Rect(x, top + (5 - bh), bw, bh))
-            x += bw
-            i += 1
-        pygame.draw.rect(s, FRAME_LIGHT, pygame.Rect(1, top + 5, 14, 1))
-    pygame.draw.rect(s, FRAME_LIGHT, pygame.Rect(0, 0, 16, 1))
-    return pygame.transform.scale(s, (px, px))
+def _cell_native(sheet: pygame.Surface | None, col: int, row: int) -> pygame.Surface:
+    """One native 16x16 sheet cell, or a blank tile when the sheet is missing."""
+    surf = pygame.Surface((16, 16), pygame.SRCALPHA)
+    if sheet is not None:
+        surf.blit(sheet, (0, 0), pygame.Rect(col * 16, row * 16, 16, 16))
+    return surf
+
+
+def _spine_sprites(sheet: pygame.Surface | None) -> list[pygame.Surface]:
+    """The ten native 2x3 spine crops, row-major."""
+    out: list[pygame.Surface] = []
+    for sy in _SPINE_Y:
+        for sx in _SPINE_X:
+            spine = pygame.Surface((_SPINE_W, _SPINE_H), pygame.SRCALPHA)
+            if sheet is not None:
+                spine.blit(sheet, (0, 0), pygame.Rect(
+                    BOOK_SPINES_CELL[0] * 16 + sx,
+                    BOOK_SPINES_CELL[1] * 16 + sy,
+                    _SPINE_W, _SPINE_H))
+            out.append(spine)
+    return out
+
+
+def bookshelf_image(sheet: pygame.Surface | None, px: int,
+                    seed: int = 0, count: int = 0) -> pygame.Surface:
+    """The shelf frame with `count` (0..6) deterministic book spines in it."""
+    frame = _cell_native(sheet, *BOOKSHELF_CELL)
+    count = max(0, min(MAX_BOOKS, int(count)))
+    if count and sheet is not None:
+        spines = _spine_sprites(sheet)
+        rnd = random.Random(int(seed) & 0x7FFFFFFF)
+        for i in range(count):
+            frame.blit(spines[rnd.randrange(len(spines))], (_SLOT_X[i], _SHELF_Y))
+    return pygame.transform.scale(frame, (px, px))
 
 
 def _cobweb(px: int, corner: int) -> pygame.Surface:
@@ -66,9 +92,9 @@ def _cobweb(px: int, corner: int) -> pygame.Surface:
     return pygame.transform.scale(s, (px, px))
 
 
-def build_structure_images(tile_px: int) -> dict:
+def build_structure_images(tile_px: int, sheet: pygame.Surface | None = None) -> dict:
     """{symbol: Surface} for the objects above, scaled to `tile_px`."""
-    imgs = {"Bk": _bookshelf(tile_px)}
+    imgs = {"Bk": bookshelf_image(sheet, tile_px)}
     for c in range(4):
         imgs[f"Cw{c}"] = _cobweb(tile_px, c)
     return imgs

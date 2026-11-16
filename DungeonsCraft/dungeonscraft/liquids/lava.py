@@ -59,9 +59,10 @@ MAX_FLOW = 3
 _N4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
 _N8 = _N4 + ((1, 1), (1, -1), (-1, 1), (-1, -1))
 
-# Spritesheet cells we paint ourselves (both were empty in DungeonsCraft_Tiles1.png)
-LAVA_CELL = (12, 12)
-OBSIDIAN_CELL = (7, 5)    # drawn in Tiles1 (c7,r5); lava.paint_art only fills it if it is empty
+# Lava has no spritesheet cell: it is generated from lava_grid() (the sheet cell that
+# used to hold it, (12,12), is now the bookshelf).  Obsidian is drawn in Tiles1 (c7,r5);
+# lava.paint_art only fills it if that cell is empty.
+OBSIDIAN_CELL = (7, 5)
 
 # ── tuning ────────────────────────────────────────────────────────────────
 STEP = 1.5                  # seconds per flow step (Minecraft: 1.5 s in the Overworld)
@@ -644,6 +645,22 @@ def lava_grid():
     return g
 
 
+def lava_grid_rgba():
+    """lava_grid() with an opaque alpha byte, ready for the shore composer."""
+    return [[px + (255,) for px in row] for row in lava_grid()]
+
+
+def lava_surface(tile_px: int) -> "pygame.Surface":
+    """The generated lava tile as a scaled pygame Surface (no sheet cell needed)."""
+    raw = pygame.Surface((16, 16), pygame.SRCALPHA)
+    for y, row in enumerate(lava_grid()):
+        for x, rgb in enumerate(row):
+            raw.set_at((x, y), rgb + (255,))
+    if tile_px != 16:
+        raw = pygame.transform.scale(raw, (tile_px, tile_px))
+    return raw
+
+
 def obsidian_grid():
     rnd = random.Random(77)
     base, mid, hi, spark = (24, 12, 40), (44, 22, 72), (74, 40, 118), (132, 92, 186)
@@ -661,11 +678,14 @@ def _paint(sheet, cell, grid):
 
 
 def paint_art(sheet) -> None:
-    """Draw the lava + obsidian tiles into free cells of the loaded spritesheet
+    """Draw the obsidian tile into a free cell of the loaded spritesheet
     (in memory only; the PNG file is never touched).  Skips a cell that already
-    has art, so an artist can later draw their own into the PNG."""
+    has art, so an artist can later draw their own into the PNG.
+
+    Lava is NOT painted into the sheet any more -- its old cell (12,12) is the
+    bookshelf sprite now.  Lava comes from lava_grid()/lava_surface()."""
     if sheet is None:
         return
-    for cell, grid in ((LAVA_CELL, lava_grid()), (OBSIDIAN_CELL, obsidian_grid())):
+    for cell, grid in ((OBSIDIAN_CELL, obsidian_grid()),):
         if sheet.get_at((cell[0] * 16 + 8, cell[1] * 16 + 8)).a == 0:
             _paint(sheet, cell, grid)
