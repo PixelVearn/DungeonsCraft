@@ -5789,7 +5789,12 @@ class GamePanel:
 
     def _draw_player_swing_fx(self):
         """The crescent the player's swing leaves, aimed along the exact swing angle (the sprite
-        only has 4 directions, so without this a diagonal swing would not read as one)."""
+        only has 4 directions, so without this a diagonal swing would not read as one).
+
+        Debug-only (F3 + F3+A, like the attack hitbox): it is the hit sector drawn as a white
+        shape, which is too noisy to look at during normal play."""
+        if not (self.debug.active and self.debug.show_attack_box):
+            return
         p = self.player
         if not p.attacking or p.dying:
             return

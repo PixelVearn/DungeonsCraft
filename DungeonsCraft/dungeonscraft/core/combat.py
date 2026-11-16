@@ -27,10 +27,11 @@ import pygame
 PLAYER_ATTACK_REACH_TILES = 1.4
 PLAYER_ATTACK_ARC_DEGREES = 100.0
 
-# The aim arrow that circles the player (rendering/combat_fx.py).
-AIM_ARROW_ORBIT_TILES = 1.0        # distance from the player's torso to the middle of the arrow
-AIM_ARROW_LENGTH_TILES = 0.55
-AIM_ARROW_WIDTH_TILES = 0.48
+# The aim arrow that circles the player (rendering/combat_fx.py). Sizes are in art pixels
+# (16 per tile), rounded by combat_fx, and drawn as a chunky pixel-art arrowhead.
+AIM_ARROW_ORBIT_TILES = 1.1        # distance from the player's torso to the middle of the arrow
+AIM_ARROW_LENGTH_TILES = 0.8
+AIM_ARROW_WIDTH_TILES = 0.7
 
 # Monsters show where a swing is about to land while they wind up (a red wedge on the ground),
 # so a swing in ANY direction can still be read and dodged.

@@ -7,8 +7,9 @@ Drawing for the free-aim combat (see core/combat.py):
 * draw_swing_arc   the crescent a swing leaves behind, in whatever direction it was aimed
 * draw_telegraph   the red wedge a monster shows on the ground while it winds up a swing
 
-All of them take SCREEN coordinates (world position minus the camera offset) and draw with
-plain polygons on a small per-shape alpha surface, so they work at every display scale.
+All of them take SCREEN coordinates (world position minus the camera offset). The aim arrow is
+built on the game's art-pixel grid so it stays crisp and blocky at every display scale; the
+swing arc and telegraph are plain polygons on a small per-shape alpha surface.
 """
 from __future__ import annotations
 
@@ -21,9 +22,12 @@ from dungeonscraft.core.combat import (
     sector_polygon, unit,
 )
 
-_ARROW_READY = (255, 255, 255, 235)
-_ARROW_BUSY = (255, 120, 110, 220)          # swing on cooldown / out of energy
-_ARROW_EDGE = (24, 20, 34, 235)
+_ARROW_READY = (246, 246, 240, 255)         # warm white, like a pixel cursor
+_ARROW_BUSY = (238, 112, 96, 255)           # swing on cooldown / out of energy
+_ARROW_EDGE = (22, 18, 30, 255)
+
+_BASE_TILE_ART = 16                         # one tile = 16 art pixels
+_ARROW_CACHE: dict = {}                     # (angle bucket, ready) -> 1px-per-art-pixel sprite
 
 PLAYER_SWING_COLOR = (255, 255, 255)
 ENEMY_SWING_COLOR = (255, 130, 90)
@@ -53,19 +57,83 @@ def _blit_poly(screen: pygame.Surface, pts, fill=None, outline=None, width: int 
     screen.blit(surf, (x0, y0))
 
 
-def aim_arrow_points(center, angle: float, tile_size: int, kick: float = 0.0) -> list:
-    """The four corners (tip, right wing, notch, left wing) of the aim arrow."""
-    u = unit(angle)
-    p = pygame.Vector2(-u.y, u.x)
-    ts = float(tile_size)
-    orbit = (AIM_ARROW_ORBIT_TILES + 0.12 * kick) * ts
-    length = AIM_ARROW_LENGTH_TILES * ts
-    width = AIM_ARROW_WIDTH_TILES * ts
-    c = pygame.Vector2(center)
-    tip = c + u * (orbit + length / 2)
-    back = c + u * (orbit - length / 2)
-    notch = c + u * (orbit - length / 2 + length * 0.38)
-    return [tip, back - p * (width / 2), notch, back + p * (width / 2)]
+def _point_in_poly(x: float, y: float, pts) -> bool:
+    """Ray-cast test used to rasterise the arrow on the art-pixel grid."""
+    inside = False
+    n = len(pts)
+    j = n - 1
+    for i in range(n):
+        xi, yi = pts[i]
+        xj, yj = pts[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def _arrow_sprite(angle: float, ready: bool) -> pygame.Surface:
+    """A chunky pixel-art arrow pointing along `angle`, one surface pixel per art pixel.
+
+    It is rasterised on the game's own pixel grid (16 art pixels per tile) by sampling each
+    art-pixel cell against the arrow polygon, so rotated arrows keep the same thickness and
+    blocky edges instead of turning into thin, ragged lines like a rotated tiny bitmap would.
+    The result is rotated in 3-degree buckets and cached.
+    """
+    bucket = int(round(math.degrees(angle) / 3.0)) % 120
+    key = (bucket, bool(ready))
+    cached = _ARROW_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    a = math.radians(bucket * 3.0)
+    ux, uy = math.cos(a), math.sin(a)          # arrow direction (tip)
+
+    # Arrow geometry in local art pixels: along the arrow is local x, across it is local y.
+    length = max(7, int(round(AIM_ARROW_LENGTH_TILES * _BASE_TILE_ART)))
+    width = max(7, int(round(AIM_ARROW_WIDTH_TILES * _BASE_TILE_ART)))
+    if width % 2 == 0:
+        width += 1
+    tip = (length / 2.0, 0.0)
+    upper = (-length / 2.0, -width / 2.0)
+    notch = (-length / 2.0 + length * 0.30, 0.0)
+    lower = (-length / 2.0, width / 2.0)
+    pts = (tip, upper, notch, lower)
+
+    radius = int(math.ceil(math.hypot(length, width) / 2.0)) + 2   # fits any rotation + outline
+    size = radius * 2 + 1
+    fill = _ARROW_READY if ready else _ARROW_BUSY
+    ss = 3                                       # supersamples per art pixel (edge coverage)
+
+    body = [[False] * size for _ in range(size)]
+    for j in range(size):
+        for i in range(size):
+            hits = 0
+            for sy in range(ss):
+                for sx in range(ss):
+                    px = (i - radius) + (sx + 0.5) / ss - 0.5
+                    py = (j - radius) + (sy + 0.5) / ss - 0.5
+                    local_x = px * ux + py * uy
+                    local_y = -px * uy + py * ux
+                    if _point_in_poly(local_x, local_y, pts):
+                        hits += 1
+            body[j][i] = hits * 2 >= ss * ss
+
+    surf = pygame.Surface((size, size), pygame.SRCALPHA)
+    for y in range(size):
+        for x in range(size):
+            if body[y][x]:
+                surf.set_at((x, y), fill)
+                continue
+            # 1 art-pixel outline (8-neighbour dilation), so it never has gaps
+            edge = any(
+                0 <= x + dx < size and 0 <= y + dy < size and body[y + dy][x + dx]
+                for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+            )
+            if edge:
+                surf.set_at((x, y), _ARROW_EDGE)
+
+    _ARROW_CACHE[key] = surf
+    return surf
 
 
 def draw_aim_arrow(screen: pygame.Surface, center, angle: float, tile_size: int,
@@ -75,12 +143,19 @@ def draw_aim_arrow(screen: pygame.Surface, center, angle: float, tile_size: int,
     `ready` False tints it red (swing on cooldown / no energy); `kick` (0..1) pushes it a little
     outward, used for the instant of a swing.
     """
-    pts = aim_arrow_points(center, angle, tile_size, kick)
-    # the dark edge is the same shape drawn a little bigger underneath, so it never eats the fill
-    mid = pygame.Vector2(sum(p.x for p in pts) / 4, sum(p.y for p in pts) / 4)
-    grow = 1.0 + 1.8 / max(6.0, AIM_ARROW_LENGTH_TILES * tile_size)
-    _blit_poly(screen, [mid + (p - mid) * grow for p in pts], fill=_ARROW_EDGE)
-    _blit_poly(screen, pts, fill=_ARROW_READY if ready else _ARROW_BUSY)
+    art = max(1, int(round(tile_size / _BASE_TILE_ART)))     # screen pixels per art pixel
+    base = _arrow_sprite(angle, ready)
+    img = pygame.transform.scale(base, (base.get_width() * art,
+                                        base.get_height() * art))
+
+    u = unit(angle)
+    orbit = (AIM_ARROW_ORBIT_TILES + 0.12 * kick) * float(tile_size)
+    cx = center[0] + u.x * orbit
+    cy = center[1] + u.y * orbit
+    # Snap to the art-pixel grid so every pixel of the arrow stays a clean square.
+    left = int(round((cx - img.get_width() / 2.0) / art)) * art
+    top = int(round((cy - img.get_height() / 2.0) / art)) * art
+    screen.blit(img, (left, top))
 
 
 def draw_swing_arc(screen: pygame.Surface, origin, angle: float, radius: float, arc: float,
