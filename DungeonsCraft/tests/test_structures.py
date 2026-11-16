@@ -37,9 +37,53 @@ def test_dungeon_torches_are_wall_mounted():
             floor += sum(1 for sym in chunk.objects.values() if sym in ("L", "Lv"))
             for (x, y), sym in chunk.wall_torches.items():
                 assert sym in ("L", "Lv")
-                assert chunk.rows[y][x] in ("#", "S", "Q")
+                # A wall is either a natural wall tile or a placed wall block
+                # (strongholds mount theirs on smooth-stone "Wm" posts).
+                assert (chunk.rows[y][x] in ("#", "S", "Q")
+                        or chunk.objects.get((x, y)) in ("Wr", "Ws", "Ww", "Wm", "Wo"))
     assert wall > 0
     assert wall > floor        # most torches found a wall; only the odd one had none
+
+
+def test_wall_objects_and_distant_walls_are_valid_mounts():
+    """A smooth-stone post counts as a wall, and a torch that starts a tile
+    away from the nearest wall still ends up mounted (never left on the
+    floor) — that was the stronghold bug."""
+    from dungeonscraft.worldgen.dungeon_generator import _mount_wall_objects
+
+    rows = ["#########"] + ["#.....#.#"] * 5 + ["#########"]
+
+    # Torch beside a placed smooth-stone wall block ("Wm"): mounts on it.
+    objects = {(3, 3): "L", (2, 3): "Wm"}
+    mounted = _mount_wall_objects(rows, objects)
+    assert mounted == {(2, 3): "L"}
+    assert (3, 3) not in objects
+
+    # Torch in the middle of the floor, more than one tile from the wall
+    # column at x=6: still mounted instead of being left on the ground.
+    objects = {(3, 3): "L"}
+    mounted = _mount_wall_objects(rows, objects)
+    assert list(mounted.values()) == ["L"]
+    (mx, my), = mounted
+    assert rows[my][mx] == "#"
+    assert (3, 3) not in objects
+
+
+def test_relocated_lever_keeps_its_door():
+    """A lever moved for wall-mounting must still toggle the same iron door."""
+    from dungeonscraft.worldgen.dungeon_generator import (
+        _mount_wall_objects,
+        _nearest_iron_door,
+    )
+
+    rows = ["#########"] + ["#.....#.#"] * 5 + ["#########"]
+    objects = {(3, 3): "Lv", (3, 4): "Id"}
+    before = _nearest_iron_door(objects, (3, 3))
+    mounted = _mount_wall_objects(rows, objects)
+    assert mounted, "lever was not mounted"
+    (lx, ly), sym = next(iter(mounted.items()))
+    assert sym == "Lv"
+    assert _nearest_iron_door(objects, (lx, ly)) == before
 
 
 def test_sugar_cane_generates_beside_fresh_water():

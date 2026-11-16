@@ -3714,6 +3714,12 @@ class GamePanel:
                     self._record_tile_edit(tx, ty, "M")
             self._object_hp.pop(wkey, None)
             self._object_hit_ms.pop(wkey, None)
+            # A torch/lever/sign mounted on this wall pops off with it — the
+            # wall it hung on is gone (same rule lava already follows). This
+            # also covers placed wall blocks ("Wm" stronghold posts), which
+            # worldgen now uses for dungeon torches.
+            if is_wall:
+                self._drop_wall_mount(pos)
             # Breaking a furnace with something still inside gives all of
             # it back too — input, fuel, AND output — same as Minecraft
             # spilling a furnace's contents when it's mined. They pop out
@@ -3821,9 +3827,6 @@ class GamePanel:
             if kind == "wheat_ripe":
                 # A harvest gives the wheat itself PLUS seeds to replant (BREAK_DROPS has the wheat).
                 self._spawn_item_drop("wheat_seeds", random.randint(1, 3), cx, cy)
-            if kind == "sugar_ripe" and random.random() < 0.5:
-                # A tall stalk sometimes gives one extra cane on top of BREAK_DROPS' 1.
-                self._spawn_item_drop("sugar_cane", 1, cx, cy)
             if kind == "tree":
                 # Trees also drop 1-3 saplings on top of their normal
                 # wood drop — separate _spawn_item_drop call (not baked
@@ -6826,10 +6829,15 @@ class GamePanel:
         slots = self._bookshelf_inv_cache.get(cache_key)
         if slots is None:
             slots = self._fresh_bookshelf_books(tile)
+        slots = self._normalize_bookshelf_slots(tile, slots)
+        # Persist the normalized (one book per slot) layout right away so the
+        # cached copy and what the shelf will spill on break agree.
+        self._bookshelf_inv_cache[cache_key] = list(slots)
         self._chest_slots = list(slots)
 
         self.chest_open = True
-        self.sound.play_treasure()
+        # No chest-opening fanfare here: a shelf is not treasure, and the
+        # jingle made it feel like one even though it holds ordinary books.
         self._close_inventory()
         self.crafting_table_open = False
         self.anvil_open = False
@@ -6841,6 +6849,47 @@ class GamePanel:
         if self._chest_container == "bookshelf":
             return item_name == "book"
         return True
+
+    def _chest_slot_cap(self, item_name: str) -> int:
+        """How many of `item_name` one slot of the open container may hold.
+
+        A chest uses the normal per-item stack limit; a bookshelf holds
+        exactly ONE book per slot, because each slot is one visible book
+        spine on the shelf (see structure_art.bookshelf_image)."""
+        if self._chest_container == "bookshelf":
+            return 1
+        return crafting.stack_limit_for(item_name)
+
+    def _normalize_bookshelf_slots(self, tile: tuple[int, int], slots: list) -> list:
+        """Enforce one book per shelf slot.
+
+        Shelves written before the per-slot cap existed (older saves, or a
+        cache filled by the previous build) may hold a whole book stack in a
+        single slot. Split those across the six slots; anything that no
+        longer fits spills onto the ground at the shelf so nothing is lost.
+        """
+        normalized: list = [None] * 6
+        leftover: list = []
+        for slot in list(slots)[:6]:
+            if not slot:
+                continue
+            name, count = slot[0], int(slot[1])
+            wear = slot[2] if len(slot) > 2 else None
+            for _ in range(max(1, count)):
+                single = (name, 1, wear) if wear is not None else (name, 1)
+                try:
+                    idx = normalized.index(None)
+                except ValueError:
+                    leftover.append(single)
+                    continue
+                normalized[idx] = single
+        if leftover:
+            ts = self.tile_size
+            cx = tile[0] * ts + ts // 2
+            cy = tile[1] * ts + ts // 2
+            for item in leftover:
+                self._spawn_item_drop(item[0], 1, cx, cy)
+        return normalized
 
     def _close_chest(self):
         """
@@ -10223,7 +10272,7 @@ class GamePanel:
                                 break
                         # else: chest full -- leave the item where it is
                     else:
-                        cap = crafting.stack_limit_for(name)
+                        cap = self._chest_slot_cap(name)
                         remaining = cnt
                         for ci in range(len(self._chest_slots)):
                             if remaining <= 0:
@@ -10277,8 +10326,11 @@ class GamePanel:
                     pass  # a worn item on either side never merges — refuse
                 elif target is None or target[0] == name:
                     was_empty = target is None
-                    # Merge stacks, respecting the per-item cap
-                    new_target, leftover = crafting.merge_stack(target, name, cnt)
+                    # Merge stacks, respecting the per-item cap (and the
+                    # shelf's one-book-per-slot cap when one is open)
+                    new_target, leftover = crafting.merge_stack(
+                        target, name, cnt,
+                        cap=self._chest_slot_cap(name) if area == "chest" else None)
                     _set(area, local_idx, new_target, self._drag_wear if was_empty else None)
                     if leftover > 0:
                         self._dragging      = (name, leftover)
@@ -10316,7 +10368,9 @@ class GamePanel:
                     pass  # a worn item on either side never merges — refuse
                 elif target is None or target[0] == name:
                     was_empty = target is None
-                    new_target, unplaced = crafting.merge_stack(target, name, 1)
+                    new_target, unplaced = crafting.merge_stack(
+                        target, name, 1,
+                        cap=self._chest_slot_cap(name) if area == "chest" else None)
                     if unplaced == 0:
                         _set(area, local_idx, new_target, self._drag_wear if was_empty else None)
                         remaining = cnt - 1
@@ -10462,7 +10516,9 @@ class GamePanel:
         was_empty = target is None
         prior_src = (self._drag_src if self._drag_src_area == "player"
                      and area == "player" else None)
-        new_target, unplaced = crafting.merge_stack(target, name, 1)
+        new_target, unplaced = crafting.merge_stack(
+            target, name, 1,
+            cap=self._chest_slot_cap(name) if area == "chest" else None)
         if unplaced != 0:
             return
         grid[i] = new_target

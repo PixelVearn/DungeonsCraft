@@ -74,35 +74,98 @@ def _structure_slot(cx: int, cy: int, world_seed: int, salt: int, radius: int) -
 # ---------------------------------------------------------------------------
 # Dungeon structures place their torches/levers as free-standing objects on
 # the floor.  In this game (and in Minecraft) a torch or lever belongs ON a
-# wall, so after the chunk is fully carved this moves each one onto an
-# adjacent solid wall tile, where world.wall_torches draws it flush against
-# the wall.  If no wall touches the tile it stays a free-standing object --
-# that is the existing fallback, not an error.
-_WALL_MOUNT_CHARS = ("#", "S", "Q")   # rock / explicit stone / obsidian
+# wall, so after the chunk is fully carved this moves each one onto a nearby
+# solid wall tile, where world.wall_torches draws it flush against the wall.
+#
+# A wall is either a natural wall tile OR a placed wall OBJECT: strongholds
+# build their halls out of smooth-stone blocks ("Wm"), and torch spots sit
+# one tile in front of those posts, so without this the stronghold torches
+# were left lying on the floor even though there was a wall right beside
+# them.  The search starts at the adjacent ring and widens a little when a
+# post already carries a torch; if still nothing is found the object stays
+# free-standing -- that is the existing fallback, not an error.
+_WALL_MOUNT_CHARS = ("#", "S", "Q")                     # rock / stone / obsidian
+_WALL_MOUNT_OBJECTS = ("Wr", "Ws", "Ww", "Wm", "Wo")    # placed wall blocks
+_WALL_MOUNT_SEARCH = 3                                  # max Chebyshev ring
+
+# Lever <-> iron door search radius, mirroring
+# game_panel.GamePanel.LEVER_DOOR_SEARCH_RADIUS: relocating a lever must
+# never hand it to a different door than the one it was carved beside.
+_LEVER_DOOR_RADIUS = 3
+
+
+def _nearest_iron_door(objects: dict, pos: tuple, radius: int = _LEVER_DOOR_RADIUS):
+    """The iron door a lever at `pos` would toggle.
+
+    Same rule as game_panel._interact_lever: nearest by squared distance,
+    only inside the (2*radius+1) square, with the tile coordinate as the
+    deterministic tie-break.  Returns None when no door is in range.
+    """
+    lx, ly = pos
+    best_tile, best_dist = None, None
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            if dx == 0 and dy == 0:
+                continue
+            tile = (lx + dx, ly + dy)
+            if objects.get(tile) not in ("Id", "Io"):
+                continue
+            dist = dx * dx + dy * dy
+            if best_dist is None or dist < best_dist or (dist == best_dist and tile < best_tile):
+                best_tile, best_dist = tile, dist
+    return best_tile
 
 
 def _mount_wall_objects(rows: list[str], objects: dict) -> dict:
-    """Move "L"/"Lv" objects onto an adjacent wall tile; return wall_torches."""
+    """Move "L"/"Lv" objects onto a nearby wall tile; return wall_torches."""
     wall_torches: dict[tuple[int, int], str] = {}
     if not rows:
         return wall_torches
     w, h = len(rows[0]), len(rows)
+
+    def is_wall(tile: tuple[int, int]) -> bool:
+        x, y = tile
+        # Keep mounts off the chunk's outer border: save/load only carries
+        # interior tiles (see game_panel's chunk torch extraction), so a
+        # torch mounted at x=0 would silently vanish on the next reload.
+        if not (1 <= x <= w - 2 and 1 <= y <= h - 2):
+            return False
+        return (rows[y][x] in _WALL_MOUNT_CHARS
+                or objects.get(tile) in _WALL_MOUNT_OBJECTS)
+
+    def free_wall(tile: tuple[int, int]) -> bool:
+        return tile not in wall_torches and is_wall(tile)
+
+    # Adjacent ring first (wall above reads best, then the sides, then
+    # below, then the diagonals), then widening rings nearest-first.
+    adjacent = ((0, -1), (-1, 0), (1, 0), (0, 1),
+                (-1, -1), (1, -1), (-1, 1), (1, 1))
+
     for pos, sym in list(objects.items()):
         if sym not in ("L", "Lv"):
             continue
         x, y = pos
+
+        candidates: list[tuple[int, int]] = [(x + dx, y + dy) for dx, dy in adjacent]
+        for r in range(2, _WALL_MOUNT_SEARCH + 1):
+            ring = [(x + dx, y + dy)
+                    for dy in range(-r, r + 1)
+                    for dx in range(-r, r + 1)
+                    if max(abs(dx), abs(dy)) == r]
+            ring.sort(key=lambda p: (abs(p[0] - x) + abs(p[1] - y), p))
+            candidates.extend(ring)
+
+        # A lever must keep toggling the door it was carved beside.
+        original_door = _nearest_iron_door(objects, pos) if sym == "Lv" else None
+
         target = None
-        # Preference order: the wall above first (that is where the sprite's
-        # bracket reads best), then left/right, then below.
-        for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
-            wx, wy = x + dx, y + dy
-            if not (0 <= wx < w and 0 <= wy < h):
+        for tile in candidates:
+            if not free_wall(tile):
                 continue
-            if rows[wy][wx] not in _WALL_MOUNT_CHARS:
+            if (sym == "Lv" and original_door is not None
+                    and _nearest_iron_door(objects, tile) != original_door):
                 continue
-            if (wx, wy) in wall_torches:
-                continue
-            target = (wx, wy)
+            target = tile
             break
         if target is None:
             continue

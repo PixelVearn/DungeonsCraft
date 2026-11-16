@@ -105,12 +105,17 @@ def stack_limit_for(item_name: str) -> int:
     return DEFAULT_STACK_LIMIT
 
 
-def merge_stack(target, name: str, cnt: int):
+def merge_stack(target, name: str, cnt: int, cap: int | None = None):
     """
     Merge `cnt` of `name` (the item currently held/dragged) onto
     `target` (whatever's already in the destination slot, or None),
     respecting stack_limit_for so tools/armor never combine past 1 and
     regular items never exceed 64.
+
+    `cap` overrides that per-item limit when a particular *slot* holds
+    less than the item normally stacks to — a bookshelf slot holds one
+    book even though books stack to 64 in a chest. None keeps the
+    normal per-item limit.
 
     Returns (new_target, leftover_in_hand):
       - new_target: what the destination slot should become
@@ -133,7 +138,7 @@ def merge_stack(target, name: str, cnt: int):
     why this lives here as a plain function rather than being owned by
     either of those two.
     """
-    cap = stack_limit_for(name)
+    cap = stack_limit_for(name) if cap is None else cap
     if target is None:
         take = min(cap, cnt)
         new_target = (name, take) if take > 0 else None

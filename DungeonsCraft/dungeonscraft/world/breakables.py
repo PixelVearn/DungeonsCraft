@@ -47,8 +47,8 @@ single hit, both the free-standing ("Sg") and wall-mounted ("Sw")
 forms — see _DECOR_KIND.
 
 Sugar cane ("Sc1" short / "Sc2" tall, see game_panel.SUGAR_STAGES) is a
-one-hit plant like wheat: a short stalk gives its cane back, a tall one
-sometimes gives a second piece.  It is not solid and drops itself.
+one-hit plant like wheat: a short stalk gives its cane back, a fully grown
+one always gives three.  It is not solid and drops itself.
 """
 
 from __future__ import annotations
@@ -140,8 +140,8 @@ _SAPLING_KIND = {"Y": "sapling_planted"}
 # Wheat crop (see game_panel._tick_sapling_growth): stages 1-3 are still growing (breaking one just
 # gives the seed back), stage 4 is ripe (wheat + seeds).  Not solid, 1 hit like any plant.
 _WHEAT_KIND = {"Wh1": "wheat_young", "Wh2": "wheat_young", "Wh3": "wheat_young", "Wh4": "wheat_ripe"}
-# Sugar cane (see game_panel.SUGAR_STAGES): the short stalk gives its cane back, the tall one
-# gives a little extra (rolled in _hit_breakable_objects, same idea as the tree's wood bonus).
+# Sugar cane (see game_panel.SUGAR_STAGES): a short stalk gives its cane back, a fully
+# grown one always gives three (see BREAK_DROPS below).
 _SUGAR_KIND = {"Sc1": "sugar_young", "Sc2": "sugar_ripe"}
 # "|" is the CLOSED door only — same reasoning as chest: you can't attack
 # while a door is being toggled, and breaking an open door doesn't make
@@ -627,7 +627,7 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "wheat_young": ("wheat_seeds", 1),
     "wheat_ripe": ("wheat", 1),      # + 1-3 seeds, rolled in game_panel
     "sugar_young": ("sugar_cane", 1),
-    "sugar_ripe": ("sugar_cane", 1),  # + 0-1 extra cane, rolled in game_panel
+    "sugar_ripe": ("sugar_cane", 3),   # a fully grown stalk always gives 3
     "lever": ("lever", 1),
     "bell": ("bell", 1),
     "fence": ("fence", 1),
