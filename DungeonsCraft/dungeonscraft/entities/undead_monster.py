@@ -35,9 +35,10 @@ class Undead(MeleeMonster):
     # In the left/right art the slash arc is already on screen from the very
     # first frame, but the hit used to wait for frame 2 (0.30s) -- so the sword
     # visibly swung and only then did it hurt. Land it shortly after the swing
-    # starts for sideways swings. Up/down art shows its arc on frame 2, so those
-    # already line up and keep the default.
+    # starts for sideways swings (a swing aimed nearest to left / right). Up/down art
+    # shows its arc on frame 2, so those already line up and keep the default.
     ATTACK_HIT_START = {"left": 0.10, "right": 0.10}
-    # Its weapon is long: it reaches further sideways than up or down.
+    # Its weapon is long: it reaches further sideways than up or down, and sweeps a wide arc
+    # (a 70 degree slice aimed straight at its target, from any angle -- see melee_monster.py).
     ATTACK_REACH_TILES = {"down": 0.62, "up": 0.90, "left": 0.82, "right": 0.82}
-    ATTACK_WIDTH_TILES = 0.70
+    ATTACK_ARC_DEGREES = 70.0

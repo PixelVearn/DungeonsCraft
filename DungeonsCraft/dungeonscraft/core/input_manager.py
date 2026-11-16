@@ -324,6 +324,19 @@ class InputManager:
         angle = math.degrees(math.atan2(dy, dx))
         return angle_to_dir(angle)
 
+    def mouse_aim_angle(self, pivot: tuple[float, float]) -> Optional[float]:
+        """
+        Free aim: the exact angle (radians, SCREEN space: 0 = right, pi/2 = down) from `pivot`
+        (the player's torso, in screen pixels) to the mouse cursor -- every direction, diagonals
+        included. None when the cursor sits exactly on the pivot (keep the old aim).
+        Use core.combat.facing_from_angle() to get the 4-way sprite direction from it.
+        """
+        dx = self._mouse_pos[0] - pivot[0]
+        dy = self._mouse_pos[1] - pivot[1]
+        if dx == 0 and dy == 0:
+            return None
+        return math.atan2(dy, dx)
+
     def mouse_pos(self) -> tuple[int, int]:
         return self._mouse_pos
 

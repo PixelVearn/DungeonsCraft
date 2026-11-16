@@ -142,6 +142,7 @@ class Elf(MeleeMonster):
     ATTACK_FRAME_TIMES = (0.24, 0.10, 0.16)
     ATTACK_COOLDOWN = 0.70
     ATTACK_REACH_TILES = {"down": 0.50, "up": 0.84, "left": 0.51, "right": 0.51}
+    ATTACK_ARC_DEGREES = 60.0
 
     # An elf that sees a fellow elf get hurt (within this many tiles, with a
     # clear line of sight) takes the player's side-eye personally.
@@ -342,7 +343,8 @@ class VillagerElf(Elf):
     # pause). Civilians never attack, so only guards ever use these.
     ATTACK_FRAME_TIMES = (0.09, 0.07, 0.09)
     ATTACK_COOLDOWN = 0.28
-    STRIKE_ALIGN_TILES = 0.5       # forgiving aim: a slime a bit off-line is still struck
+    ATTACK_ARC_DEGREES = 80.0      # forgiving aim: a dagger jab aimed straight at the mob, from any angle
+    SHOW_TELEGRAPH = False         # the jab is too quick (0.09 s wind-up) for a wedge to be readable
     GUARD_DAMAGE = 3               # a dagger jab: one hit kills a slime (3 HP), two kill an undead (5 HP)
     # Guards wear a full iron set (15 armour points).  A monster's hit goes through the game's real
     # armour formula (crafting.apply_armor_reduction, the one the player's armour uses): an undead's
@@ -1772,7 +1774,7 @@ class VillagerElf(Elf):
             self.mode = "fight"
             self._care = None
             return self._guard_fight_step(target, dt, tile_w, tile_h, blocked, reach, others)
-        self._slot_side = None          # fight over: the next one picks its side afresh
+        self._slot_angle = None         # fight over: the next one picks its spot afresh
 
         # The village bell rang: every guard (even a sleeping one) goes hunting --
         # threats in sight were already handled first, above.
@@ -2281,12 +2283,12 @@ class VillagerElf(Elf):
         the mob never stood still, so the guard dithered at every boundary and walked into
         the mob instead of beside it.
 
-        Now it uses the same positioning code the monsters use (MeleeMonster._chase): pick ONE
-        side of the mob (kept until another is clearly better), walk to the spot on that side
-        that is lined up for a dagger jab, stop and face the mob, swing when ready; if the
-        other guard already holds that side, take another; never cut through the mob to
-        reach its far side -- circle round it. A shove or a hop just changes the spot slightly
-        and the guard glides to the new one.
+        Now it uses the same positioning code the monsters use (MeleeMonster._chase): claim ONE
+        spot on the ring round the mob (kept until it is taken), walk to it, stop and face the
+        mob, swing when ready -- the jab is aimed at the exact angle to the mob, so it lands from
+        any side, diagonals included; if the other guard already holds that spot, take a free one
+        further round; never cut through the mob to reach its far side. A shove or a hop just
+        changes the spot slightly and the guard glides to the new one.
         """
         ts = self.tile_size
         if self.attacking:                      # mid-swing: facing and feet are locked
@@ -2307,39 +2309,19 @@ class VillagerElf(Elf):
         move = self._chase(dt, target.rect, to_t, to_t.length(), tile_w, tile_h, blocked, None, others)
         return move, (self.GUARD_APPROACH_MUL if move.length_squared() > 0 else 1.0)
 
-    def _strike_direction(self, target_rect, to_target):
-        """Which way to jab. Same rule as the monsters', except a guard that is already facing
-        a direction from which it can still hit keeps that facing. Near a 45 degree diagonal
-        (a hopping slime) the plain rule flips left <-> up from one frame to the next while
-        the guard waits out its cooldown: a visibly vibrating guard."""
-        if self.is_guard and self.direction in ("left", "right", "up", "down"):
-            cur = self.direction
-            on_side = ((cur == "right" and to_target.x > 0) or (cur == "left" and to_target.x < 0)
-                       or (cur == "down" and to_target.y > 0) or (cur == "up" and to_target.y < 0))
-            if on_side:
-                off_axis = abs(to_target.y) if cur in ("left", "right") else abs(to_target.x)
-                if (off_axis <= self.STRIKE_ALIGN_TILES * self.tile_size
-                        and self.attack_rect(cur, self._strike_reach(cur)).colliderect(target_rect)):
-                    return cur
-        return super()._strike_direction(target_rect, to_target)
+    def _ally_holds_slot(self, o) -> bool:
+        """Slot-claim rule for GUARDS: the other guard (fighting the same mob) holds the part of the
+        ring round that mob it is standing on, so the two take different sides. (The monsters' version
+        only looks at monsters chasing the same target as this one, which never matches a guard.)
 
-    def _crowd_penalty(self, side, point, me, others):
-        """Slot-claim rule for GUARDS: a side of the mob that the other guard (fighting the same
-        mob) is closer to is taken. (The monsters' version only looks at monsters fighting the
-        same target as this one, which never matches a guard.)"""
+        (The old `_strike_direction` override is gone: a guard now aims its jab at the exact angle to
+        the mob, and the 4-way facing it is drawn with already has hysteresis, so a hopping slime on a
+        45 degree line no longer makes it flicker between two poses.)"""
         if not self.is_guard:
-            return super()._crowd_penalty(side, point, me, others)
-        penalty = 0.0
-        my_d = (point - me).length_squared()
-        for o in others:
-            if o is self or not getattr(o, "is_guard", False) or o.dying:
-                continue
-            if o.mode != "fight" or o._fight_target is not self._fight_target or o._slot_side != side:
-                continue
-            their_d = (point - pygame.Vector2(o.rect.center)).length_squared()
-            if their_d < my_d or (their_d == my_d and id(o) < id(self)):
-                penalty += self.SLOT_CROWD_PENALTY_TILES * self.tile_size
-        return penalty
+            return super()._ally_holds_slot(o)
+        return (o is not self and getattr(o, "is_guard", False) and not o.dying
+                and o.mode == "fight" and o._fight_target is self._fight_target
+                and o._slot_angle is not None)
 
     # ── Drawing: badge, speech bubble, name tag, Zzz ────────────────────
 

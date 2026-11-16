@@ -41,6 +41,7 @@ from dungeonscraft.core.profiler import PHASES as _PROF_PHASES
 from typing import TYPE_CHECKING
 
 from dungeonscraft.core.fonts import pixel_font
+from dungeonscraft.core import combat
 
 if TYPE_CHECKING:
     from dungeonscraft.game.game_panel import GamePanel
@@ -262,10 +263,11 @@ class DebugOverlay:
 
         # Player attack hitbox
         if self.show_attack_box and gp.player.attack_hitbox_active():
-            ar = gp.player.get_attack_hitbox().move(-ox, -oy)
-            self._draw_rect_alpha(screen, _COL_PLAYER_ATK, ar, 2)
+            org, ang, reach, arc = gp.player.attack_sector()
+            pts = [(x - ox, y - oy) for x, y in combat.sector_polygon(org, ang, reach, arc)]
+            self._draw_poly_alpha(screen, _COL_PLAYER_ATK, pts, 2)
             lbl = self._text("ATK", _RED)
-            screen.blit(lbl, (ar.x, ar.y - self._lh))
+            screen.blit(lbl, (pts[0][0] + 4, pts[0][1] - self._lh))
 
         # Monster (and sheep) boxes, HP bars, state, paths, vectors —
         # combined into one loop since every field read below is either
@@ -305,10 +307,11 @@ class DebugOverlay:
 
             # Melee swing area (undead / angry elf): dim while winding up,
             # bright (same colour as the player's) on the frame that can hurt.
-            if self.show_attack_box and getattr(m, "attacking", False) and hasattr(m, "attack_rect"):
+            if self.show_attack_box and getattr(m, "attacking", False) and hasattr(m, "attack_sector"):
                 live = m._attack_frame_index() == m.ATTACK_ACTIVE_FRAME
-                ar = m.attack_rect(m.attack_dir).move(-ox, -oy)
-                self._draw_rect_alpha(screen, _COL_PLAYER_ATK if live else _COL_MONSTER_WINDUP, ar, 2)
+                org, ang, reach, arc = m.attack_sector()
+                pts = [(x - ox, y - oy) for x, y in combat.sector_polygon(org, ang, reach, arc)]
+                self._draw_poly_alpha(screen, _COL_PLAYER_ATK if live else _COL_MONSTER_WINDUP, pts, 2)
 
             # Knockback / velocity vector
             if self.show_vectors and getattr(m, "_knock_vel", None):
@@ -653,6 +656,19 @@ class DebugOverlay:
             screen.blit(ds, (dot_x + 10, y))
 
     # ── helpers ───────────────────────────────────────────────────────
+
+    @staticmethod
+    def _draw_poly_alpha(surface, colour_rgba, pts, width=1):
+        """Draw a polygon outline (an attack cone) with alpha."""
+        x0 = int(min(p[0] for p in pts)) - 2
+        y0 = int(min(p[1] for p in pts)) - 2
+        w = int(max(p[0] for p in pts)) - x0 + 3
+        h = int(max(p[1] for p in pts)) - y0 + 3
+        if w <= 0 or h <= 0:
+            return
+        surf = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.polygon(surf, colour_rgba, [(x - x0, y - y0) for x, y in pts], width)
+        surface.blit(surf, (x0, y0))
 
     @staticmethod
     def _draw_rect_alpha(surface, colour_rgba, rect, width=1):

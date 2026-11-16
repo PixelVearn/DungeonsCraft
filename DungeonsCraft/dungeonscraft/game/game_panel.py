@@ -37,6 +37,8 @@ from dungeonscraft.ui.standing_ui import StandingPanel           # village-stand
 from dungeonscraft.worldgen.seed_manager import SeedManager
 from dungeonscraft.rendering.shadow import draw_shadow
 from dungeonscraft.rendering import shadow as _shadow_mod
+from dungeonscraft.rendering import combat_fx            # aim arrow + swing arcs (free-aim combat)
+from dungeonscraft.core import combat                    # 360 degree aim / swing geometry
 from dungeonscraft.audio.sound_manager import SoundManager
 from dungeonscraft.rendering.tileset import TileSet
 from dungeonscraft.ui.ui import UI, CRAFT_TABLE_SIZE, CRAFT_ANVIL_SIZE, ITEM_NAMES, CHEST_ROWS, CHEST_COLS
@@ -5780,6 +5782,33 @@ class GamePanel:
         if pimg:
             self.screen.blit(pimg, (px - cam_x, py - cam_y))
 
+    def _player_aim_screen_pos(self):
+        """The player's torso (aim origin) in screen pixels."""
+        o = self.player.aim_origin
+        return (o.x - int(self.camera.offset.x), o.y - int(self.camera.offset.y))
+
+    def _draw_player_swing_fx(self):
+        """The crescent the player's swing leaves, aimed along the exact swing angle (the sprite
+        only has 4 directions, so without this a diagonal swing would not read as one)."""
+        p = self.player
+        if not p.attacking or p.dying:
+            return
+        _origin, angle, reach, arc = p.attack_sector()
+        combat_fx.draw_swing_arc(self.screen, self._player_aim_screen_pos(), angle, reach, arc,
+                                 p.attack_progress(), combat_fx.PLAYER_SWING_COLOR)
+
+    def _draw_aim_arrow(self):
+        """The arrow that circles the player and points at the mouse cursor (free aim). Hidden
+        while any screen is open, while paused / dead / asleep, or when switched off in the
+        settings ("show_aim_arrow"). Turns red while a swing is not possible (cooldown / no energy)."""
+        p = self.player
+        if (p is None or not self.settings.show_aim_arrow or self.paused or self.game_over
+                or p.dying or p.sleeping or self._any_inventory_panel_open()):
+            return
+        kick = 1.0 - abs(2.0 * p.attack_progress() - 1.0) if p.attacking else 0.0
+        combat_fx.draw_aim_arrow(self.screen, self._player_aim_screen_pos(), p.current_aim_angle(),
+                                 self.tile_size, ready=p.ready_to_attack() or p.attacking, kick=kick)
+
     def _night_alpha(self, playtime, is_underground=False):
         """The world's darkness level. Night Vision no longer changes this:
         it used to lighten the WHOLE screen; now it only adds a small glow
@@ -11444,13 +11473,19 @@ class GamePanel:
                     else:
                         self.paused = not self.paused
 
-                # Mouse-driven facing: point toward cursor always
-                if self.player:
-                    pc = (self.player.rect.centerx - int(self.camera.offset.x),
-                          self.player.rect.centery - int(self.camera.offset.y))
-                    facing = self.input_manager.mouse_facing(pc)
-                    if facing and not self.player.attacking:
-                        self.player.direction = facing
+                # Mouse-driven FREE AIM: the exact angle from the player's torso to the cursor, in
+                # any direction (the aim arrow drawn round the player follows it). A swing locks the
+                # angle it starts at (Player.start_attack) and hits everything inside a cone around
+                # it -- diagonals included. The 4-way sprite just shows the nearest direction.
+                if self.player and not self.player.dying:
+                    origin = self.player.aim_origin
+                    aim = self.input_manager.mouse_aim_angle(
+                        (origin.x - int(self.camera.offset.x), origin.y - int(self.camera.offset.y)))
+                    if aim is not None:
+                        self.player.aim_angle = aim
+                        if not self.player.attacking:
+                            self.player.direction = combat.facing_from_angle(
+                                aim, self.player.direction, 1.2)
 
                 # Keep the player's swing animation matching whatever's
                 # actually in the selected hotbar slot — any "*_axe" plays
@@ -12026,12 +12061,11 @@ class GamePanel:
                     and not self.standing_open
                     and self.player.attack_hitbox_active()
                     and not self.player.attack_damage_applied):
-                hitbox = self.player.get_attack_hitbox()
                 dmg = self._held_combat_damage()
                 if "strength" in self._effects:
                     dmg = int(round(dmg * 1.5)) if isinstance(dmg, int) else dmg * 1.5
                 for m in self.monsters:
-                    if hitbox.colliderect(m.hurt_rect):      # the taller "can be struck" box
+                    if self.player.attack_hits_rect(m.hurt_rect):   # the taller "can be struck" box, inside the cone
                         if m.take_damage(dmg, attacker=PLAYER_TARGET):
                             m.apply_knockback(pygame.Vector2(m.rect.center) - pygame.Vector2(self.player.rect.center))
                             self.sound.play_at("hit", m.rect.centerx, m.rect.centery)
@@ -12045,7 +12079,7 @@ class GamePanel:
                             # each one it actually lands on.
                             self._consume_tool_durability(self._selected_slot)
                 for s in self.sheep:
-                    if hitbox.colliderect(s.hurt_rect):
+                    if self.player.attack_hits_rect(s.hurt_rect):
                         # take_damage() itself starts the flee timer (see
                         # sheep.py) — nothing extra to trigger here.
                         if s.take_damage(dmg):
@@ -12202,6 +12236,7 @@ class GamePanel:
             s.draw(self.screen, self.camera.offset)
         self._draw_animal_leads()
         self._draw_player_sprite()
+        self._draw_player_swing_fx()
         self._draw_wheat_cover()
         self.particles.draw(self.screen, int(self.camera.offset.x), int(self.camera.offset.y))
         self.fire_particles.draw(self.screen, int(self.camera.offset.x), int(self.camera.offset.y))
@@ -12217,6 +12252,7 @@ class GamePanel:
         self.profiler.mark("lightlist")
         self.lighting.draw(self.screen, _night_a, _lights, self.tile_size, self.camera.offset)
         self.profiler.mark("lighting")
+        self._draw_aim_arrow()
         self._draw_placement_highlight()
         self.ui.draw_effects(self.screen, sw, self._effects)
         if not (self.crafting_table_open or self.anvil_open):

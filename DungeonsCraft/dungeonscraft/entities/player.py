@@ -4,6 +4,7 @@ import math
 import pygame
 
 from dungeonscraft.core.image_loader import load_frames, load_image
+from dungeonscraft.core import combat
 from dungeonscraft.entities.entity import LivingEntity, hitbox_size, tile_px
 
 
@@ -220,8 +221,15 @@ class Player(LivingEntity):
         self._attack_i = 0
         self._attack_cd_t = 0.0
         self.attacking = False
-        self.attack_dir = "down"
+        self.attack_dir = "down"          # which of the 4 sprites the swing is drawn with
         self.attack_damage_applied = False
+        # Free aim (360 degrees, like the arena fighters): GamePanel sets `aim_angle` every frame
+        # from the mouse (radians, screen space: 0 = right, pi/2 = down). A swing locks the angle it
+        # started at in `attack_angle`; where it lands is a cone around that angle (attack_sector),
+        # and `attack_dir` is only the nearest of the 4 sprite directions, for the picture.
+        # None = nobody has aimed yet -> aim along the way the sprite is facing.
+        self.aim_angle: float | None = None
+        self.attack_angle = math.pi / 2
 
         # Which weapon animation to use for the current/next attack.
         # "sword" | "axe" | "pickaxe" | "empty" — set by game_panel from the held hotbar item
@@ -707,7 +715,10 @@ class Player(LivingEntity):
         if self.energy < self.ENERGY_ATTACK_COST:
             self._energy_exhausted = True
         self.attacking = True
-        self.attack_dir = self.direction
+        self.attack_angle = (self.aim_angle if self.aim_angle is not None
+                             else combat.facing_angle(self.direction))
+        self.attack_dir = combat.facing_from_angle(self.attack_angle)
+        self.direction = self.attack_dir
         self._attack_t = 0.0
         self._attack_i = 0
         self.attack_damage_applied = False
@@ -733,20 +744,43 @@ class Player(LivingEntity):
         # (This feels more natural than dealing damage instantly on key press.)
         return self.attacking and self._attack_t >= self.attack_frame_time and self._attack_t <= (self.attack_frame_time * 2)
 
-    def get_attack_hitbox(self):
-        # A rectangle in front of the player hitbox.
-        # Make the hitbox a bit larger and pushed forward so you don't need to be pixel-perfect close.
-        size_w = tile_px(0.90, self.tile_size, self.scale)       # whole art pixels x scale: the same
-        size_h = tile_px(0.70, self.tile_size, self.scale)       # swing at every display scale
-        reach = tile_px(0.35, self.tile_size, self.scale)
+    @property
+    def aim_origin(self) -> pygame.Vector2:
+        """Where the aim arrow is centred and where a swing starts: the torso, a little above the
+        feet box the player stands on (whole art pixels, so it is the same spot at every scale)."""
+        return pygame.Vector2(self.rect.centerx,
+                              self.rect.bottom - tile_px(0.35, self.tile_size, self.scale))
 
-        if self.attack_dir == "right":
-            return pygame.Rect(self.rect.right + reach, self.rect.centery - size_h // 2, size_w, size_h)
-        if self.attack_dir == "left":
-            return pygame.Rect(self.rect.left - size_w - reach, self.rect.centery - size_h // 2, size_w, size_h)
-        if self.attack_dir == "up":
-            return pygame.Rect(self.rect.centerx - size_w // 2, self.rect.top - size_h - reach, size_w, size_h)
-        return pygame.Rect(self.rect.centerx - size_w // 2, self.rect.bottom + reach, size_w, size_h)
+    def current_aim_angle(self) -> float:
+        """The angle the player is aiming along right now (radians, screen space)."""
+        if self.aim_angle is not None:
+            return self.aim_angle
+        return combat.facing_angle(self.direction)
+
+    def attack_sector(self):
+        """(origin, angle, reach_px, arc_radians) of the swing in progress -- or of the swing that
+        WOULD start now when not attacking. A cone, not a box: it strikes in any direction."""
+        angle = self.attack_angle if self.attacking else self.current_aim_angle()
+        reach = tile_px(combat.PLAYER_ATTACK_REACH_TILES, self.tile_size, self.scale)
+        return (self.aim_origin, angle, reach, math.radians(combat.PLAYER_ATTACK_ARC_DEGREES))
+
+    def attack_hits_rect(self, rect: pygame.Rect) -> bool:
+        """Does the current swing's cone reach `rect` (a monster's or animal's hurt box)?"""
+        origin, angle, reach, arc = self.attack_sector()
+        return combat.sector_hits_rect(origin, angle, reach, arc, rect)
+
+    def ready_to_attack(self) -> bool:
+        """Could a swing start right now? (The aim arrow turns red when not.)"""
+        if self.attacking or self._attack_cd_t > 0 or self._energy_exhausted:
+            return False
+        cost = self.ENERGY_ATTACK_COST * (self.ENERGY_SWIM_ATTACK_MULT if self.swimming else 1.0)
+        return self.energy >= cost
+
+    def attack_progress(self) -> float:
+        """0 -> 1 across the three swing frames (0 when not attacking)."""
+        if not self.attacking:
+            return 0.0
+        return max(0.0, min(1.0, self._attack_t / (self.attack_frame_time * 3)))
 
     def handle_input(self, input_manager=None):
         """

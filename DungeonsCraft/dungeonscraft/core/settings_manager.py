@@ -17,6 +17,7 @@ _DEFAULTS: dict = {
     "keyboard_layout":  "qwerty", # "qwerty" or "azerty"
     "keybindings":      {},       # overrides — populated by InputManager
     "placement_highlight": True,  # show a valid/invalid tile square while holding a placeable
+    "show_aim_arrow":   True,     # the arrow around the player that points at the mouse cursor
     "fps_limit":        60,       # in-game frame cap; 0 = unlimited (see FPS_LIMITS)
 }
 
@@ -82,6 +83,14 @@ class SettingsManager:
     @placement_highlight.setter
     def placement_highlight(self, v: bool):
         self._data["placement_highlight"] = bool(v)
+
+    @property
+    def show_aim_arrow(self) -> bool:
+        return bool(self._data.get("show_aim_arrow", True))
+
+    @show_aim_arrow.setter
+    def show_aim_arrow(self, v: bool):
+        self._data["show_aim_arrow"] = bool(v)
 
     @property
     def fps_limit(self) -> int:
