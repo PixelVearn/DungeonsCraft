@@ -354,6 +354,7 @@ class VillagerElf(Elf):
                        "leggings": "iron_leggings", "boots": "iron_boots"}
     GUARD_KNOCKBACK_MUL = 0.35     # armour + a firm stance: a touch barely moves a guard
     GUARD_KNOCK_MAX_S = 0.04       # longest a hit can stun a guard (see apply_knockback)
+    LUNGE_TILES = 0.0              # villagers and guards fight on the spot: no attack lunge
     GUARD_APPROACH_MUL = 1.25      # a guard closing in on a mob moves a little quicker than on patrol
     GUARD_TARGET_GRACE_S = 1.5     # a mob that slips out of sight for a moment (corner, door, a hop
                                    # behind a prop) is still hunted this long; without it the guard
@@ -782,6 +783,11 @@ class VillagerElf(Elf):
             else:
                 self.panic(6.0)
         return landed
+
+    def _hit_stun_s(self) -> float:
+        # A guard never loses its attack to a hit ("paralysis" would let a player stun-lock it,
+        # the same bug the swing restore in take_damage guards against). Civilians do.
+        return 0.0 if self.is_guard else self.HIT_STUN_S
 
     def apply_knockback(self, direction, strength: float = 4.5, time: float = 0.12):
         if self.is_guard:

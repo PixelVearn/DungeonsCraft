@@ -187,6 +187,9 @@ class Player(LivingEntity):
 
         self.invuln_time = 0.2
         self._invuln_t = 0.0
+        # "Paralysis": seconds left during which a swing can't be started, set when a mob hits us
+        # (see hit_stun / core/combat.HIT_STUN_PLAYER_S). We can still walk -- only attacking is locked.
+        self.stun_t = 0.0
 
         # Attack tuning (in seconds)
         self.attack_frame_time = 0.09
@@ -503,6 +506,11 @@ class Player(LivingEntity):
         self._invuln_t = self.invuln_time
         return True
 
+    def hit_stun(self, seconds: float = combat.HIT_STUN_PLAYER_S) -> None:
+        """A mob's blow landed: for `seconds` (counted from the hit) we can't start a swing --
+        the player-side twin of the "paralysis" a mob gets when we hit it. Walking still works."""
+        self.stun_t = max(self.stun_t, seconds)
+
     # ── Death animation ────────────────────────────────────────────────
     # Sequence: the death frames play one after another, then the last one
     # fades out (alpha). game_panel calls start_death() the moment HP hits 0,
@@ -517,6 +525,7 @@ class Player(LivingEntity):
         self._death_t = 0.0
         self.attacking = False
         self.placing = False
+        self.stun_t = 0.0
         self._knock_t = 0.0
         self._knock_vel.update(0, 0)
 
@@ -703,7 +712,7 @@ class Player(LivingEntity):
 
     def start_attack(self):
         # Start an attack if we're not already attacking and the cooldown is finished.
-        if self.attacking or self._attack_cd_t > 0:
+        if self.attacking or self._attack_cd_t > 0 or self.stun_t > 0:
             return False
         # No energy, no swing (the HUD bar flashes so the player sees why).
         cost = self.ENERGY_ATTACK_COST * (self.ENERGY_SWIM_ATTACK_MULT if self.swimming else 1.0)
@@ -739,6 +748,19 @@ class Player(LivingEntity):
         self._place_i = 0
         return True
 
+    def _tick_lunge(self, dt: float, colliders_for_rect, entity_rects=()) -> None:
+        """A swing steps the player forward along the swing angle (the arena fighters' attack
+        move): PLAYER_LUNGE_TILES spread over the wind-up + strike frames, stopped by walls and
+        bodies like any other move. Not while swimming."""
+        if self.swimming:
+            return
+        span = self.attack_frame_time * 2
+        inside = min(self._attack_t, span) - max(self._attack_t - dt, 0.0)
+        if inside <= 0.0:
+            return
+        dist = tile_px(combat.PLAYER_LUNGE_TILES, self.tile_size, self.scale) * inside / span
+        self.sweep_move(combat.unit(self.attack_angle) * dist, colliders_for_rect, entity_rects)
+
     def attack_hitbox_active(self):
         # Make the hitbox active during the middle of the animation.
         # (This feels more natural than dealing damage instantly on key press.)
@@ -771,7 +793,7 @@ class Player(LivingEntity):
 
     def ready_to_attack(self) -> bool:
         """Could a swing start right now? (The aim arrow turns red when not.)"""
-        if self.attacking or self._attack_cd_t > 0 or self._energy_exhausted:
+        if self.attacking or self._attack_cd_t > 0 or self.stun_t > 0 or self._energy_exhausted:
             return False
         cost = self.ENERGY_ATTACK_COST * (self.ENERGY_SWIM_ATTACK_MULT if self.swimming else 1.0)
         return self.energy >= cost
@@ -913,6 +935,8 @@ class Player(LivingEntity):
         self._tick_energy(dt)
         if self._invuln_t > 0:
             self._invuln_t = max(0.0, self._invuln_t - dt)
+        if self.stun_t > 0:
+            self.stun_t = max(0.0, self.stun_t - dt)
 
         if self._attack_cd_t > 0:
             self._attack_cd_t = max(0.0, self._attack_cd_t - dt)
@@ -943,6 +967,7 @@ class Player(LivingEntity):
         if self.attacking:
             self._attack_t += dt
             self._attack_i = min(2, int(self._attack_t // self.attack_frame_time))
+            self._tick_lunge(dt, colliders_for_rect, entity_rects)
             if self._attack_t >= (self.attack_frame_time * 3):
                 self.attacking = False
                 self._attack_cd_t = self.attack_cooldown

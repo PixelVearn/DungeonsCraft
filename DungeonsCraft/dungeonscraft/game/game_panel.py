@@ -11894,12 +11894,15 @@ class GamePanel:
                                     self.sound.play_at("hurt", elf_target.rect.centerx, elf_target.rect.centery)
                                     m._touch_cd_t = m.TOUCH_ATTACK_COOLDOWN
                                     elf_target.apply_knockback(
-                                        pygame.Vector2(elf_target.rect.center) - pygame.Vector2(m.rect.center))
+                                        pygame.Vector2(elf_target.rect.center) - pygame.Vector2(m.rect.center),
+                                        *combat.MOB_KNOCKBACK)
                         elif m.consume_melee_hit(elf_target.rect):
                             if elf_target.take_damage(m.attack_damage, attacker=m):
                                 self.sound.play_at("hurt", elf_target.rect.centerx, elf_target.rect.centery)
                                 elf_target.apply_knockback(
-                                    pygame.Vector2(elf_target.rect.center) - pygame.Vector2(m.rect.center))
+                                    combat.hit_push_direction(m.rect.center, m.attack_angle,
+                                                              elf_target.rect.center),
+                                    *combat.MOB_KNOCKBACK)
                         continue
                     if not m.deals_touch_damage:
                         # Melee mobs (undead, angry elves) don't hurt by touch:
@@ -11911,8 +11914,10 @@ class GamePanel:
                             if self.player.take_damage(dmg):
                                 self._consume_armor_durability(raw_hit)
                                 self.sound.play_damage()
-                                push = pygame.Vector2(self.player.rect.center) - pygame.Vector2(m.rect.center)
-                                self.player.apply_knockback(push)
+                                push = combat.hit_push_direction(m.rect.center, m.attack_angle,
+                                                                 self.player.rect.center)
+                                self.player.apply_knockback(push, *combat.PLAYER_KNOCKBACK)
+                                self.player.hit_stun()
                         continue
                     # Minecraft-zombie style: a touch mob lands ONE hit, then has to
                     # wait its attack cooldown (TOUCH_ATTACK_COOLDOWN) before it can
@@ -11936,7 +11941,8 @@ class GamePanel:
                             self._consume_armor_durability(self.MONSTER_TOUCH_DAMAGE)
                             self.sound.play_damage()
                             push = pygame.Vector2(self.player.rect.center) - pygame.Vector2(m.rect.center)
-                            self.player.apply_knockback(push)
+                            self.player.apply_knockback(push, *combat.PLAYER_KNOCKBACK)
+                            self.player.hit_stun()
 
                 # Monster-player separation: push apart along the vector between centers.
                 # While the player is invincible, ONLY push the monster — never the player.
@@ -12074,7 +12080,10 @@ class GamePanel:
                 for m in self.monsters:
                     if self.player.attack_hits_rect(m.hurt_rect):   # the taller "can be struck" box, inside the cone
                         if m.take_damage(dmg, attacker=PLAYER_TARGET):
-                            m.apply_knockback(pygame.Vector2(m.rect.center) - pygame.Vector2(self.player.rect.center))
+                            m.apply_knockback(
+                                combat.hit_push_direction(self.player.aim_origin, self.player.attack_angle,
+                                                          m.rect.center),
+                                *combat.MOB_KNOCKBACK)
                             self.sound.play_at("hit", m.rect.centerx, m.rect.centery)
                             # Durability consumed PER TARGET HIT, not
                             # once per swing — matches Minecraft's own
@@ -12090,7 +12099,10 @@ class GamePanel:
                         # take_damage() itself starts the flee timer (see
                         # sheep.py) — nothing extra to trigger here.
                         if s.take_damage(dmg):
-                            s.apply_knockback(pygame.Vector2(s.rect.center) - pygame.Vector2(self.player.rect.center))
+                            s.apply_knockback(
+                                combat.hit_push_direction(self.player.aim_origin, self.player.attack_angle,
+                                                          s.rect.center),
+                                *combat.MOB_KNOCKBACK)
                             dist_tiles = math.hypot(s.rect.centerx - self.player.rect.centerx,
                                                      s.rect.centery - self.player.rect.centery) / self.tile_size
                             self.sound.play_animal_hurt(

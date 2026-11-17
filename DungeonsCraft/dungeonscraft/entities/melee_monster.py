@@ -12,7 +12,8 @@ Free-aim combat (like the arena fighters: any angle, diagonals included)
   from it is hit just the same as one standing in front.
 * The aim is locked when the swing starts and the long wind-up is the telegraph: a red wedge
   is drawn on the ground where the blow will land, so it can be read and dodged in any
-  direction.  Only the strike frame can hurt.  Taking a hit interrupts a swing (not for guards).
+  direction.  Only the strike frame can hurt.  Taking a hit interrupts a swing (not for guards)
+  and briefly stops the mob starting another; the strike frame also steps the mob forward (lunge).
 * The 4-way attack sprites are just the picture: the one nearest to the aim angle is shown.
 
 What a MeleeMonster does that a plain Monster doesn't
@@ -61,6 +62,11 @@ class MeleeMonster(Monster):
     # The hit window always ends when the active frame ends.
     ATTACK_HIT_START: dict = {}
     ATTACK_COOLDOWN = 0.80         # pause after a swing before the next one
+    # Hit reaction (core/combat.py): being hit cancels a swing in progress and "paralyses" the
+    # mob -- it can't START a new attack for HIT_STUN_S (counted from the hit, slide included) --
+    # and a swing steps the mob LUNGE_TILES forward during its strike frame.
+    HIT_STUN_S = combat.HIT_STUN_MONSTER_S
+    LUNGE_TILES = combat.MONSTER_LUNGE_TILES
     ATTACK_DAMAGE = 2
 
     # ── Reach (tiles, measured from the edge of the monster's hitbox) ───
@@ -161,13 +167,34 @@ class MeleeMonster(Monster):
         self.attacking = False
         self._attack_cd_t = self.ATTACK_COOLDOWN * self._rng.uniform(0.9, 1.3)
 
+    def _hit_stun_s(self) -> float:
+        """How long a landed hit keeps this mob from starting an attack (see HIT_STUN_S)."""
+        return self.HIT_STUN_S
+
     def take_damage(self, amount: int, attacker=None):
         landed = super().take_damage(amount, attacker)
-        if landed and self.attacking:
-            # Getting hit knocks the weapon out of the swing.
-            self.attacking = False
-            self._attack_cd_t = max(self._attack_cd_t, 0.35)
+        if landed and not self.dying:
+            if self.attacking:
+                # Getting hit knocks the weapon out of the swing: the wind-up is cancelled.
+                self.attacking = False
+            # "Paralysis": whether or not it was mid-swing, it can't start a new attack for a
+            # moment. It can still walk, so a hit mob keeps closing in rather than freezing.
+            self._attack_cd_t = max(self._attack_cd_t, self._hit_stun_s())
         return landed
+
+    def _tick_lunge(self, dt: float, colliders_for_rect, target_rect=None) -> None:
+        """Step forward along the locked swing angle during the strike frame (LUNGE_TILES in
+        total), blocked by walls and by the target's own body so the mob never walks into it."""
+        if self.LUNGE_TILES <= 0 or getattr(self, "swim_mult", 1.0) != 1.0:
+            return
+        start = sum(self.ATTACK_FRAME_TIMES[:self.ATTACK_ACTIVE_FRAME])
+        length = self.ATTACK_FRAME_TIMES[self.ATTACK_ACTIVE_FRAME]
+        inside = min(self._attack_t, start + length) - max(self._attack_t - dt, start)
+        if inside <= 0.0:
+            return
+        dist = tile_px(self.LUNGE_TILES, self.tile_size, self.scale) * inside / length
+        self.sweep_move(combat.unit(self.attack_angle) * dist, colliders_for_rect,
+                        (target_rect,) if target_rect is not None else ())
 
     # ── The swing's shape ───────────────────────────────────────────────
 
@@ -220,6 +247,7 @@ class MeleeMonster(Monster):
             self._attack_cd_t = max(0.0, self._attack_cd_t - dt)
         if self.attacking and not self.dying:
             self._attack_t += dt
+            self._tick_lunge(dt, colliders_for_rect, player_rect)
             if self._attack_t >= sum(self.ATTACK_FRAME_TIMES):
                 self._finish_attack()
         if not self.is_aggroed:

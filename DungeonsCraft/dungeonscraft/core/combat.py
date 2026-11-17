@@ -43,6 +43,25 @@ SHOW_ENEMY_TELEGRAPH = True
 # normal play no monster splash is drawn.
 SHOW_ENEMY_FX = False
 
+# ── Hit reaction: knockback, hit stun and the attack lunge ──────────────────────────────────
+# Modelled on what Hunger Dungeon's patch notes describe (its real numbers are not published, so
+# these are tuned by feel): a basic attack steps the attacker forward a little, a hit pushes the
+# target only lightly, and the real control comes from short status effects -- a hit target first
+# slides (can't act), then is "paralysed" (can still move, can't attack) for a moment.
+#
+# Knockback is (strength in tiles/s, duration in s): the push is strength * duration tiles.
+KNOCKBACK_SWING_WEIGHT = 0.65      # how much of a push follows the SWING direction (the rest is
+                                   # straight away from the attacker's centre)
+MOB_KNOCKBACK = (4.0, 0.12)        # player hits a mob / animal: 0.48 tile  (was 4.5 -> 0.54)
+PLAYER_KNOCKBACK = (3.1, 0.15)     # a mob hits the player:       0.465 tile (was 3.5 -> 0.525)
+# "Paralysis": seconds after a hit during which the target can't START an attack. Counted from
+# the hit, so it includes the slide. Guards are exempt (they must keep fighting back).
+HIT_STUN_MONSTER_S = 0.45
+HIT_STUN_PLAYER_S = 0.30
+# Attack lunge: how far (tiles) the attacker steps along its swing while swinging.
+PLAYER_LUNGE_TILES = 0.30          # spread over the wind-up + strike frames of a player swing
+MONSTER_LUNGE_TILES = 0.22         # spread over a monster's strike frame
+
 CARDINALS = ("right", "down", "left", "up")          # clockwise from angle 0
 
 
@@ -144,6 +163,20 @@ def sector_hits_rect(origin, angle: float, radius: float, arc: float, rect: pyga
             if left <= px <= right and top <= py <= bottom:
                 return True
     return False
+
+
+def hit_push_direction(origin, swing_angle: float, target_center,
+                       swing_weight: float = KNOCKBACK_SWING_WEIGHT) -> pygame.Vector2:
+    """Which way a hit pushes its target: mostly ALONG the swing (so a blow aimed down the cone's
+    edge doesn't spin the target sideways), partly straight away from the attacker's centre.
+    Falls back to the pure swing direction when the two coincide / cancel out."""
+    swing = unit(swing_angle)
+    away = pygame.Vector2(float(target_center[0]) - float(origin[0]),
+                          float(target_center[1]) - float(origin[1]))
+    if away.length_squared() < 1e-9:
+        return swing
+    push = swing * swing_weight + away.normalize() * (1.0 - swing_weight)
+    return push if push.length_squared() > 1e-9 else swing
 
 
 def sector_polygon(origin, angle: float, radius: float, arc: float, steps: int = 10) -> list:
