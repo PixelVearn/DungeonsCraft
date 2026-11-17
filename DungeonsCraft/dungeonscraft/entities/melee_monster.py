@@ -452,7 +452,7 @@ class MeleeMonster(Monster):
     # ── Drawing: where the swing will land / is landing ─────────────────
 
     def draw(self, screen: pygame.Surface, camera_offset: pygame.Vector2):
-        if self.attacking and not self.dying:
+        if self.attacking and not self.dying and combat.SHOW_ENEMY_FX:     # debug-only (F3 + F3+A)
             self._draw_swing_fx(screen, camera_offset)
         super().draw(screen, camera_offset)
 

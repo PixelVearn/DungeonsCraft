@@ -38,6 +38,11 @@ AIM_ARROW_WIDTH_TILES = 0.38       # ~6 art pixels
 # so a swing in ANY direction can still be read and dodged.
 SHOW_ENEMY_TELEGRAPH = True
 
+# The wind-up wedge and slash crescent monsters draw are DEBUG-ONLY, like the player's swing arc:
+# GamePanel sets this every frame from the debug overlay (F3 + F3+A, attack hitboxes), so during
+# normal play no monster splash is drawn.
+SHOW_ENEMY_FX = False
+
 CARDINALS = ("right", "down", "left", "up")          # clockwise from angle 0
 
 

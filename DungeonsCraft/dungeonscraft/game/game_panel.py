@@ -5793,6 +5793,8 @@ class GamePanel:
 
         Debug-only (F3 + F3+A, like the attack hitbox): it is the hit sector drawn as a white
         shape, which is too noisy to look at during normal play."""
+        # Monsters' wind-up wedge / slash crescent follow the same debug switch.
+        combat.SHOW_ENEMY_FX = bool(self.debug.active and self.debug.show_attack_box)
         if not (self.debug.active and self.debug.show_attack_box):
             return
         p = self.player
