@@ -736,7 +736,7 @@ CRAFTING_RECIPES_ANVIL: list[Recipe] = [
     Recipe("bell", 1, _r(
         ["stick",      "stick",      "stick"],
         ["gold_ingot", "gold_ingot", "gold_ingot"],
-        [None,         "gold_ingot", None],
+        [None,         "iron_ingot", None],
     )),
 
     # ── Gold tier ──
@@ -807,7 +807,7 @@ CRAFTING_RECIPES_TABLE.append(Recipe("book", 1, _r(
 # and a row of books in the middle.  Six planks + three books.
 CRAFTING_RECIPES_TABLE.append(Recipe("bookshelf", 1, _r(
     ["wood_plank", "wood_plank", "wood_plank"],
-    ["book",       "book",       "book"],
+    [None,       None,       None],
     ["wood_plank", "wood_plank", "wood_plank"],
 )))
 
