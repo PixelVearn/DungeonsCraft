@@ -31,11 +31,11 @@ _ARROW_EDGE = (16, 14, 20, 255)             # the pointer's thick black outline
 _BASE_TILE_ART = 16                         # one tile = 16 art pixels
 _ARROW_CACHE: dict = {}                     # (angle bucket, ready) -> 1px-per-art-pixel sprite
 
-# Hunger Dungeon's cursor: a chunky classic pointer (sharp tip, notched back, white body with
-# a grey shaded side and a thick black outline). The aim arrow reuses that silhouette, rotated
-# so its tip points along the aim; the cursor's little leg is left off so the tip always reads
-# as the front while it spins around the player.
-_POINTER = ((0.0, 0.0), (0.0, 16.5), (4.5, 12.5), (12.0, 11.5))
+# Hunger Dungeon's cursor: the classic pointer outline (tip, long straight edge, notch, little
+# leg, slanted back). The aim arrow reuses that exact silhouette, rotated so its tip points
+# along the aim, and is kept cursor-small.
+_POINTER = ((0.0, 0.0), (0.0, 16.5), (4.0, 12.5), (6.5, 19.0),
+            (9.0, 18.0), (6.5, 11.5), (12.0, 11.5))
 _POINTER_W, _POINTER_H = 12.0, 19.0
 
 PLAYER_SWING_COLOR = (255, 255, 255)
