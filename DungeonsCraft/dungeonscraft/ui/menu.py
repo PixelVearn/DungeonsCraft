@@ -399,7 +399,7 @@ class Menu:
 
             col_lx  = int(self.sw * 0.18)
             row_w   = int(self.sw * 0.64)
-            row_h   = 64
+            row_h   = max(56, self.font_mid.get_linesize() + 18)
             y       = 18 + title.get_height() + 20
 
             # ── Music Volume ──
@@ -422,6 +422,11 @@ class Menu:
             # ── Placement Highlight ──
             ph_lbl = "Placement Highlight:  " + ("ON" if self.settings.placement_highlight else "OFF")
             r_ph   = self._btn(ph_lbl, self.font_mid, self.sw // 2, y + 14)
+            y += row_h
+
+            # ── Aim Arrow ── (the arrow that circles the player and points at the mouse)
+            aa_lbl = "Aim Arrow:  " + ("ON" if self.settings.show_aim_arrow else "OFF")
+            r_aa   = self._btn(aa_lbl, self.font_mid, self.sw // 2, y + 14)
             y += row_h
 
             # ── Display Scale ──   [-]   Display Scale:  3x   [+]
@@ -518,6 +523,12 @@ class Menu:
             elif r_ph.collidepoint(mp):
                 self._play(self._snd_confirm)
                 self.settings.placement_highlight = not self.settings.placement_highlight
+
+            # Aim Arrow toggle
+            elif r_aa.collidepoint(mp):
+                self._play(self._snd_confirm)
+                self.settings.show_aim_arrow = not self.settings.show_aim_arrow
+                self.settings.save()
 
             # Display scale
             elif r_sc_m.collidepoint(mp):

@@ -22,12 +22,21 @@ from dungeonscraft.core.combat import (
     sector_polygon, unit,
 )
 
-_ARROW_READY = (246, 246, 240, 255)         # warm white, like a pixel cursor
-_ARROW_BUSY = (238, 112, 96, 255)           # swing on cooldown / out of energy
-_ARROW_EDGE = (22, 18, 30, 255)
+_ARROW_READY = (250, 250, 246, 255)         # warm white, like Hunger Dungeon's cursor
+_ARROW_READY_SHADE = (204, 204, 198, 255)   # its grey shaded side
+_ARROW_BUSY = (255, 120, 104, 255)          # swing on cooldown / out of energy
+_ARROW_BUSY_SHADE = (198, 74, 62, 255)
+_ARROW_EDGE = (16, 14, 20, 255)             # the pointer's thick black outline
 
 _BASE_TILE_ART = 16                         # one tile = 16 art pixels
 _ARROW_CACHE: dict = {}                     # (angle bucket, ready) -> 1px-per-art-pixel sprite
+
+# Hunger Dungeon's cursor: a chunky classic pointer (sharp tip, notched back, white body with
+# a grey shaded side and a thick black outline). The aim arrow reuses that silhouette, rotated
+# so its tip points along the aim; the cursor's little leg is left off so the tip always reads
+# as the front while it spins around the player.
+_POINTER = ((0.0, 0.0), (0.0, 16.5), (4.5, 12.5), (12.0, 11.5))
+_POINTER_W, _POINTER_H = 12.0, 19.0
 
 PLAYER_SWING_COLOR = (255, 255, 255)
 ENEMY_SWING_COLOR = (255, 130, 90)
@@ -72,12 +81,13 @@ def _point_in_poly(x: float, y: float, pts) -> bool:
 
 
 def _arrow_sprite(angle: float, ready: bool) -> pygame.Surface:
-    """A chunky pixel-art arrow pointing along `angle`, one surface pixel per art pixel.
+    """Hunger Dungeon's chunky pixel pointer, aimed along `angle`, one surface pixel per art pixel.
 
-    It is rasterised on the game's own pixel grid (16 art pixels per tile) by sampling each
-    art-pixel cell against the arrow polygon, so rotated arrows keep the same thickness and
-    blocky edges instead of turning into thin, ragged lines like a rotated tiny bitmap would.
-    The result is rotated in 3-degree buckets and cached.
+    The classic mouse-pointer outline is scaled to the arrow's length / width, centred on its
+    centroid and rotated so its tip points along the aim. It is rasterised on the game's own
+    pixel grid (16 art pixels per tile) by sampling each art-pixel cell against the rotated
+    polygon, so every angle keeps the same chunky silhouette and thick outline. Rotations are
+    bucketed every 3 degrees and cached.
     """
     bucket = int(round(math.degrees(angle) / 3.0)) % 120
     key = (bucket, bool(ready))
@@ -86,43 +96,54 @@ def _arrow_sprite(angle: float, ready: bool) -> pygame.Surface:
         return cached
 
     a = math.radians(bucket * 3.0)
-    ux, uy = math.cos(a), math.sin(a)          # arrow direction (tip)
 
-    # Arrow geometry in local art pixels: along the arrow is local x, across it is local y.
-    length = max(7, int(round(AIM_ARROW_LENGTH_TILES * _BASE_TILE_ART)))
+    length = max(9, int(round(AIM_ARROW_LENGTH_TILES * _BASE_TILE_ART)))
     width = max(7, int(round(AIM_ARROW_WIDTH_TILES * _BASE_TILE_ART)))
-    if width % 2 == 0:
-        width += 1
-    tip = (length / 2.0, 0.0)
-    upper = (-length / 2.0, -width / 2.0)
-    notch = (-length / 2.0 + length * 0.30, 0.0)
-    lower = (-length / 2.0, width / 2.0)
-    pts = (tip, upper, notch, lower)
+    sx = width / _POINTER_W                 # across the pointer
+    sy = length / _POINTER_H                # along the pointer
 
-    radius = int(math.ceil(math.hypot(length, width) / 2.0)) + 2   # fits any rotation + outline
+    # Scale, centre on the centroid (so it spins in place), then rotate the tip onto the aim.
+    scaled = [(x * sx, y * sy) for x, y in _POINTER]
+    cx = sum(p[0] for p in scaled) / len(scaled)
+    cy = sum(p[1] for p in scaled) / len(scaled)
+    delta = a - math.atan2(-cy, -cx)        # the tip's angle in unrotated pointer space
+    ca, sa = math.cos(delta), math.sin(delta)
+    pts = []
+    for x, y in scaled:
+        x, y = x - cx, y - cy
+        pts.append((x * ca - y * sa, x * sa + y * ca))
+
+    radius = int(math.ceil(max(math.hypot(x, y) for x, y in pts))) + 1
     size = radius * 2 + 1
     fill = _ARROW_READY if ready else _ARROW_BUSY
-    ss = 3                                       # supersamples per art pixel (edge coverage)
+    shade = _ARROW_READY_SHADE if ready else _ARROW_BUSY_SHADE
+    ss = 3                                  # supersamples per art pixel (edge coverage)
 
     body = [[False] * size for _ in range(size)]
+    shaded = [[False] * size for _ in range(size)]
     for j in range(size):
         for i in range(size):
             hits = 0
-            for sy in range(ss):
-                for sx in range(ss):
-                    px = (i - radius) + (sx + 0.5) / ss - 0.5
-                    py = (j - radius) + (sy + 0.5) / ss - 0.5
-                    local_x = px * ux + py * uy
-                    local_y = -px * uy + py * ux
-                    if _point_in_poly(local_x, local_y, pts):
+            dark = 0
+            for sub_y in range(ss):
+                for sub_x in range(ss):
+                    px = (i - radius) + (sub_x + 0.5) / ss - 0.5
+                    py = (j - radius) + (sub_y + 0.5) / ss - 0.5
+                    # Undo the rotation to test against the unrotated pointer.
+                    ux = px * ca + py * sa
+                    uy = -px * sa + py * ca
+                    if _point_in_poly(ux + cx, uy + cy, scaled):
                         hits += 1
+                        if ux + cx > width * 0.52:
+                            dark += 1
             body[j][i] = hits * 2 >= ss * ss
+            shaded[j][i] = body[j][i] and dark * 2 >= hits
 
     surf = pygame.Surface((size, size), pygame.SRCALPHA)
     for y in range(size):
         for x in range(size):
             if body[y][x]:
-                surf.set_at((x, y), fill)
+                surf.set_at((x, y), shade if shaded[y][x] else fill)
                 continue
             # 1 art-pixel outline (8-neighbour dilation), so it never has gaps
             edge = any(
