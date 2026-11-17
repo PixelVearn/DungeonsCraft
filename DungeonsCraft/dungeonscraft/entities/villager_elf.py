@@ -343,7 +343,8 @@ class VillagerElf(Elf):
     # pause). Civilians never attack, so only guards ever use these.
     ATTACK_FRAME_TIMES = (0.09, 0.07, 0.09)
     ATTACK_COOLDOWN = 0.28
-    ATTACK_ARC_DEGREES = 80.0      # forgiving aim: a dagger jab aimed straight at the mob, from any angle
+    ATTACK_REACH_TILES = 1.2       # tiles from the body centre, the same in every direction
+    ATTACK_ARC_DEGREES = 60.0
     SHOW_TELEGRAPH = False         # the jab is too quick (0.09 s wind-up) for a wedge to be readable
     GUARD_DAMAGE = 3               # a dagger jab: one hit kills a slime (3 HP), two kill an undead (5 HP)
     # Guards wear a full iron set (15 armour points).  A monster's hit goes through the game's real

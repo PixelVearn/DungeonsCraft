@@ -25,10 +25,10 @@ import pygame
 # The player's swing.  Reach is measured from the aim origin (the player's torso, see
 # Player.aim_origin) to the nearest point of whatever is being hit.
 PLAYER_ATTACK_REACH_TILES = 1.4
-PLAYER_ATTACK_ARC_DEGREES = 100.0
+PLAYER_ATTACK_ARC_DEGREES = 80.0
 
 # Each weapon has its own swing shape: (reach in tiles, arc width in degrees).  The sword is the
-# original hitbox, unchanged; the rest are narrower and shorter, in three steps:
+# widest and longest (1.4 tiles, 80 degrees); the rest are narrower and shorter, in three steps:
 #   axe                      1.2 tiles, 60 degrees
 #   pickaxe / shovel / hoe   1.1 tiles, 60 degrees (all three share one shape)
 #   fist                     1.0 tile,  50 degrees: you must be close and aim well

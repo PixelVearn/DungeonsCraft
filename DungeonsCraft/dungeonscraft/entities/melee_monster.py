@@ -69,11 +69,13 @@ class MeleeMonster(Monster):
     LUNGE_TILES = combat.MONSTER_LUNGE_TILES
     ATTACK_DAMAGE = 2
 
-    # ── Reach (tiles, measured from the edge of the monster's hitbox) ───
-    # Per direction because the art is lopsided: the hitbox sits at the feet,
-    # so a swing UP reaches visibly further beyond it than a swing DOWN.
-    # Values = how far the weapon really reaches on screen + a little slack.
-    # A swing at a diagonal angle blends the two nearest directions (see attack_radius).
+    # ── Reach ───────────────────────────────────────────────────────────
+    # EITHER a single number: the reach in tiles from the CENTRE of the body, the same in every
+    # direction (left = right = up = down, like the player's swing) -- Undead and guards use this;
+    # OR a dict {"down", "up", "left", "right"} in tiles measured from the EDGE of the monster's
+    # hitbox, per direction because the art is lopsided (the hitbox sits at the feet, so a swing UP
+    # reaches visibly further than one DOWN); a diagonal swing blends the two nearest directions.
+    # See attack_radius.
     ATTACK_REACH_TILES = {"down": 0.50, "up": 0.84, "left": 0.51, "right": 0.51}
     ATTACK_ARC_DEGREES = 64.0      # how wide the swing is: the sector's total angle
     # A swing is STARTED a bit before the target is at the very edge of reach,
@@ -202,9 +204,13 @@ class MeleeMonster(Monster):
         """Reach of a swing aimed at `angle`, in pixels from the CENTRE of the body. Straight
         left / right / up / down it is exactly the old per-direction reach (measured from the
         edge of the hitbox, so half the box plus the reach); in between, the horizontal and
-        vertical reaches are blended, so a diagonal swing reaches about as far as you'd expect."""
-        ux, uy = math.cos(angle), math.sin(angle)
+        vertical reaches are blended, so a diagonal swing reaches about as far as you'd expect.
+        When ATTACK_REACH_TILES is a single number the reach is that many tiles from the centre,
+        the same whichever way the swing points."""
         ts, sc = self.tile_size, self.scale
+        if not isinstance(self.ATTACK_REACH_TILES, dict):
+            return float(tile_px(self.ATTACK_REACH_TILES - margin_tiles, ts, sc))
+        ux, uy = math.cos(angle), math.sin(angle)
         r_h = self.rect.width / 2 + tile_px(self.ATTACK_REACH_TILES["right" if ux >= 0 else "left"] - margin_tiles, ts, sc)
         r_v = self.rect.height / 2 + tile_px(self.ATTACK_REACH_TILES["down" if uy >= 0 else "up"] - margin_tiles, ts, sc)
         return ux * ux * r_h + uy * uy * r_v
