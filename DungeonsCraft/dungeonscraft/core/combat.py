@@ -28,10 +28,11 @@ PLAYER_ATTACK_REACH_TILES = 1.4
 PLAYER_ATTACK_ARC_DEGREES = 100.0
 
 # The aim arrow that orbits the player (rendering/combat_fx.py): Hunger Dungeon's small chunky
-# pointer arrow, rotated so its tip points at the mouse. Sizes are in art pixels (16 per tile).
-AIM_ARROW_ORBIT_TILES = 1.0        # distance from the player's torso to the middle of the arrow
-AIM_ARROW_LENGTH_TILES = 0.7
-AIM_ARROW_WIDTH_TILES = 0.48
+# arrowhead with a dotted trail, rotated so its tip points at the mouse. Sizes are in art pixels
+# (16 per tile).
+AIM_ARROW_ORBIT_TILES = 1.5        # distance from the player's torso to the middle of the arrow
+AIM_ARROW_LENGTH_TILES = 0.42      # ~6.5 art pixels (Hunger Dungeon's is tiny)
+AIM_ARROW_WIDTH_TILES = 0.38       # ~6 art pixels
 
 # Monsters show where a swing is about to land while they wind up (a red wedge on the ground),
 # so a swing in ANY direction can still be read and dodged.

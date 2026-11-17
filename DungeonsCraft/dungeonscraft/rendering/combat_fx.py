@@ -3,7 +3,8 @@ combat_fx.py
 ------------
 Drawing for the free-aim combat (see core/combat.py):
 
-* draw_aim_arrow   the arrow that circles the player and points at the mouse cursor
+* draw_aim_arrow   the arrowhead (with its little dotted trail) that circles the player and
+                   points at the mouse cursor
 * draw_swing_arc   the crescent a swing leaves behind, in whatever direction it was aimed
 * draw_telegraph   the red wedge a monster shows on the ground while it winds up a swing
 
@@ -22,21 +23,35 @@ from dungeonscraft.core.combat import (
     sector_polygon, unit,
 )
 
-_ARROW_READY = (250, 250, 246, 255)         # warm white, like Hunger Dungeon's arrow
-_ARROW_READY_SHADE = (204, 204, 198, 255)   # its grey shaded side
+_ARROW_READY = (250, 250, 246, 255)         # warm white
+_ARROW_READY_SHADE = (190, 190, 196, 255)   # the light grey inner edge of the strokes
 _ARROW_BUSY = (255, 120, 104, 255)          # swing on cooldown / out of energy
-_ARROW_BUSY_SHADE = (198, 74, 62, 255)
-_ARROW_EDGE = (16, 14, 20, 255)             # the pointer's thick black outline
+_ARROW_BUSY_SHADE = (190, 70, 60, 255)
+_ARROW_EDGE = (16, 14, 20, 255)             # the thick black outline
+
+_TRAIL_READY = (232, 232, 236)              # the dots that lead from the player to the arrowhead
+_TRAIL_BUSY = (255, 150, 130)
+# (distance behind the arrowhead's centre in art pixels, alpha): a short spark trail that
+# starts right behind the head (never near the player's body) and gets brighter towards it.
+_TRAIL_DOTS = ((8.6, 70), (6.8, 130), (5.0, 200))
 
 _BASE_TILE_ART = 16                         # one tile = 16 art pixels
 _ARROW_CACHE: dict = {}                     # (angle bucket, ready) -> 1px-per-art-pixel sprite
 
-# Hunger Dungeon's orbiting aim marker: the classic pointer outline (tip, long straight edge,
-# notch, little leg, slanted back). The aim arrow reuses that exact silhouette, rotated so its
-# tip points along the aim, and is kept cursor-small.
-_POINTER = ((0.0, 0.0), (0.0, 16.5), (4.0, 12.5), (6.5, 19.0),
-            (9.0, 18.0), (6.5, 11.5), (12.0, 11.5))
-_POINTER_W, _POINTER_H = 12.0, 19.0
+# Hunger Dungeon's aim marker, drawn pointing RIGHT in art pixels: a HOLLOW chevron (two thick
+# strokes meeting at the tip, white on the outer edge and light grey on the inner edge) with a
+# small tail chevron behind it.  Each stroke is (start, end, half thickness,
+# colour) where colour is 'W' white, 'g' grey or 'two' (white outside, grey inside).
+# The shape is scaled to the arrow's length / width and rotated so the tip points along the aim;
+# a black drop shadow falls to the lower right (in SCREEN space, whatever the aim angle).
+_STROKES = (
+    ((-2.0, -3.2), (3.2, 0.0), 0.95, "two"),    # big chevron, upper arm
+    ((-2.0, 3.2), (3.2, 0.0), 0.95, "two"),     # big chevron, lower arm
+    ((-4.6, -1.6), (-3.2, 0.0), 0.6, "W"),      # tail chevron, upper arm
+    ((-4.6, 1.6), (-3.2, 0.0), 0.6, "W"),       # tail chevron, lower arm
+)
+_HEAD_L, _HEAD_W = 9.5, 8.6                     # overall extent of the strokes above
+_HEAD_MID_X = -0.6                              # x of the middle of that extent
 
 PLAYER_SWING_COLOR = (255, 255, 255)
 ENEMY_SWING_COLOR = (255, 130, 90)
@@ -80,14 +95,40 @@ def _point_in_poly(x: float, y: float, pts) -> bool:
     return inside
 
 
-def _arrow_sprite(angle: float, ready: bool) -> pygame.Surface:
-    """Hunger Dungeon's chunky pixel pointer, aimed along `angle`, one surface pixel per art pixel.
+def _stroke_sample(x: float, y: float):
+    """Which part of the arrow (drawn pointing right) covers the point (x, y): 'W' white edge,
+    'g' grey inner edge, or None for the empty middle / outside."""
+    hit = None
+    for (x0, y0), (x1, y1), half, mode in _STROKES:
+        dx, dy = x1 - x0, y1 - y0
+        ln2 = dx * dx + dy * dy
+        t = max(0.0, min(1.0, ((x - x0) * dx + (y - y0) * dy) / ln2))
+        px, py = x0 + dx * t, y0 + dy * t
+        if (x - px) ** 2 + (y - py) ** 2 > half * half:
+            continue
+        if mode != "two":
+            if mode == "g":
+                hit = hit or "g"            # the spine never covers the white strokes
+                continue
+            return "W"
+        # signed side of the stroke's centre line; the chevron's inside is the grey edge
+        side = ((x - x0) * dy - (y - y0) * dx) / math.sqrt(ln2)
+        if y0 > 0:
+            side = -side                    # the lower arm runs the other way
+        if side < -0.12:
+            return "g"
+        hit = "W"
+    return hit
 
-    The pointer outline is scaled to the arrow's length / width, centred on its centroid and
-    rotated so its tip points along the aim. It is rasterised on the game's own pixel grid
-    (16 art pixels per tile) by sampling each art-pixel cell against the rotated polygon, so
-    every angle keeps the same chunky silhouette and thick outline. Rotations are bucketed
-    every 3 degrees and cached.
+
+def _arrow_sprite(angle: float, ready: bool) -> pygame.Surface:
+    """Hunger Dungeon's chunky pixel arrowhead, aimed along `angle`, one surface pixel per art pixel.
+
+    The hollow chevron (see _STROKES) is scaled to the arrow's length / width, centred, rotated
+    so its tip points along the aim and rasterised on the game's own pixel grid (16 art pixels per
+    tile) by sampling each art-pixel cell, so every angle keeps the same blocky look.  A black
+    drop shadow (down and to the right on screen) gives it the thick dark edge.  Rotations are
+    bucketed every 3 degrees and cached.
     """
     bucket = int(round(math.degrees(angle) / 3.0)) % 120
     key = (bucket, bool(ready))
@@ -96,61 +137,49 @@ def _arrow_sprite(angle: float, ready: bool) -> pygame.Surface:
         return cached
 
     a = math.radians(bucket * 3.0)
-
-    length = max(9, int(round(AIM_ARROW_LENGTH_TILES * _BASE_TILE_ART)))
+    length = max(7, int(round(AIM_ARROW_LENGTH_TILES * _BASE_TILE_ART)))
     width = max(7, int(round(AIM_ARROW_WIDTH_TILES * _BASE_TILE_ART)))
-    sx = width / _POINTER_W                 # across the pointer
-    sy = length / _POINTER_H                # along the pointer
+    sx = _HEAD_L / length                   # design units per art pixel, along / across
+    sy = _HEAD_W / width
+    ca, sa = math.cos(a), math.sin(a)
 
-    # Scale, centre on the centroid (so it spins in place), then rotate the tip onto the aim.
-    scaled = [(x * sx, y * sy) for x, y in _POINTER]
-    cx = sum(p[0] for p in scaled) / len(scaled)
-    cy = sum(p[1] for p in scaled) / len(scaled)
-    delta = a - math.atan2(-cy, -cx)        # the tip's angle in unrotated pointer space
-    ca, sa = math.cos(delta), math.sin(delta)
-    pts = []
-    for x, y in scaled:
-        x, y = x - cx, y - cy
-        pts.append((x * ca - y * sa, x * sa + y * ca))
-
-    radius = int(math.ceil(max(math.hypot(x, y) for x, y in pts))) + 1
+    radius = int(math.ceil(max(length, width) * 0.75)) + 2
     size = radius * 2 + 1
     fill = _ARROW_READY if ready else _ARROW_BUSY
     shade = _ARROW_READY_SHADE if ready else _ARROW_BUSY_SHADE
-    ss = 3                                  # supersamples per art pixel (edge coverage)
+    ss = 4                                  # supersamples per art pixel (edge coverage)
 
-    body = [[False] * size for _ in range(size)]
-    shaded = [[False] * size for _ in range(size)]
+    cell = [[None] * size for _ in range(size)]
     for j in range(size):
         for i in range(size):
-            hits = 0
-            dark = 0
+            white = grey = 0
             for sub_y in range(ss):
                 for sub_x in range(ss):
                     px = (i - radius) + (sub_x + 0.5) / ss - 0.5
                     py = (j - radius) + (sub_y + 0.5) / ss - 0.5
-                    # Undo the rotation to test against the unrotated pointer.
-                    ux = px * ca + py * sa
-                    uy = -px * sa + py * ca
-                    if _point_in_poly(ux + cx, uy + cy, scaled):
-                        hits += 1
-                        if ux + cx > width * 0.52:
-                            dark += 1
-            body[j][i] = hits * 2 >= ss * ss
-            shaded[j][i] = body[j][i] and dark * 2 >= hits
+                    # Undo the rotation, then step into the chevron's own design units.
+                    ux = (px * ca + py * sa) * sx + _HEAD_MID_X
+                    uy = (-px * sa + py * ca) * sy
+                    part = _stroke_sample(ux, uy)
+                    if part == "W":
+                        white += 1
+                    elif part == "g":
+                        grey += 1
+            if (white + grey) * 5 >= ss * ss * 2:           # >= 40 % covered
+                cell[j][i] = "g" if grey > white else "W"
 
     surf = pygame.Surface((size, size), pygame.SRCALPHA)
     for y in range(size):
         for x in range(size):
-            if body[y][x]:
-                surf.set_at((x, y), shade if shaded[y][x] else fill)
+            c = cell[y][x]
+            if c is not None:
+                surf.set_at((x, y), shade if c == "g" else fill)
                 continue
-            # 1 art-pixel outline (8-neighbour dilation), so it never has gaps
-            edge = any(
-                0 <= x + dx < size and 0 <= y + dy < size and body[y + dy][x + dx]
-                for dx in (-1, 0, 1) for dy in (-1, 0, 1)
-            )
-            if edge:
+            # black drop shadow: any lit pixel to the left / above / up-left casts onto this one
+            shadow = ((x > 0 and cell[y][x - 1] is not None)
+                      or (y > 0 and cell[y - 1][x] is not None)
+                      or (x > 0 and y > 0 and cell[y - 1][x - 1] is not None))
+            if shadow:
                 surf.set_at((x, y), _ARROW_EDGE)
 
     _ARROW_CACHE[key] = surf
@@ -159,7 +188,8 @@ def _arrow_sprite(angle: float, ready: bool) -> pygame.Surface:
 
 def draw_aim_arrow(screen: pygame.Surface, center, angle: float, tile_size: int,
                    ready: bool = True, kick: float = 0.0) -> None:
-    """The aim arrow: orbits `center` (the player's torso, on screen) and points along `angle`.
+    """The aim arrow: a little arrowhead that orbits `center` (the player's torso, on screen)
+    and points along `angle`, with three fading dots between the player and the head.
 
     `ready` False tints it red (swing on cooldown / no energy); `kick` (0..1) pushes it a little
     outward, used for the instant of a swing.
@@ -171,6 +201,19 @@ def draw_aim_arrow(screen: pygame.Surface, center, angle: float, tile_size: int,
 
     u = unit(angle)
     orbit = (AIM_ARROW_ORBIT_TILES + 0.12 * kick) * float(tile_size)
+
+    # The dotted trail, drawn first so the head sits on top of it.
+    trail = _TRAIL_READY if ready else _TRAIL_BUSY
+    for back, alpha in _TRAIL_DOTS:
+        d = orbit - back * art
+        if d <= 0.0:
+            continue
+        dot = pygame.Surface((art, art), pygame.SRCALPHA)
+        dot.fill((*trail, alpha))
+        dx = int(round((center[0] + u.x * d - art / 2.0) / art)) * art
+        dy = int(round((center[1] + u.y * d - art / 2.0) / art)) * art
+        screen.blit(dot, (dx, dy))
+
     cx = center[0] + u.x * orbit
     cy = center[1] + u.y * orbit
     # Snap to the art-pixel grid so every pixel of the arrow stays a clean square.
