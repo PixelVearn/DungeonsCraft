@@ -11511,6 +11511,9 @@ class GamePanel:
                         self.player.held_kind = "pickaxe"
                     else:
                         self.player.held_kind = "empty"
+                    # The swing's SHAPE (reach / arc) follows the weapon too, shovel and hoe
+                    # included -- see core/combat.WEAPON_HITBOXES.
+                    self.player.weapon_kind = self._held_tool_type() or "fist"
 
                     # Attack cooldown now varies by weapon type, same
                     # spirit as real Minecraft's per-weapon attack speed

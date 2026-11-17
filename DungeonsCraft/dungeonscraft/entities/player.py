@@ -239,6 +239,12 @@ class Player(LivingEntity):
         # right before start_attack() is called, so the swing always matches
         # whatever's actually equipped.
         self.held_kind = "empty"
+        # Which weapon the swing shape comes from (core/combat.WEAPON_HITBOXES): set by game_panel
+        # every frame from the held item ("sword" / "axe" / "pickaxe" / "shovel" / "hoe" / "fist"),
+        # then LOCKED into attack_weapon when a swing starts so changing slot mid-swing can't
+        # reshape it.
+        self.weapon_kind = "fist"
+        self.attack_weapon = "fist"
         # "wood" | "stone" | anything else (iron, gold ...) = the original iron-looking swing.
         # Set by game_panel together with held_kind.
         self.held_tier = "iron"
@@ -724,6 +730,7 @@ class Player(LivingEntity):
         if self.energy < self.ENERGY_ATTACK_COST:
             self._energy_exhausted = True
         self.attacking = True
+        self.attack_weapon = self.weapon_kind
         self.attack_angle = (self.aim_angle if self.aim_angle is not None
                              else combat.facing_angle(self.direction))
         self.attack_dir = combat.facing_from_angle(self.attack_angle)
@@ -783,8 +790,10 @@ class Player(LivingEntity):
         """(origin, angle, reach_px, arc_radians) of the swing in progress -- or of the swing that
         WOULD start now when not attacking. A cone, not a box: it strikes in any direction."""
         angle = self.attack_angle if self.attacking else self.current_aim_angle()
-        reach = tile_px(combat.PLAYER_ATTACK_REACH_TILES, self.tile_size, self.scale)
-        return (self.aim_origin, angle, reach, math.radians(combat.PLAYER_ATTACK_ARC_DEGREES))
+        reach_tiles, arc_degrees = combat.weapon_hitbox(
+            self.attack_weapon if self.attacking else self.weapon_kind)
+        reach = tile_px(reach_tiles, self.tile_size, self.scale)
+        return (self.aim_origin, angle, reach, math.radians(arc_degrees))
 
     def attack_hits_rect(self, rect: pygame.Rect) -> bool:
         """Does the current swing's cone reach `rect` (a monster's or animal's hurt box)?"""

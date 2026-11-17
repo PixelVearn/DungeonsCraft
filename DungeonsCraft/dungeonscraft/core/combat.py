@@ -27,6 +27,26 @@ import pygame
 PLAYER_ATTACK_REACH_TILES = 1.4
 PLAYER_ATTACK_ARC_DEGREES = 100.0
 
+# Each weapon has its own swing shape: (reach in tiles, arc width in degrees).  The sword is the
+# original hitbox, unchanged; the rest are narrower and shorter, in three steps:
+#   axe                      1.2 tiles, 60 degrees
+#   pickaxe / shovel / hoe   1.1 tiles, 60 degrees (all three share one shape)
+#   fist                     1.0 tile,  50 degrees: you must be close and aim well
+# Any other held item (a block, food, a torch ...) punches like a bare hand.
+WEAPON_HITBOXES = {
+    "sword":   (PLAYER_ATTACK_REACH_TILES, PLAYER_ATTACK_ARC_DEGREES),
+    "axe":     (1.20, 60.0),
+    "pickaxe": (1.10, 60.0),
+    "shovel":  (1.10, 60.0),
+    "hoe":     (1.10, 60.0),
+    "fist":    (1.00, 50.0),
+}
+
+
+def weapon_hitbox(kind: str | None) -> tuple[float, float]:
+    """(reach in tiles, arc in degrees) of the swing for a weapon kind; unknown kinds punch."""
+    return WEAPON_HITBOXES.get(kind or "fist", WEAPON_HITBOXES["fist"])
+
 # The aim arrow that orbits the player (rendering/combat_fx.py): Hunger Dungeon's small chunky
 # arrowhead with a dotted trail, rotated so its tip points at the mouse. Sizes are in art pixels
 # (16 per tile).
