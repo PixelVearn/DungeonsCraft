@@ -22,7 +22,7 @@ from dungeonscraft.core.combat import (
     sector_polygon, unit,
 )
 
-_ARROW_READY = (250, 250, 246, 255)         # warm white, like Hunger Dungeon's cursor
+_ARROW_READY = (250, 250, 246, 255)         # warm white, like Hunger Dungeon's arrow
 _ARROW_READY_SHADE = (204, 204, 198, 255)   # its grey shaded side
 _ARROW_BUSY = (255, 120, 104, 255)          # swing on cooldown / out of energy
 _ARROW_BUSY_SHADE = (198, 74, 62, 255)
@@ -31,9 +31,9 @@ _ARROW_EDGE = (16, 14, 20, 255)             # the pointer's thick black outline
 _BASE_TILE_ART = 16                         # one tile = 16 art pixels
 _ARROW_CACHE: dict = {}                     # (angle bucket, ready) -> 1px-per-art-pixel sprite
 
-# Hunger Dungeon's cursor: the classic pointer outline (tip, long straight edge, notch, little
-# leg, slanted back). The aim arrow reuses that exact silhouette, rotated so its tip points
-# along the aim, and is kept cursor-small.
+# Hunger Dungeon's orbiting aim marker: the classic pointer outline (tip, long straight edge,
+# notch, little leg, slanted back). The aim arrow reuses that exact silhouette, rotated so its
+# tip points along the aim, and is kept cursor-small.
 _POINTER = ((0.0, 0.0), (0.0, 16.5), (4.0, 12.5), (6.5, 19.0),
             (9.0, 18.0), (6.5, 11.5), (12.0, 11.5))
 _POINTER_W, _POINTER_H = 12.0, 19.0
@@ -83,11 +83,11 @@ def _point_in_poly(x: float, y: float, pts) -> bool:
 def _arrow_sprite(angle: float, ready: bool) -> pygame.Surface:
     """Hunger Dungeon's chunky pixel pointer, aimed along `angle`, one surface pixel per art pixel.
 
-    The classic mouse-pointer outline is scaled to the arrow's length / width, centred on its
-    centroid and rotated so its tip points along the aim. It is rasterised on the game's own
-    pixel grid (16 art pixels per tile) by sampling each art-pixel cell against the rotated
-    polygon, so every angle keeps the same chunky silhouette and thick outline. Rotations are
-    bucketed every 3 degrees and cached.
+    The pointer outline is scaled to the arrow's length / width, centred on its centroid and
+    rotated so its tip points along the aim. It is rasterised on the game's own pixel grid
+    (16 art pixels per tile) by sampling each art-pixel cell against the rotated polygon, so
+    every angle keeps the same chunky silhouette and thick outline. Rotations are bucketed
+    every 3 degrees and cached.
     """
     bucket = int(round(math.degrees(angle) / 3.0)) % 120
     key = (bucket, bool(ready))
