@@ -171,6 +171,65 @@ class LivingEntity(Entity):
         self.rect.x = int(self.pos.x)
         self.rect.y = int(self.pos.y)
 
+    def eject_from_solids(self, colliders_for_rect) -> bool:
+        """Safety net for EVERY way a solid can end up on top of an entity: a block placed or a
+        sapling grown on it, a door closing on it, a wall built by a villager, a bed it just woke
+        up in, a save loaded wrong ... Whatever the cause, an entity must never be left overlapping
+        a wall: while it is, the move code can't tell which side it belongs on, and walking can
+        carry it clean through the block (the "put a bookshelf on yourself and walk through the
+        wall" glitch).
+
+        If the body overlaps a solid tile/object it is moved out by the SHORTEST way -- the nearest
+        face of the block, trying again if that lands in the next block -- never past a whole
+        block it only clips. If that fails (boxed in on all sides) the nearest free tile within a
+        few tiles is used. Returns True if the entity was moved. Sleeping / dying bodies are left
+        alone (a sleeper lies inside the bed on purpose).
+        """
+        if getattr(self, "sleeping", False) or getattr(self, "dying", False):
+            return False
+
+        def hits(box):
+            return [c for c in colliders_for_rect(box) if box.colliderect(c)]
+
+        if not hits(self.rect):
+            return False
+        best = self.rect.copy()
+        for _ in range(6):                 # a few passes: several blocks may overlap at once
+            blocking = hits(best)
+            if not blocking:
+                break
+            cur = best
+            options = []
+            for c in blocking:
+                options += [cur.move(c.left - cur.right, 0), cur.move(c.right - cur.left, 0),
+                            cur.move(0, c.top - cur.bottom), cur.move(0, c.bottom - cur.top)]
+            best = min(options, key=lambda o: (len(hits(o)), abs(o.x - cur.x) + abs(o.y - cur.y)))
+        if hits(best):
+            # Boxed in: look for the nearest free tile, ring by ring around where we are.
+            ts = self.tile_size
+            cx, cy = self.rect.center
+            tx0, ty0 = cx // ts, cy // ts
+            found = None
+            for radius in range(1, 7):
+                ring = [(tx0 + dx, ty0 + dy)
+                        for dx in range(-radius, radius + 1) for dy in range(-radius, radius + 1)
+                        if max(abs(dx), abs(dy)) == radius]
+                ring.sort(key=lambda t: (t[0] * ts + ts // 2 - cx) ** 2 + (t[1] * ts + ts // 2 - cy) ** 2)
+                for tx, ty in ring:
+                    cand = self.rect.copy()
+                    cand.center = (tx * ts + ts // 2, ty * ts + ts // 2)
+                    if not hits(cand):
+                        found = cand
+                        break
+                if found is not None:
+                    break
+            if found is None:
+                return False               # nothing free anywhere near: leave it rather than guess
+            best = found
+        self.pos.update(float(best.x), float(best.y))
+        self.rect.x, self.rect.y = best.x, best.y
+        return True
+
     def sweep_move(
         self,
         delta: pygame.Vector2,
@@ -200,6 +259,8 @@ class LivingEntity(Entity):
           While pushing we advance at `push_ratio` of our speed.
         * Finally, if a step still ended inside a solid TILE, it is undone (last-good
           position wins), so nothing can end a move inside a wall.
+        * An entity that STARTS the move overlapping a solid is first pushed out to the nearest
+          free spot (eject_from_solids), so it can never tunnel through the block it clips.
 
         `stop_knock=True` also zeroes the knockback velocity along a blocked axis.
         Returns True if anything blocked the move.
@@ -207,6 +268,9 @@ class LivingEntity(Entity):
         dx, dy = float(delta.x), float(delta.y)
         if dx == 0.0 and dy == 0.0:
             return False
+        # Never start a move already inside a wall: resolving a hit by "direction of travel" would
+        # snap us to the FAR side of the block we are clipping (through the wall). Get out first.
+        self.eject_from_solids(colliders_for_rect)
         extra = list(extra_rects)
         step_px = max(2, min(self.rect.width, self.rect.height) // 4)
         steps = max(1, min(64, math.ceil(max(abs(dx), abs(dy)) / step_px)))

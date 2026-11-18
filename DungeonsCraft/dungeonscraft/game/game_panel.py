@@ -6207,7 +6207,24 @@ class GamePanel:
         "rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww", "crafting_table": "Tc", "furnace": "Fu",
         "anvil": "An", "chest": "c", "torch": "L", "fence": "F", "lever": "Lv", "campfire": "K",
         "composter": "Co", "table": "t", "door": "|", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
+        "bookshelf": "Bk",
     }
+
+    def _eject_entities_from_solids(self) -> None:
+        """Every frame: any body (player, mob, villager, animal) that ended up overlapping a solid
+        tile or object is pushed out to the nearest free spot (Entity.eject_from_solids). This is the
+        catch-all behind the placement rule: whatever puts a solid on top of someone -- a placement
+        the rule missed, a sapling growing into a tree, a door closing, a villager building a wall --
+        they cannot stay clipped into it and walk through the wall."""
+        if self.world is None:
+            return
+        colliders = self.world.colliders_for_rect
+        if self.player is not None and not self.player.dying:
+            self.player.eject_from_solids(colliders)
+        for lst in (self.monsters, self.sheep):
+            for m in lst:
+                if not m.is_dying():
+                    m.eject_from_solids(colliders)
 
     def _entity_overlaps_tile(self, tx: int, ty: int) -> bool:
         """True if the player, a mob, a villager or an animal overlaps tile (tx, ty)."""
@@ -11727,6 +11744,7 @@ class GamePanel:
             if self.player is not None:
                 self.player.input_blocked = self._any_inventory_panel_open()
             if not self.game_over and not self.paused:
+                self._eject_entities_from_solids()
                 entity_rects = ([m.rect for m in self.monsters if not m.is_dying()]
                                  + [s.rect for s in self.sheep if not s.is_dying()])
                 self.player.update(dt, self.world.colliders_for_rect, entity_rects=entity_rects,
