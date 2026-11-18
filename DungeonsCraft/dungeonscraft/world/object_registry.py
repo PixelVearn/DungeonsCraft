@@ -272,7 +272,7 @@ class ObjectRegistry:
 
         self.tile_px = tile_px
         self._bookshelf_sheet = tiles1
-        self._bookshelf_cache: dict[tuple[int, int], pygame.Surface] = {}
+        self._bookshelf_cache: dict[tuple, pygame.Surface] = {}
 
         # Mushrooms + flowers (several varieties per sheet cell; see plants.py).
         # Non-solid, so deliberately NOT in blocking_objects.
@@ -359,14 +359,15 @@ class ObjectRegistry:
     def is_blocking(self, symbol: str) -> bool:
         return symbol in self.blocking_objects
 
-    def bookshelf_image(self, seed: int, count: int) -> pygame.Surface:
-        """A bookshelf with `count` books, cached per (seed, count) — see structure_art.py."""
-        key = (int(seed), int(count))
+    def bookshelf_image(self, seed: int, count: int, mask: int | None = None) -> pygame.Surface:
+        """A bookshelf with `count` books, cached per (seed, count, mask) — see structure_art.py.
+        `mask` (bit i = slot i holds a book) puts each book in its own slot; None = left to right."""
+        key = (int(seed), int(count), None if mask is None else int(mask))
         surf = self._bookshelf_cache.get(key)
         if surf is None:
             from dungeonscraft.world.structure_art import bookshelf_image
             surf = self._bookshelf_cache[key] = bookshelf_image(
-                self._bookshelf_sheet, self.tile_px, key[0], key[1])
+                self._bookshelf_sheet, self.tile_px, key[0], key[1], key[2])
         return surf
 
     def image_for(self, symbol: str, t: float = 0.0, frame_override: int | None = None):
@@ -387,13 +388,16 @@ class ObjectRegistry:
         and returns its one static image, exactly as before either
         parameter existed.
 
-        "Bk#<seed>#<count>" is a generated bookshelf variant (how many books
-        are on the shelf); every other symbol uses the normal lookups below.
+        "Bk#<seed>#<count>[#<slot mask>]" is a generated bookshelf variant (how many books
+        are on the shelf, and in which slots); every other symbol uses the normal lookups below.
         """
         if isinstance(symbol, str) and symbol.startswith("Bk#"):
             try:
-                _, seed, count = symbol.split("#")
-                return self.bookshelf_image(int(seed), int(count))
+                parts = symbol.split("#")
+                mask = int(parts[3]) if len(parts) == 4 else None
+                if len(parts) not in (3, 4):
+                    raise ValueError(symbol)
+                return self.bookshelf_image(int(parts[1]), int(parts[2]), mask)
             except (ValueError, TypeError):
                 pass
         frames = self._animated_frames.get(symbol)

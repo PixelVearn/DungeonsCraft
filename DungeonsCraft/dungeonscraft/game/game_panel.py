@@ -6775,13 +6775,22 @@ class GamePanel:
             slots[i] = ("book", 1)
         return slots
 
-    def _bookshelf_book_count(self, tile: tuple[int, int]) -> int:
-        """How many books the shelf at `tile` should display right now."""
+    def _bookshelf_slots_now(self, tile: tuple[int, int]) -> list:
+        """The six slots of the shelf at `tile` as they are right now (cached, else the
+        deterministic roll _open_bookshelf will seed)."""
         slots = self._bookshelf_inv_cache.get(self._bookshelf_key(tile))
         if slots is None:
-            # Never opened: use the same deterministic roll _open_bookshelf will seed.
             slots = self._fresh_bookshelf_books(tile)
-        return sum(1 for s in slots if s)
+        return list(slots)
+
+    def _bookshelf_book_count(self, tile: tuple[int, int]) -> int:
+        """How many books the shelf at `tile` should display right now."""
+        return sum(1 for s in self._bookshelf_slots_now(tile) if s)
+
+    def _bookshelf_book_mask(self, tile: tuple[int, int]) -> int:
+        """Which slots of the shelf at `tile` hold a book (bit i = slot i, 0 = leftmost), so each
+        book is drawn in the slot it was put in."""
+        return sum(1 << i for i, s in enumerate(self._bookshelf_slots_now(tile)[:6]) if s)
 
     def _fresh_chest_loot(self, tile: tuple[int, int], loot_kind: str) -> list:
         """The untouched loot of the chest at local `tile`: deterministic per world seed + position."""
@@ -6897,28 +6906,32 @@ class GamePanel:
         return crafting.stack_limit_for(item_name)
 
     def _normalize_bookshelf_slots(self, tile: tuple[int, int], slots: list) -> list:
-        """Enforce one book per shelf slot.
+        """Enforce one book per shelf slot, WITHOUT moving any book to another slot.
 
-        Shelves written before the per-slot cap existed (older saves, or a
-        cache filled by the previous build) may hold a whole book stack in a
-        single slot. Split those across the six slots; anything that no
-        longer fits spills onto the ground at the shelf so nothing is lost.
+        A book stays exactly where it was put (a lone book in the middle slot stays in the
+        middle, also after the shelf is closed and reopened). Only shelves written before the
+        per-slot cap existed (older saves, or a cache filled by the previous build) may hold a
+        whole book stack in a single slot: its first book keeps that slot, and the extras go to
+        the nearest free slots; anything that no longer fits spills onto the ground at the shelf
+        so nothing is lost.
         """
         normalized: list = [None] * 6
-        leftover: list = []
-        for slot in list(slots)[:6]:
+        extras: list = []
+        for i, slot in enumerate(list(slots)[:6]):
             if not slot:
                 continue
             name, count = slot[0], int(slot[1])
             wear = slot[2] if len(slot) > 2 else None
-            for _ in range(max(1, count)):
-                single = (name, 1, wear) if wear is not None else (name, 1)
-                try:
-                    idx = normalized.index(None)
-                except ValueError:
-                    leftover.append(single)
-                    continue
-                normalized[idx] = single
+            single = (name, 1, wear) if wear is not None else (name, 1)
+            normalized[i] = single
+            extras.extend((i, single) for _ in range(max(1, count) - 1))
+        leftover: list = []
+        for origin, single in extras:
+            free = [j for j in range(6) if normalized[j] is None]
+            if not free:
+                leftover.append(single)
+                continue
+            normalized[min(free, key=lambda j: (abs(j - origin), j))] = single
         if leftover:
             ts = self.tile_size
             cx = tile[0] * ts + ts // 2
@@ -7388,11 +7401,12 @@ class GamePanel:
             # 3rd-stage / ripe wheat joins up with neighbouring wheat (autotiling, see wheat_look.py)
             return wheat_look.variant_for(self.world.objects, tx, ty)
         if symbol == "Bk":
-            # Generate "Bk#<seed>#<count>" so the shelf shows its contents.
-            # Natural shelves have no cache entry yet: the count is the same
-            # deterministic roll _open_bookshelf would create.
+            # Generate "Bk#<seed>#<count>#<slot mask>" so the shelf shows its contents, each
+            # book in the slot it sits in. Natural shelves have no cache entry yet: they use
+            # the same deterministic roll _open_bookshelf would create.
             seed = self._bookshelf_seed((tx, ty))
-            return f"Bk#{seed}#{self._bookshelf_book_count((tx, ty))}"
+            return (f"Bk#{seed}#{self._bookshelf_book_count((tx, ty))}"
+                    f"#{self._bookshelf_book_mask((tx, ty))}")
         if symbol != "Fu":
             return None
         state = self._furnace_state.get(self._wkey((tx, ty)))

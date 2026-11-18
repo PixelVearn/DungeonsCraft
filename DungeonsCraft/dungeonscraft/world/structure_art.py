@@ -8,7 +8,7 @@ The bookshelf now uses the artist's own sprite from Tiles1:
 
 A shelf holds at most six books; `bookshelf_image` composites a deterministic
 selection of spines into the dark interior strip (x=2..13, y=8..10).  The result
-is cached per (seed, count) by ObjectRegistry.
+is cached per (seed, count, slot mask) by ObjectRegistry.
 
 Cobwebs ("Cw0".."Cw3") still have no sheet art, so they are drawn in code: one
 corner of its tile each, NOT solid.  The worldgen picks the variant that matches
@@ -63,15 +63,25 @@ def _spine_sprites(sheet: pygame.Surface | None) -> list[pygame.Surface]:
 
 
 def bookshelf_image(sheet: pygame.Surface | None, px: int,
-                    seed: int = 0, count: int = 0) -> pygame.Surface:
-    """The shelf frame with `count` (0..6) deterministic book spines in it."""
+                    seed: int = 0, count: int = 0, mask: int | None = None) -> pygame.Surface:
+    """The shelf frame with deterministic book spines in it.
+
+    `mask` says WHICH of the six slots hold a book (bit i set = slot i, 0 = leftmost), so a
+    lone book put in the middle slot is drawn in the middle.  Without a mask the first `count`
+    (0..6) slots are filled left to right, as before.  Each slot always gets the same spine for a
+    given seed, so a book does not change colour when its neighbours come and go.
+    """
     frame = _cell_native(sheet, *BOOKSHELF_CELL)
-    count = max(0, min(MAX_BOOKS, int(count)))
-    if count and sheet is not None:
+    if mask is None:
+        mask = (1 << max(0, min(MAX_BOOKS, int(count)))) - 1
+    mask = int(mask) & ((1 << MAX_BOOKS) - 1)
+    if mask and sheet is not None:
         spines = _spine_sprites(sheet)
         rnd = random.Random(int(seed) & 0x7FFFFFFF)
-        for i in range(count):
-            frame.blit(spines[rnd.randrange(len(spines))], (_SLOT_X[i], _SHELF_Y))
+        picks = [rnd.randrange(len(spines)) for _ in range(MAX_BOOKS)]      # one fixed spine per slot
+        for i in range(MAX_BOOKS):
+            if (mask >> i) & 1:
+                frame.blit(spines[picks[i]], (_SLOT_X[i], _SHELF_Y))
     return pygame.transform.scale(frame, (px, px))
 
 
