@@ -431,6 +431,14 @@ class VillagerElf(Elf):
     FLEE_LEASH_TILES = 18
     FLEE_HARD_LEASH_TILES = 34
     FLEE_LEASH_PULL = 0.7      # score lost per tile beyond FLEE_LEASH_TILES
+    # Cornered (walled in with the threat, e.g. the player shut the door): there is no race to
+    # win, so instead of re-picking a spot every frame (= vibrating) it keeps its distance
+    # inside the room, dodges round the threat only when there is room to, and otherwise
+    # cowers in the farthest corner, facing it.
+    TRAPPED_ROOM_MAX_TILES = 120    # a walkable area smaller than this (within 12 tiles) counts as enclosed
+    TRAPPED_KEEP_AWAY_TILES = 1.3   # never plans a step closer than this to the threat
+    TRAPPED_REPLAN_S = 1.2          # commits to a spot this long before reconsidering
+    TRAPPED_MIN_GAIN_TILES = 1.5    # a new spot must be this much farther from the threat to be worth moving
     MAP_EDGE_MARGIN_TILES = 2  # villagers never walk into the outermost tiles of the loaded map
     leashed = False            # on the player's lead (see nomads.py / VillageManager._try_leash)
     # Village bell (see VillageManager.ring_bell): civilians that heard it hurry
@@ -505,6 +513,8 @@ class VillagerElf(Elf):
         self._flee_goal = None      # tile we are currently running to (see _panic_goal)
         self._flee_goal_t = 0.0
         self._flee_safe = None      # tiles we can reach before the mob does (A* stays inside)
+        self._cornered = False      # walled in with the threat: keeps away / cowers (see _plan_flee)
+        self.cowering = False       # True while cornered and standing still facing the threat
         self._sight_blocked = None  # the REAL is_blocked_tile: closed doors / walls stop sight
         self._mob_blocked = None    # like it, but every door counts as a wall (mobs can't open them)
         self._seen = []             # hostile mobs we can see right now (within FLEE_SIGHT_TILES)
@@ -1138,6 +1148,15 @@ class VillagerElf(Elf):
                 nav = lambda x, y, _b=blocked, _s=safe: _b(x, y) or (x, y) not in _s
             move, arrived = self._walk_toward(dt, goal, tile_w, tile_h, nav, reach)
             speed_mul = self.FLEE_SPEED_MUL
+            if self._cornered and move.length_squared() == 0:
+                # Nowhere to run: stand still and keep an eye on the threat (no twitching).
+                info = self._threat_info()
+                if info:
+                    ts = self.tile_size
+                    to_t = pygame.Vector2((info[0][0][0] + 0.5) * ts - self.rect.centerx,
+                                          (info[0][0][1] + 0.5) * ts - self.rect.centery)
+                    if to_t.length_squared() > 0:
+                        self._face_movement(to_t)
         elif self.is_guard:
             move, speed_mul = self._guard_logic(dt, player_rect, tile_w, tile_h, blocked, reach, others)
         else:
@@ -2069,14 +2088,22 @@ class VillagerElf(Elf):
         if not threats:
             self._flee_goal = None
             self._flee_safe = None
+            self._cornered = False
+            self.cowering = False
             return home
         me = self._tile()
         self._flee_goal_t -= dt
+        arrived = (self._flee_goal is not None
+                   and math.hypot(self._flee_goal[0] - me[0], self._flee_goal[1] - me[1]) < 1.5)
+        # Running free: pick a fresh spot as soon as we get there. Cornered, "arriving" is the
+        # whole point (every spot is within 1.5 tiles in a small room), so re-planning on it
+        # made the villager flip between spots every frame; there it only re-plans on the timer.
         if (self._flee_goal is None or self._flee_goal_t <= 0
-                or math.hypot(self._flee_goal[0] - me[0], self._flee_goal[1] - me[1]) < 1.5):
+                or (arrived and not self._cornered)):
             goal, safe = self._plan_flee(me, threats, home, others, tile_w, tile_h, blocked)
             self._flee_goal, self._flee_safe = goal, safe
-            self._flee_goal_t = self.FLEE_GOAL_HOLD_S * random.uniform(0.85, 1.2)
+            hold = self.TRAPPED_REPLAN_S if self._cornered else self.FLEE_GOAL_HOLD_S
+            self._flee_goal_t = hold * random.uniform(0.85, 1.2)
         return self._flee_goal or home
 
     def _plan_flee(self, me, threats, home, others, tile_w, tile_h, blocked):
@@ -2104,6 +2131,14 @@ class VillagerElf(Elf):
         ratio = max(s for _, s in threats) / my_speed          # mob speed relative to ours
         mob_tiles = [(max(0, min(tile_w - 1, t[0])), max(0, min(tile_h - 1, t[1]))) for t, _ in threats]
         cap = self.FLEE_SIGHT_TILES + self.FLEE_PLAN_TILES + 4
+
+        # (0) Walled in with the threat? (the player blocked the door of the house we are in).
+        # An enclosed walkable area that the threat stands inside leaves no escape to race for.
+        room = grid_costs([me], blocked, tile_w, tile_h, 12, max_nodes=400)
+        if len(room) < self.TRAPPED_ROOM_MAX_TILES and any(t in room for t in mob_tiles):
+            return self._plan_trapped(me, mob_tiles, room, blocked, tile_w, tile_h)
+        self._cornered = False
+        self.cowering = False
 
         # (1) how long the mob(s) need to reach every tile (doors are walls for them)
         mob_cost = grid_costs(mob_tiles, mb, tile_w, tile_h, cap, max_nodes=2200)
@@ -2172,6 +2207,35 @@ class VillagerElf(Elf):
             if sc > best_sc:
                 best, best_sc = tile, sc
         return best, set(mine)
+
+    def _plan_trapped(self, me, mob_tiles, room, blocked, tile_w, tile_h):
+        """Walled in with the threat: pick the spot of the room that keeps us farthest from it.
+
+        * Steps closer than TRAPPED_KEEP_AWAY_TILES to the threat are vetoed, so the route to
+          the spot goes AROUND it when the room is wide enough, never through it.
+        * Hysteresis: we stay put unless the new spot is TRAPPED_MIN_GAIN_TILES farther from
+          the threat than where we stand. No gain -> goal = our own tile -> the villager stands
+          still and cowers (see _life) instead of twitching between equal corners.
+        Returns (goal_tile, safe_tiles) like _plan_flee."""
+        self._cornered = True
+        keep = self.TRAPPED_KEEP_AWAY_TILES
+
+        def away(tile):
+            return min(math.hypot(tile[0] - t[0], tile[1] - t[1]) for t in mob_tiles)
+
+        reach = grid_costs([me], blocked, tile_w, tile_h, 12, max_nodes=400,
+                           gate=lambda tile, c: away(tile) >= keep)
+        reach[me] = 0.0
+        here = away(me)
+        best, best_sc = me, here
+        for tile, c in reach.items():
+            sc = away(tile) - 0.05 * c
+            if tile == self._flee_goal:
+                sc += 0.5                      # a little loyalty to the current spot
+            if sc > best_sc + (self.TRAPPED_MIN_GAIN_TILES if best == me else 0.0):
+                best, best_sc = tile, sc
+        self.cowering = best == me
+        return best, set(reach)
 
     def _is_threat(self, m) -> bool:
         return (m is not self and not getattr(m, "is_villager", False) and not isinstance(m, Elf)

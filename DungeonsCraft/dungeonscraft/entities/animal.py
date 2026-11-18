@@ -140,6 +140,9 @@ class Animal(LivingEntity):
         self.flee_speed = self.BASE_FLEE_SPEED * max(1, scale)
         self.flee_time = 2.5
         self._flee_t = 0.0
+        self._flee_heading = None       # committed escape direction (unit vector), see _flee_step
+        self._flee_commit_t = 0.0
+        self.cowering = False           # cornered: nowhere to run, stands still facing the threat
 
         self.dying = False
         self._dying_t = 0.0
@@ -329,9 +332,7 @@ class Animal(LivingEntity):
             # of running in a fixed line that might lead back toward you.
             self._flee_t = max(0.0, self._flee_t - dt)
             self._wander_target = None
-            away = pygame.Vector2(self.rect.center) - pygame.Vector2(player_rect.center)
-            if away.length_squared() > 0:
-                move = away.normalize()
+            move = self._flee_step(dt, player_rect, colliders_for_rect, other_sheep_rects)
         elif self.seek_pos is not None:
             # Wheat lure / walking to a mate: head for the point game_panel set, stop near it.
             self._wander_target = None
@@ -366,6 +367,9 @@ class Animal(LivingEntity):
                         self._wander_target = self._rng.choice(candidates)
                         self._wander_move_t = 3.0
 
+        if self._flee_t <= 0:
+            self._flee_heading = None
+            self.cowering = False
         move = self.steer_clear(move, colliders_for_rect)   # no grinding on wall corners
         moving = move.length_squared() > 0
         seeking, self._seeking = self._seeking, False
@@ -386,6 +390,74 @@ class Animal(LivingEntity):
             self.move_and_collide(move * speed * dt, colliders_for_rect, other_sheep_rects)
 
         self._advance_anim(dt, moving)
+
+    # -- fleeing ---------------------------------------------------------
+    FLEE_COMMIT_S = 0.35        # keeps an escape heading this long before re-evaluating
+    FLEE_PROBE_TILES = 0.9      # how far ahead a heading is checked for walls / water / animals
+    FLEE_HEADINGS = 16          # candidate directions around the circle
+
+    def _heading_clear(self, d: pygame.Vector2, colliders_for_rect, extra_rects) -> float:
+        """Share (0..1) of FLEE_PROBE_TILES that is free to walk along `d` -- 0 when a wall,
+        a fence, water or another animal is right in the way."""
+        reach = self.FLEE_PROBE_TILES * self.tile_size
+        free = 0.0
+        for f in (0.25, 0.5, 0.75, 1.0):
+            r = self.rect.move(int(round(d.x * reach * f)), int(round(d.y * reach * f)))
+            if any(r.colliderect(c) for c in colliders_for_rect(r)):
+                break
+            if extra_rects and r.collidelist([o for o in extra_rects if o is not self.rect]) != -1:
+                break
+            if self.stay_dry and self._wet(r.centerx // self.tile_size, r.centery // self.tile_size):
+                break
+            free = f
+        return free
+
+    def _flee_step(self, dt, player_rect, colliders_for_rect, extra_rects) -> pygame.Vector2:
+        """Which way a frightened animal runs (a unit vector, or zero when cornered).
+
+        Straight away from the player is right in the open, but against a wall / fence / corner
+        that single direction pushed it into the obstacle (or flipped between two sides every
+        frame = vibrating). Instead: score a ring of headings -- away from the player, with room
+        to move -- and COMMIT to the best for a moment. Along a wall that means sliding to
+        the side; never toward the player. If no heading has room (a pen corner, a trap), it
+        stops, cowers and keeps facing the player instead of twitching."""
+        me = pygame.Vector2(self.rect.center)
+        away = me - pygame.Vector2(player_rect.center)
+        if away.length_squared() < 1e-6:
+            away = pygame.Vector2(1, 0).rotate(self._rng.uniform(0, 360))
+        away = away.normalize()
+
+        self._flee_commit_t -= dt
+        cur = self._flee_heading
+        blocked_now = self.step_ratio < self.BLOCKED_STEP_RATIO
+        if cur is not None and self._flee_commit_t > 0 and not blocked_now:
+            return pygame.Vector2(cur)
+
+        best, best_sc = None, 0.0
+        for k in range(self.FLEE_HEADINGS):
+            d = pygame.Vector2(1, 0).rotate(k * 360.0 / self.FLEE_HEADINGS)
+            dot = d.dot(away)
+            if dot < -0.1:
+                continue                         # never run toward the player
+            free = self._heading_clear(d, colliders_for_rect, extra_rects)
+            if free < 0.5:
+                continue
+            sc = dot + 0.4 * free
+            if cur is not None and d.dot(cur) > 0.9:
+                sc += 0.25                       # stay with the heading we had: no dithering
+            if sc > best_sc:
+                best, best_sc = d, sc
+        self._flee_commit_t = self.FLEE_COMMIT_S
+        self._flee_heading = best
+        self.cowering = best is None
+        if best is None:
+            # Cornered: turn to face the player and hold still.
+            if abs(away.x) > abs(away.y):
+                self.direction = "left" if away.x > 0 else "right"
+            else:
+                self.direction = "up" if away.y > 0 else "down"
+            return pygame.Vector2(0, 0)
+        return pygame.Vector2(best)
 
     def get_draw_pos(self):
         img = self._current_frame()
