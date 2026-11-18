@@ -11,6 +11,7 @@ class Sheep(Animal):
 
     SPECIES = "sheep"
     SOUND_KIND = "sheep"
+    DEATH_SPRITE = "sheep"        # animal/sheep_death1..4.png
     DEFAULT_MAX_HP = 4
     BASE_SPEED = 32
     BASE_FLEE_SPEED = 78

@@ -17,6 +17,7 @@ class Cow(Animal):
 
     SPECIES = "cow"
     SOUND_KIND = "cow"
+    DEATH_SPRITE = "cow"          # animal/cow_death1..4.png
     DEFAULT_MAX_HP = 5
     BASE_SPEED = 28
     BASE_FLEE_SPEED = 70

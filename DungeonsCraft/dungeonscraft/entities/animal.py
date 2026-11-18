@@ -3,6 +3,7 @@ import random as _random
 
 import pygame
 
+from dungeonscraft.core.image_loader import load_frames
 from dungeonscraft.entities.entity import LivingEntity, hitbox_size
 from dungeonscraft.rendering.shadow import draw_shadow
 from dungeonscraft.gameplay import nomads
@@ -16,7 +17,7 @@ class Animal(LivingEntity):
     unlike Monster it never chases the player: it idly wanders a small area, flees
     straight away from the player for a few seconds when hit, can be led on a lead,
     follows wheat, and breeds (see gameplay/animal_breeding.py).  Dies the same way
-    monsters do (brief hit-flash, fade-out over dying_time) -- see is_dead()/take_damage().
+    monsters do (death frames play, then the sprite fades out) -- see is_dead()/take_damage().
 
     A species is a small subclass that only sets what differs: its sprites
     (_load_sprites), SPECIES / SOUND_KIND, speed, hit points and idle-sound timing.
@@ -37,6 +38,15 @@ class Animal(LivingEntity):
     entity_kind: str = "animal"
     # Which voice game_panel/sound_manager use for this animal ("sheep" / "cow").
     SOUND_KIND: str = "sheep"
+
+    # ── Death art (same idea as Monster's death/ strip) ─────────────────────
+    # assets/animal/<DEATH_SPRITE>_death<1..DEATH_FRAME_COUNT>.png. The art topples
+    # to the right, so it is mirrored when the animal dies facing left.
+    DEATH_SPRITE: str = "sheep"
+    DEATH_FRAME_COUNT: int = 4
+    DEATH_FRAME_TIME: float = 0.15   # seconds per death frame
+    DEATH_FADE_TIME: float = 0.60    # alpha fade, played AFTER the last death frame
+    FLIP_DEATH_WHEN_LEFT: bool = True
 
     # On the player's lead (GamePanel._try_animal_lead). Same rules as a leashed villager
     # (nomads.LEASH_*): stands by you when close, follows when you walk off, hurries when
@@ -76,6 +86,15 @@ class Animal(LivingEntity):
         self.baby_t = float(grow_seconds)
         self.love_t = 0.0
         self.frames = self._apply_age_scale(self._load_sprites())
+        self.death_frames = self._load_death_frames()
+
+    def _load_death_frames(self) -> list:
+        """The death strip at the current scale (and baby size, if a baby)."""
+        frames = load_frames(Path(self.assets_dir), self.DEATH_SPRITE + "_death{}.png",
+                             range(1, self.DEATH_FRAME_COUNT + 1), self.scale)
+        if self.baby_t <= 0:
+            return list(frames)
+        return list(self._apply_age_scale({"d": frames})["d"])
 
     def _apply_age_scale(self, frames: dict) -> dict:
         """Babies draw smaller; adults use the frames as loaded."""
@@ -97,6 +116,7 @@ class Animal(LivingEntity):
             if self.baby_t <= 0:                     # grew up: back to the full-size sprites
                 self.baby_t = 0.0
                 self.frames = self._load_sprites()
+                self.death_frames = self._load_death_frames()
 
     def __init__(self, pos_px, tile_size: int, assets_dir: Path,
                  scale: int = 1, max_hp: int | None = None):
@@ -123,7 +143,8 @@ class Animal(LivingEntity):
 
         self.dying = False
         self._dying_t = 0.0
-        self.dying_time = 0.60
+        self.death_frame_time = self.DEATH_FRAME_TIME
+        self.death_fade_time = self.DEATH_FADE_TIME
 
         # 3 walk frames/direction (sheep_down1/2/3.png etc.) — a
         # different asset convention than Monster's 2-frame
@@ -160,6 +181,7 @@ class Animal(LivingEntity):
         self.pos.update(self.rect.topleft)
 
         self.frames = self._load_sprites()
+        self.death_frames = self._load_death_frames()
 
     def _load_sprites(self) -> dict[str, list]:
         """{"down"|"up"|"left"|"right": [3 walk frames]} scaled to self.scale.  Each
@@ -170,6 +192,7 @@ class Animal(LivingEntity):
         self.rect.width, self.rect.height = hitbox_size(self.HITBOX_TILES, new_tile_size, new_scale)
         self.rect.topleft = (int(self.pos.x), int(self.pos.y))
         self.frames = self._apply_age_scale(self._load_sprites())
+        self.death_frames = self._load_death_frames()
 
     def rescale(self, new_tile_size: int, new_scale: int) -> None:
         """Live-rescale in place — keeps current position and AI state,
@@ -180,8 +203,35 @@ class Animal(LivingEntity):
         self.speed = old_speed_ratio * new_scale
         self.flee_speed = old_flee_ratio * new_scale
 
+    @property
+    def dying_time(self) -> float:
+        """Length of the whole death sequence: every death frame, then the alpha fade."""
+        return len(self.death_frames) * self.death_frame_time + self.death_fade_time
+
     def is_dead(self):
         return self.dying and self._dying_t >= self.dying_time
+
+    def _death_frame_index(self) -> int:
+        return min(len(self.death_frames) - 1, int(self._dying_t / self.death_frame_time))
+
+    def _death_fade(self) -> float:
+        """0.0 while the death frames are still playing, then ramps 0 -> 1 over
+        death_fade_time."""
+        t = self._dying_t - len(self.death_frames) * self.death_frame_time
+        if t <= 0.0:
+            return 0.0
+        if self.death_fade_time <= 0.0:
+            return 1.0
+        return min(1.0, t / self.death_fade_time)
+
+    def _current_frame(self) -> pygame.Surface:
+        """What is on screen right now: a death frame while dying, else the walk frame."""
+        if self.dying:
+            img = self.death_frames[self._death_frame_index()]
+            if self.FLIP_DEATH_WHEN_LEFT and self.direction == "left":
+                img = pygame.transform.flip(img, True, False)
+            return img
+        return self.frames[self.direction][self._anim_i]
 
     def is_dying(self):
         return self.dying
@@ -338,14 +388,15 @@ class Animal(LivingEntity):
         self._advance_anim(dt, moving)
 
     def get_draw_pos(self):
-        img = self.frames[self.direction][self._anim_i]
+        img = self._current_frame()
         x = self.rect.centerx - img.get_width() // 2
         y = self.rect.bottom - img.get_height()
         return x, y
 
     def draw(self, screen: pygame.Surface, camera_offset: pygame.Vector2):
-        x, y = self.get_draw_pos()
-        img = self.frames[self.direction][self._anim_i]
+        img = self._current_frame()
+        x = self.rect.centerx - img.get_width() // 2
+        y = self.rect.bottom - img.get_height()
 
         if self._hit_t > 0 and not self.dying:
             if int(self._hit_t * 25) % 2 == 0:
@@ -355,10 +406,11 @@ class Animal(LivingEntity):
 
         shadow_alpha = 50
         if self.dying:
-            t = min(1.0, self._dying_t / self.dying_time) if self.dying_time > 0 else 1.0
-            img = img.copy()
-            img.set_alpha(max(0, int(255 * (1.0 - t))))
-            shadow_alpha = max(0, int(shadow_alpha * (1.0 - t)))
+            fade = self._death_fade()
+            if fade > 0.0:
+                img = img.copy()
+                img.set_alpha(max(0, int(255 * (1.0 - fade))))
+            shadow_alpha = max(0, int(shadow_alpha * (1.0 - fade)))
 
         if self.swimming and not self.dying:
             swim.draw_swimmer(screen, img, x, y, self, int(camera_offset.x), int(camera_offset.y))
