@@ -18,6 +18,7 @@ _DEFAULTS: dict = {
     "keybindings":      {},       # overrides — populated by InputManager
     "placement_highlight": True,  # show a valid/invalid tile square while holding a placeable
     "show_aim_arrow":   True,     # the arrow around the player that points at the mouse cursor
+    "show_villager_icons": True,  # the profession badge (guard, farmer...) floating above a villager's head
     "fps_limit":        60,       # in-game frame cap; 0 = unlimited (see FPS_LIMITS)
 }
 
@@ -91,6 +92,14 @@ class SettingsManager:
     @show_aim_arrow.setter
     def show_aim_arrow(self, v: bool):
         self._data["show_aim_arrow"] = bool(v)
+
+    @property
+    def show_villager_icons(self) -> bool:
+        return bool(self._data.get("show_villager_icons", True))
+
+    @show_villager_icons.setter
+    def show_villager_icons(self, v: bool):
+        self._data["show_villager_icons"] = bool(v)
 
     @property
     def fps_limit(self) -> int:

@@ -429,6 +429,11 @@ class Menu:
             r_aa   = self._btn(aa_lbl, self.font_mid, self.sw // 2, y + 14)
             y += row_h
 
+            # ── Villager Icons ── (the profession badge floating above a villager's head)
+            vi_lbl = "Villager Icons:  " + ("ON" if self.settings.show_villager_icons else "OFF")
+            r_vi   = self._btn(vi_lbl, self.font_mid, self.sw // 2, y + 14)
+            y += row_h
+
             # ── Display Scale ──   [-]   Display Scale:  3x   [+]
             # The two buttons sit just OUTSIDE the label's real edges. (They used
             # to be a fixed 80 px from the centre, which is narrower than the
@@ -528,6 +533,12 @@ class Menu:
             elif r_aa.collidepoint(mp):
                 self._play(self._snd_confirm)
                 self.settings.show_aim_arrow = not self.settings.show_aim_arrow
+                self.settings.save()
+
+            # Villager Icons toggle
+            elif r_vi.collidepoint(mp):
+                self._play(self._snd_confirm)
+                self.settings.show_villager_icons = not self.settings.show_villager_icons
                 self.settings.save()
 
             # Display scale

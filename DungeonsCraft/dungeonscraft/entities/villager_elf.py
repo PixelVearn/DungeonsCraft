@@ -2484,7 +2484,10 @@ class VillagerElf(Elf):
 
         # Profession badge (hidden while asleep / talking -- the bubble replaces it)
         prof = trading.PROFESSIONS.get(self.profession)
-        if prof and prof.badge and not self.sleeping and self._speech_t <= 0 and not self.hovered:
+        # Settings > Villager Icons can switch the badge off (speech bubbles and name tags stay).
+        icons_on = getattr(getattr(mgr.gp, "settings", None), "show_villager_icons", True)
+        if (icons_on and prof and prof.badge and not self.sleeping and self._speech_t <= 0
+                and not self.hovered):
             icon_px = max(10, int(ts * 0.5))
             icon = mgr.icon(prof.badge, icon_px)
             if icon is not None:

@@ -19,5 +19,6 @@
   },
   "placement_highlight": true,
   "show_aim_arrow": true,
+  "show_villager_icons": true,
   "fps_limit": 0
 }
