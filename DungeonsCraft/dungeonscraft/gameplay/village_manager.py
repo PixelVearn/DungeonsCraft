@@ -40,7 +40,7 @@ from dungeonscraft.gameplay.trading import TradeState
 from dungeonscraft.worldgen.village_generator import (
     WALL, BARRACKS_SIGN, house_torch_tiles, farm_tiles, legacy_farm_tiles, _NAME_A, _NAME_B)
 from dungeonscraft.entities.villager_elf import VillagerElf
-from dungeonscraft.entities.pathfinding import astar
+from dungeonscraft.entities.pathfinding import astar, has_line_of_sight
 from dungeonscraft.entities.traffic import Traffic
 
 DEPTH_OVERWORLD = 0
@@ -233,6 +233,12 @@ class VillageManager:
     # Reputation lost per hit on a villager. "Hostile" is trading.REP_HOSTILE (-50), so a
     # civilian turns the village against you in 5 hits and a guard in 4 (it used to be a flat -4,
     # i.e. 13 hits, which felt like forever).
+    # Who finds out when somebody is attacked (see _raise_alarm). News does NOT travel instantly
+    # to the whole village: a witness has to be near enough AND either see it happen or hear it
+    # through the walls. A villager killed behind a sealed door alarms nobody who is outside.
+    ALARM_HEAR_TILES = 4.0              # a cry carries through walls this far
+    ALARM_SIGHT_GUARD_TILES = 16.0      # a guard must be within this (and see it) to react
+    ALARM_SIGHT_CIVILIAN_TILES = 9.0    # same for a civilian
     HIT_REP_PENALTY = 10
     GUARD_HIT_REP_PENALTY = 15
     # ── Generations: Minecraft-style breeding ─────────────────────────────────────────────
@@ -1846,7 +1852,10 @@ class VillageManager:
             # Hostile village: guards attack on sight.
             vid = m.vid.split("#")[0]
             if m.is_guard and not m.provoked and self.get_rep(vid) <= trading.REP_HOSTILE:
-                if pygame.Vector2(m.rect.center).distance_to(player_c) <= 9 * ts:
+                # "On sight" means SIGHT: a guard on the other side of a wall (or a house the
+                # player has walled up) has no idea the player is there.
+                if (pygame.Vector2(m.rect.center).distance_to(player_c) <= 9 * ts
+                        and self.can_see_rect(m, gp.player.rect)):
                     m.provoke(alert_allies=True)
         self._heal_reputation(day)
         self._dissolve_empty_villages()
@@ -2673,6 +2682,18 @@ class VillageManager:
             return random.choice(NIGHT_GUARD)
         return random.choice(LINES.get(v.profession, LINES["commoner"])).format(village=vname)
 
+    def can_see_rect(self, v, rect) -> bool:
+        """Does villager `v` have a clear line of sight to `rect` (the player, say)? Walls and
+        closed doors block it. Every 'does he notice me?' check should go through this (or the
+        villager's own _scan_threats) rather than a plain distance test, so nobody reacts to
+        someone behind a wall."""
+        sb = getattr(v, "_sight_blocked", None)
+        if sb is None:
+            return True
+        ts = self.gp.tile_size
+        return has_line_of_sight(int(v.rect.centerx) // ts, int(v.rect.centery) // ts,
+                                 int(rect.centerx) // ts, int(rect.centery) // ts, sb)
+
     def maybe_greet(self, v, player_rect) -> None:
         """Called each frame by a villager that is up and about."""
         if v._greet_cd > 0 or v._speech_t > 0:
@@ -2681,6 +2702,8 @@ class VillageManager:
         d = pygame.Vector2(v.rect.center).distance_to(player_rect.center) / gp.tile_size
         if d > 3.4:
             return
+        if not self.can_see_rect(v, player_rect):
+            return                      # a wall in between: he has not noticed you
         v._greet_cd = random.uniform(14.0, 28.0)
         vname = self._vname(v)
         rep = self.vid_rep(v)
@@ -2828,12 +2851,34 @@ class VillageManager:
                 continue
             yield m, pygame.Vector2(m.rect.center).distance_to(v.rect.center) / ts
 
+    def _can_witness(self, m, spot, max_tiles: float) -> bool:
+        """Could villager `m` have noticed something happening at pixel position `spot`?
+        Within `max_tiles`, and either close enough to hear it through the walls or with a
+        clear line of sight (walls / closed doors block it, exactly as for every other look)."""
+        ts = self.gp.tile_size
+        d = pygame.Vector2(m.rect.center).distance_to(spot) / ts
+        if d > max_tiles:
+            return False
+        if d <= self.ALARM_HEAR_TILES:
+            return True
+        sb = getattr(m, "_sight_blocked", None)
+        if sb is None:                       # has not updated yet: no wall data, give it the benefit
+            return True
+        return has_line_of_sight(int(m.rect.centerx) // ts, int(m.rect.centery) // ts,
+                                 int(spot[0]) // ts, int(spot[1]) // ts, sb)
+
     def _raise_alarm(self, v, severity: int) -> None:
-        """A villager was attacked: guards turn on the player, the rest panic."""
+        """A villager was attacked: the guards who SAW or HEARD it turn on the player, the
+        civilians who did panic. Everybody else carries on until they notice something themselves
+        (they will still treat the player as an enemy on sight if the village's opinion of them
+        has dropped far enough -- see player_hostile)."""
+        spot = pygame.Vector2(v.rect.center)
         for m, dist in self._witnesses(v):
             if m.is_guard:
-                m.provoke(alert_allies=False)
-            elif dist <= 9:
+                if self._can_witness(m, spot, self.ALARM_SIGHT_GUARD_TILES):
+                    m.provoke(alert_allies=False)
+            elif dist <= self.ALARM_SIGHT_CIVILIAN_TILES and self._can_witness(
+                    m, spot, self.ALARM_SIGHT_CIVILIAN_TILES):
                 m.panic(4.0 + severity)
 
     def on_villager_hurt(self, v, amount: int, by_player: bool = True) -> None:

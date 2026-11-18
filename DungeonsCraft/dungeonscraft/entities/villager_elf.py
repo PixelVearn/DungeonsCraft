@@ -167,6 +167,8 @@ class Elf(MeleeMonster):
         self._foe_scan_t = 0.0         # countdown to the next look-around for hostile mobs
         # Holds a grudge a little longer than a normal monster would.
         self.lose_aggro_after = 6.0
+        self._player_mem = None        # where an angry elf last SAW the player (a pygame.Rect copy)
+        self._unseen_t = 0.0           # seconds since it last had a clear line of sight to the player
 
     # ── Peaceful / angry ────────────────────────────────────────────────
 
@@ -181,7 +183,32 @@ class Elf(MeleeMonster):
 
     def _on_aggro_lost(self) -> None:
         self.provoked = False
+        self._player_mem = None
+        self._unseen_t = 0.0
         self._clear_defend()
+
+    PROVOKED_FORGET_S = 4.0    # an angry elf that cannot see the player gives up after this long
+
+    def _perceived_player_rect(self, dt, player_rect, can_see: bool):
+        """The player position an ANGRY elf is allowed to act on.
+
+        The stock chase walks to the player's real position every frame, so a guard behind a
+        wall (or the player's own block wall) kept homing in on someone it could not possibly
+        see and stood at the nearest point outside. Now it only knows where it last SAW the player:
+        it goes there, looks about, and gives up after PROVOKED_FORGET_S without a clear view.
+        Seeing the player again refreshes the memory."""
+        if can_see or self._player_mem is None:
+            # (no memory yet = the alarm just reached us, e.g. a cry heard through a wall: that
+            # first position is all it knows)
+            self._player_mem = player_rect.copy()
+            if can_see:
+                self._unseen_t = 0.0
+            return player_rect
+        self._unseen_t += dt
+        if self._unseen_t >= self.PROVOKED_FORGET_S:
+            self._lose_aggro()
+            return player_rect
+        return self._player_mem
 
     def _hp_bar_color(self) -> tuple:
         # Gold while peaceful (same as the sheep's bar), red once angry / fighting.
@@ -884,6 +911,9 @@ class VillagerElf(Elf):
         reachable_check = None
         self._tick_speech(dt)
         self._bob_t += dt
+        if self.provoked and not self.dying:
+            player_rect = self._perceived_player_rect(dt, player_rect,
+                                                      mgr.can_see_rect(self, player_rect))
         if self.dying or self._knock_t > 0 or self.provoked:
             # Fighting guards, knockback and the death animation: stock elf code.
             self._leave_bed()
@@ -1178,7 +1208,8 @@ class VillagerElf(Elf):
                 # (not while fighting: _guard_logic has just turned the guard to face its enemy,
                 # and turning to look at the player here made it flicker between the two)
                 to_p = pygame.Vector2(player_rect.center) - pygame.Vector2(self.rect.center)
-                if (being_traded or to_p.length() < 3.0 * self.tile_size) and to_p.length_squared() > 0:
+                if (being_traded or (to_p.length() < 3.0 * self.tile_size
+                                     and mgr.can_see_rect(self, player_rect))) and to_p.length_squared() > 0:
                     self._face_movement(to_p)
         if self.sleeping:
             self.direction = "down"
