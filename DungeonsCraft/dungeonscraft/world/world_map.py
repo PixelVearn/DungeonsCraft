@@ -736,9 +736,11 @@ class WorldMap:
                     override = symbol_override_fn(tx, ty, obj)
                     if override is not None:
                         render_symbol = override
+                if render_symbol == "L":
+                    render_symbol = "Lg"          # torch on the ground: no bottom outline (see object_registry)
                 frame_override = lever_frame_fn(tx, ty) if (obj == "Lv" and lever_frame_fn) else None
                 img = (object_registry.image_for(render_symbol, anim_t, frame_override) if object_registry else None) \
-                      or tileset.image_for(render_symbol)
+                      or tileset.image_for("L" if render_symbol == "Lg" else render_symbol)
                 if img is not None:
                     screen.blit(img, (tx * ts - ox, ty * ts - oy))
 
@@ -848,9 +850,11 @@ class WorldMap:
                         override = symbol_override_fn(tx, ty, obj)
                         if override is not None:
                             render_symbol = override
+                    if render_symbol == "L":
+                        render_symbol = "Lg"      # torch on the ground: no bottom outline (see object_registry)
                     frame_override = lever_frame_fn(tx, ty) if (obj == "Lv" and lever_frame_fn) else None
                     img = (object_registry.image_for(render_symbol, anim_t, frame_override) if object_registry else None) \
-                          or tileset.image_for(render_symbol)
+                          or tileset.image_for("L" if render_symbol == "Lg" else render_symbol)
                     if img is not None:
                         screen.blit(img, (x, y))
 

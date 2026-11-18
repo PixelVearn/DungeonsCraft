@@ -60,7 +60,8 @@ def _crop_tile(sheet: pygame.Surface, col: int, row: int, out_px: int) -> pygame
     return pygame.transform.scale(raw, (out_px, out_px))
 
 
-def _load_animation_frames(anim_dir: Path, filenames: list[str], out_px: int) -> list[pygame.Surface]:
+def _load_animation_frames(anim_dir: Path, filenames: list[str], out_px: int,
+                           trim_bottom: bool = False) -> list[pygame.Surface]:
     """
     Load a numbered sequence of standalone 16x16 PNG animation frames
     (already individual files, not a spritesheet — unlike _crop_tile
@@ -73,6 +74,9 @@ def _load_animation_frames(anim_dir: Path, filenames: list[str], out_px: int) ->
     "no animation available, fall back to the static tileset image",
     same defensive pattern from_tiles1 already uses when the sheet itself
     is missing.
+
+    `trim_bottom` erases the sprite's lowest row of visible pixels (its bottom outline) before
+    scaling -- used for the torch standing on the ground, so it sits cleanly on the tile.
     """
     frames: list[pygame.Surface] = []
     for name in filenames:
@@ -81,6 +85,13 @@ def _load_animation_frames(anim_dir: Path, filenames: list[str], out_px: int) ->
             raw = pygame.image.load(str(path)).convert_alpha()
         except Exception:
             return []   # any missing/corrupt frame invalidates the whole set
+        if trim_bottom:
+            for yy in range(raw.get_height() - 1, -1, -1):
+                row = [xx for xx in range(raw.get_width()) if raw.get_at((xx, yy)).a > 0]
+                if row:
+                    for xx in row:
+                        raw.set_at((xx, yy), (0, 0, 0, 0))
+                    break
         if out_px != raw.get_width():
             raw = pygame.transform.scale(raw, (out_px, out_px))
         frames.append(raw)
@@ -311,6 +322,19 @@ class ObjectRegistry:
             self._animated_frames["L"] = torch_frames
             self._anim_fps["L"] = 6.0   # brisk flicker
 
+        # "Lg": the same torch when it stands on the GROUND (world.objects), drawn without the
+        # sprite's bottom outline so it looks properly set down. Wall-mounted torches keep "L".
+        # Render-only symbol: world_map swaps "L" for "Lg" when it draws a ground object.
+        ground_torch_frames = _load_animation_frames(
+            anim_dir / "torch",
+            ["dungeon_torch1.png", "dungeon_torch2.png",
+             "dungeon_torch3.png", "dungeon_torch4.png"],
+            tile_px, trim_bottom=True,
+        )
+        if ground_torch_frames:
+            self._animated_frames["Lg"] = ground_torch_frames
+            self._anim_fps["Lg"] = 6.0
+
         lever_frames = _load_animation_frames(
             anim_dir / "lever",
             ["Lever1.png", "Lever2.png", "Lever3.png"],
@@ -400,6 +424,8 @@ class ObjectRegistry:
                 return self.bookshelf_image(int(parts[1]), int(parts[2]), mask)
             except (ValueError, TypeError):
                 pass
+        if symbol == "Lg" and "Lg" not in self._animated_frames:
+            symbol = "L"                  # trimmed frames failed to load: the normal torch
         frames = self._animated_frames.get(symbol)
         if frames:
             if frame_override is not None:
