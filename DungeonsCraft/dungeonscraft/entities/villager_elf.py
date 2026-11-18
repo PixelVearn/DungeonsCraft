@@ -464,8 +464,15 @@ class VillagerElf(Elf):
     # cowers in the farthest corner, facing it.
     TRAPPED_ROOM_MAX_TILES = 120    # a walkable area smaller than this (within 12 tiles) counts as enclosed
     TRAPPED_KEEP_AWAY_TILES = 1.3   # never plans a step closer than this to the threat
-    TRAPPED_REPLAN_S = 1.2          # commits to a spot this long before reconsidering
-    TRAPPED_MIN_GAIN_TILES = 1.5    # a new spot must be this much farther from the threat to be worth moving
+    TRAPPED_REPLAN_NEAR_S = 0.5     # threat right on top of it: reconsiders this often (dodging)
+    TRAPPED_REPLAN_FAR_S = (0.9, 1.7)   # otherwise it commits to a dash for this many seconds
+    TRAPPED_NEAR_TILES = 2.5        # "right on top of it" = the threat is within this many tiles
+    TRAPPED_MIN_GAIN_TILES = 0.8    # when the threat is on top of it, a new spot must be this much farther away
+    TRAPPED_SCURRY_SHARE = 0.6      # it darts only to spots at least this share as far from the threat as the best one
+    TRAPPED_SCURRY_MIN_HOP = 2.0    # ...and at least this many tiles from where it stands (a real run, not a shuffle)
+    TRAPPED_SCREAM_S = (2.0, 3.6)   # seconds between its cries while cornered
+    TRAPPED_LINES = ("Aaah! Help!", "Let me out!", "Don't hurt me!", "Guards! Guards!",
+                     "Somebody help!", "Please, no!", "Stay away!")
     MAP_EDGE_MARGIN_TILES = 2  # villagers never walk into the outermost tiles of the loaded map
     leashed = False            # on the player's lead (see nomads.py / VillageManager._try_leash)
     # Village bell (see VillageManager.ring_bell): civilians that heard it hurry
@@ -542,6 +549,8 @@ class VillagerElf(Elf):
         self._flee_safe = None      # tiles we can reach before the mob does (A* stays inside)
         self._cornered = False      # walled in with the threat: keeps away / cowers (see _plan_flee)
         self.cowering = False       # True while cornered and standing still facing the threat
+        self._trapped_hold = 0.0    # how long to commit to the spot _plan_trapped chose
+        self._scream_t = 0.0        # countdown to the next cry while cornered
         self._sight_blocked = None  # the REAL is_blocked_tile: closed doors / walls stop sight
         self._mob_blocked = None    # like it, but every door counts as a wall (mobs can't open them)
         self._seen = []             # hostile mobs we can see right now (within FLEE_SIGHT_TILES)
@@ -1178,8 +1187,13 @@ class VillagerElf(Elf):
                 nav = lambda x, y, _b=blocked, _s=safe: _b(x, y) or (x, y) not in _s
             move, arrived = self._walk_toward(dt, goal, tile_w, tile_h, nav, reach)
             speed_mul = self.FLEE_SPEED_MUL
+            if self._cornered:
+                self._scream_t -= dt
+                if self._scream_t <= 0:
+                    self._scream_t = random.uniform(*self.TRAPPED_SCREAM_S)
+                    self.say(random.choice(self.TRAPPED_LINES), 2.2)
             if self._cornered and move.length_squared() == 0:
-                # Nowhere to run: stand still and keep an eye on the threat (no twitching).
+                # Nowhere better to run: stand still and keep an eye on the threat (no twitching).
                 info = self._threat_info()
                 if info:
                     ts = self.tile_size
@@ -2133,7 +2147,7 @@ class VillagerElf(Elf):
                 or (arrived and not self._cornered)):
             goal, safe = self._plan_flee(me, threats, home, others, tile_w, tile_h, blocked)
             self._flee_goal, self._flee_safe = goal, safe
-            hold = self.TRAPPED_REPLAN_S if self._cornered else self.FLEE_GOAL_HOLD_S
+            hold = self._trapped_hold if self._cornered else self.FLEE_GOAL_HOLD_S
             self._flee_goal_t = hold * random.uniform(0.85, 1.2)
         return self._flee_goal or home
 
@@ -2258,13 +2272,32 @@ class VillagerElf(Elf):
                            gate=lambda tile, c: away(tile) >= keep)
         reach[me] = 0.0
         here = away(me)
-        best, best_sc = me, here
-        for tile, c in reach.items():
-            sc = away(tile) - 0.05 * c
-            if tile == self._flee_goal:
-                sc += 0.5                      # a little loyalty to the current spot
-            if sc > best_sc + (self.TRAPPED_MIN_GAIN_TILES if best == me else 0.0):
-                best, best_sc = tile, sc
+        best_away = max(away(t) for t in reach)
+
+        def flee_to_farthest():
+            best, best_sc = me, here
+            for tile, c in reach.items():
+                sc = away(tile) - 0.05 * c
+                if tile == self._flee_goal:
+                    sc += 0.5                      # a little loyalty to the current spot
+                if sc > best_sc + (self.TRAPPED_MIN_GAIN_TILES if best == me else 0.0):
+                    best, best_sc = tile, sc
+            return best
+
+        if here <= self.TRAPPED_NEAR_TILES:
+            # The threat is right on top of it: dodge to the spot of the room farthest from it,
+            # and look again soon, so it keeps slipping away as you close in.
+            self._trapped_hold = self.TRAPPED_REPLAN_NEAR_S * random.uniform(0.85, 1.2)
+            best = flee_to_farthest()
+        else:
+            # Panic, not paralysis: dart between the spots of the room that keep a good distance
+            # from the threat -- a real run each time, a new spot every second or two.
+            self._trapped_hold = random.uniform(*self.TRAPPED_REPLAN_FAR_S)
+            floor = max(keep + 0.5, self.TRAPPED_SCURRY_SHARE * best_away)
+            spots = [t for t in reach
+                     if away(t) >= floor
+                     and math.hypot(t[0] - me[0], t[1] - me[1]) >= self.TRAPPED_SCURRY_MIN_HOP]
+            best = random.choice(spots) if spots else flee_to_farthest()
         self.cowering = best == me
         return best, set(reach)
 
