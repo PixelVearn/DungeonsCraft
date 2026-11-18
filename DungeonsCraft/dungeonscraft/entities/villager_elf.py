@@ -1289,8 +1289,8 @@ class VillagerElf(Elf):
         gp = self.manager.gp
         a = pygame.Vector2(gp.player.rect.center) - camera_offset
         b = pygame.Vector2(self.rect.centerx, self.rect.centery - self.tile_size * 0.1) - camera_offset
-        w = max(2, self.tile_size // 12)
-        pygame.draw.line(screen, (58, 36, 20), a, b, w + 2)
+        w = 2                                    # a thin rope: 2 px core, 3 px dark edge
+        pygame.draw.line(screen, (58, 36, 20), a, b, w + 1)
         pygame.draw.line(screen, (176, 128, 76), a, b, w)
 
     def _keep_inside_map(self, tile_w: int, tile_h: int) -> None:

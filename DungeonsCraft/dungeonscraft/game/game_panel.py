@@ -6068,11 +6068,11 @@ class GamePanel:
         """A rope from the player to every animal being led (same look as a leashed villager)."""
         off = self.camera.offset
         a0 = pygame.Vector2(self.player.rect.center) - off
-        w = max(2, self.tile_size // 12)
+        w = 2                                    # a thin rope: 2 px core, 3 px dark edge
         for a in self.sheep:
             if getattr(a, "leashed", False) and not a.is_dying():
                 b = pygame.Vector2(a.rect.centerx, a.rect.centery - self.tile_size * 0.1) - off
-                pygame.draw.line(self.screen, (58, 36, 20), a0, b, w + 2)
+                pygame.draw.line(self.screen, (58, 36, 20), a0, b, w + 1)
                 pygame.draw.line(self.screen, (176, 128, 76), a0, b, w)
 
     def _try_feed_animal(self) -> bool:
