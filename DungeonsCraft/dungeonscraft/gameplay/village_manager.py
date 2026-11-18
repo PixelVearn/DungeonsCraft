@@ -1846,6 +1846,7 @@ class VillageManager:
             # VillagerElf._heal_tick -- asleep, from the alchemist, by the fire.)
             self._claim_tick(m, self.door_blocked(gp.world.is_wall_tile))
             self._farm_tick(m, slot, phase)
+            self._nomad_wanders_in(m, 1.0)       # (called once a second)
             # (No "lost villager" teleport any more: an elf that wandered or fled far away just
             # keeps living there while its chunk is loaded, is frozen in place when it is not,
             # and walks back by itself when the schedule says so -- like Minecraft.)
@@ -2058,6 +2059,29 @@ class VillageManager:
             v._bed_retry_at = v._job_retry_at = 0.0
             return
         self._become_nomad(v)
+
+    NOMAD_MOVE_IN_S = 5.0     # a homeless nomad that stays this long inside a village's grounds moves in
+
+    def _nomad_wanders_in(self, v, dt: float) -> None:
+        """A nomad with no bed of his own who walks into a village by himself and stays there
+        moves in, like a homeless Minecraft villager claiming a free bed in the first village
+        he reaches. (Before, settling only ever happened at the moment he was let go, so one
+        that wandered in later just hung about the village forever.) A nomad who HAS a bed at the
+        player's base is not stolen away: he has a home and goes back to it."""
+        rec = v.record
+        if (rec is None or not rec.nomad or v.dying or v.is_guard or getattr(v, "leashed", False)
+                or v.panic_t > 0 or rec.bed_w):
+            v._nomad_dwell = 0.0
+            return
+        me = v._tile()
+        village = self.village_at_tile(me[0], me[1])
+        if village is None or self.is_dissolved(village.vid):
+            v._nomad_dwell = 0.0
+            return
+        v._nomad_dwell = getattr(v, "_nomad_dwell", 0.0) + dt
+        if v._nomad_dwell >= self.NOMAD_MOVE_IN_S:
+            v._nomad_dwell = 0.0
+            self._adopt(v, village)
 
     def _adopt(self, v, village) -> None:
         """The villager moves into `village`: his record gets a key of THAT village (so every
