@@ -766,6 +766,9 @@ class Player(LivingEntity):
         if inside <= 0.0:
             return
         dist = tile_px(combat.PLAYER_LUNGE_TILES, self.tile_size, self.scale) * inside / span
+        # The swing's step forward shrinks with whatever is slowing us (cobweb, lava): without this,
+        # attacking inside a web would hop you straight out of it.
+        dist *= min(1.0, self.swim_mult)
         self.sweep_move(combat.unit(self.attack_angle) * dist, colliders_for_rect, entity_rects)
 
     def attack_hitbox_active(self):
