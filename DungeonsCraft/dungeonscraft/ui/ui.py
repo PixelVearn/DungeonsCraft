@@ -47,6 +47,7 @@ _ITEM_TILES1_CELL = {
     "bookshelf":   (12, 12),  # Bookshelf — the stronghold shelf sprite
     "fence":      (9, 11),    # Wooden fence — placeable, blocks movement but not sight
     "bell":       (8, 12),    # Bell — wall-mounted alarm, rings for the village
+    "cobweb":     (16, 12),   # Cobweb — placeable, slows whoever is stuck in it
     "lead":       (9, 12),    # Lead — c9,r12 on the sheet
     "lever":      (10, 11),   # Lever — placeable, toggles the nearest iron dungeon door
     "campfire":   (11, 11),   # Campfire — placeable light/heat source, animated
@@ -256,6 +257,7 @@ ITEM_NAMES = {
     "fence":      "Fence",
     "lever":      "Lever",
     "bell":       "Bell",
+    "cobweb":     "Cobweb",
     "campfire":   "Campfire",
     "wood":       "Wood",
     "rock":       "Rock",
@@ -398,6 +400,7 @@ _ITEM_USE_HINT = {
     "bed":            "RMB: Place",
     "sign":           "RMB: Place",
     "bell":           "RMB: Place on a wall",
+    "cobweb":         "RMB: Place (slows anyone inside)",
 }
 
 # Armor slot labels shown in empty equip slots

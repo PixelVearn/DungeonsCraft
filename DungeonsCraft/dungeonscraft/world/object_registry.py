@@ -281,6 +281,19 @@ class ObjectRegistry:
             for _c in range(4):
                 self.images[f"Cw{_c}"] = pygame.Surface((tile_px, tile_px), pygame.SRCALPHA)
 
+        # Cobwebs: the hand-drawn tile at c16,r12 of Tiles1 (replaces the old code-drawn corner webs).
+        # The four variants keep their old symbols (Cw0..Cw3, so saved worlds still load) but are
+        # the same art flipped, so neighbouring webs in a mineshaft do not look copy-pasted.
+        try:
+            _web = from_tiles1(16, 12)
+            if _web.get_bounding_rect().width > 0:          # the sheet really has the tile
+                self.images["Cw0"] = _web
+                self.images["Cw1"] = pygame.transform.flip(_web, True, False)
+                self.images["Cw2"] = pygame.transform.flip(_web, False, True)
+                self.images["Cw3"] = pygame.transform.flip(_web, True, True)
+        except Exception:
+            pass                                             # keep whatever was drawn above
+
         self.tile_px = tile_px
         self._bookshelf_sheet = tiles1
         self._bookshelf_cache: dict[tuple, pygame.Surface] = {}

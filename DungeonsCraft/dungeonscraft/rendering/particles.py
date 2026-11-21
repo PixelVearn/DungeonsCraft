@@ -50,6 +50,7 @@ PARTICLE_COLORS: dict[str, list[tuple[int, int, int]]] = {
     "chest": [(150, 105, 60), (200, 170, 60)],          # wood brown + brass latch
     "torch": [(255, 170, 40), (90, 60, 30)],            # flame orange, charred wood
     "bell": [(235, 200, 90), (190, 150, 50)],            # brass chips
+    "cobweb": [(236, 236, 242), (176, 178, 190)],       # silk threads
     "lever": [(120, 120, 125), (90, 60, 40)],           # stone base, wood handle
     "fence": [(150, 105, 60), (110, 75, 45)],           # plank brown, darker post
     "table": [(150, 105, 60), (110, 75, 45)],           # plain furniture table: wood chips

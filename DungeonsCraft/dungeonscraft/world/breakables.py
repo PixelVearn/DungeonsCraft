@@ -130,7 +130,9 @@ _DECOR_KIND = {"Lv": "lever", "F": "fence", "K": "campfire", "Bd": "bed",
                # Bell: wall-mounted only (stored in wall_torches, like a
                # torch/lever). Hitting it RINGS it; it only breaks when
                # hit with a pickaxe (see game_panel._hit_breakable_objects).
-               "Bl": "bell"}
+               "Bl": "bell",
+               # Cobweb: 4 variants (same art, flipped). Not solid; slows whoever is inside (game_panel).
+               **{f"Cw{i}": "cobweb" for i in range(4)}}
 # A planted-but-still-growing sapling — breakable (gives the sapling
 # back, same as Minecraft) so a misplaced one isn't stuck forever.
 # Distinct from the "sapling" ITEM you hold/place; this is the KIND for
@@ -589,6 +591,7 @@ BREAKABLE_HP: dict[str, int] = {
     "bed": 1,
     "table": 6,   # plain village furniture table
     "sign": 1,   # single hit, same as torch/lever — a thin wooden board
+    "cobweb": 2,   # two swings; not tool-gated, drops itself (re-placeable)
     "door": 6,
     "dungeon_door": 30,
     "floor_wood": 6,
@@ -637,6 +640,7 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "bed": ("bed", 1),
     "table": ("table", 1),   # furniture: drops itself so it can be re-placed (NOT a crafting table)
     "sign": ("sign", 1),
+    "cobweb": ("cobweb", 1),
     "door": ("door", 1),
     "dungeon_door": ("dungeon_door", 1),
     "floor_wood": ("wood_floor", 1),

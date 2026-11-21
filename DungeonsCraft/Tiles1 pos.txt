@@ -173,6 +173,8 @@
 	Book(craftable item with leather) = c14,r12 
 
 	Paper = c15,r12
+
+	cobweb = c16,r12
 	
 
 	

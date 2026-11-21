@@ -129,7 +129,7 @@ class GamePanel:
         "door", "dungeon_door", "wood_floor", "stone_floor",
         "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "lever", "campfire", "bed",
         "sign", "cauldron", "composter", "table", "bell",
-        "bookshelf", "sugar_cane",
+        "bookshelf", "sugar_cane", "cobweb",
         # mushrooms + flowers (see plants.py)
         "mushroom_brown", "mushroom_red", "flower_dandelion",
         "flower_marigold", "flower_cornflower", "flower_poppy",
@@ -5733,6 +5733,31 @@ class GamePanel:
             ent.swimming = False        # lava re-sets it below; keeps swim.update from seeing a fake "exit"
         self._tick_swim_water(ent, dt, extra_rects)
         self._tick_lava_entity(ent, dt)
+        self._tick_web(ent)
+
+    # Cobweb: whoever's body overlaps a web tile moves at this share of normal speed (Minecraft's
+    # web is ~x0.25), so it takes a real effort to get out. Shares the swim_mult channel the
+    # player, mobs, villagers and animals already obey (water/lava use it too; the slowest wins).
+    WEB_SPEED_MULT = 0.25
+
+    def _rect_in_web(self, rect) -> bool:
+        ts = self.tile_size
+        objs = self.world.objects
+        for ty in range(rect.top // ts, (rect.bottom - 1) // ts + 1):
+            for tx in range(rect.left // ts, (rect.right - 1) // ts + 1):
+                sym = objs.get((tx, ty))
+                if sym is not None and sym.startswith("Cw"):
+                    return True
+        return False
+
+    def _tick_web(self, ent) -> None:
+        """Called from _tick_swim (once per entity per frame, after water and lava)."""
+        if self.world is None or getattr(ent, "ignores_webs", False) or getattr(ent, "dying", False):
+            ent.in_web = False
+            return
+        ent.in_web = self._rect_in_web(ent.rect)
+        if ent.in_web:
+            ent.swim_mult = min(getattr(ent, "swim_mult", 1.0), self.WEB_SPEED_MULT)
 
     def _tick_swim_water(self, ent, dt: float, extra_rects=()):
         """Water pass for one entity: slows it, pushes it with the current, and
@@ -6207,7 +6232,7 @@ class GamePanel:
         "rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww", "crafting_table": "Tc", "furnace": "Fu",
         "anvil": "An", "chest": "c", "torch": "L", "fence": "F", "lever": "Lv", "campfire": "K",
         "composter": "Co", "table": "t", "door": "|", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
-        "bookshelf": "Bk",
+        "bookshelf": "Bk", "cobweb": "Cw0",     # (cobweb is not solid, so it never blocks placement)
     }
 
     def _eject_entities_from_solids(self) -> None:
@@ -6683,6 +6708,9 @@ class GamePanel:
             self.world.objects[(tx, ty)] = "Bd"
         elif item_name == "sign":
             self.world.objects[(tx, ty)] = "Sg"
+        elif item_name == "cobweb":
+            # One of the 4 flips, so a row of placed webs does not look stamped.
+            self.world.objects[(tx, ty)] = random.choice(("Cw0", "Cw1", "Cw2", "Cw3"))
         elif item_name == "wood_floor":
             # Floors edit the base grid tile itself (world.rows), not the
             # objects dict — they ARE the ground, not something sitting
