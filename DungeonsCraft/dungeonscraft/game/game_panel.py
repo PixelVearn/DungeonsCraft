@@ -3654,7 +3654,10 @@ class GamePanel:
             self._object_hp.pop(wkey, None)          # you stopped mining: block heals
         self._object_hit_ms[wkey] = now_ms
         current_hp = self._object_hp.get(wkey, BREAKABLE_HP[kind])
-        current_hp -= self._held_mining_damage(kind)
+        dmg = self._held_mining_damage(kind)
+        if kind == "cobweb" and getattr(self.player, "in_web", False):
+            dmg *= self.WEB_STUCK_BREAK_MULT        # tangled in it: cutting free takes much longer
+        current_hp -= dmg
         # Durability consumed only for objects that DON'T naturally
         # break in a single hit — matches Minecraft's own stated rule
         # ("Breaking a block that naturally breaks instantly counts as
@@ -5739,6 +5742,9 @@ class GamePanel:
     # web is ~x0.25), so it takes a real effort to get out. Shares the swim_mult channel the
     # player, mobs, villagers and animals already obey (water/lava use it too; the slowest wins).
     WEB_SPEED_MULT = 0.25
+    # Cutting a web while you are tangled in it is slow: each swing does this share of normal damage
+    # (a web has 2 HP, so ~6 swings instead of 2). Break it from outside and it is quick again.
+    WEB_STUCK_BREAK_MULT = 0.34
 
     def _rect_in_web(self, rect) -> bool:
         ts = self.tile_size
