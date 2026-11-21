@@ -346,7 +346,7 @@ class _MineBuilder:
                     if (self.owner.get((lx, ly)) == seg["id"] and (lx, ly) not in objects
                             and grid[by][bx] not in WALK):
                         objects[(lx, ly)] = "F"
-                if k % 2 == 0:
+                if STRUCTURE_TORCHES and k % 2 == 0:
                     o = 1 if (k // 2) % 2 == 0 else -1
                     lx, ly = self._lane(seg, t + 1, o)
                     bx, by = lx - seg["dy"] * o, ly + seg["dx"] * o
@@ -367,7 +367,7 @@ class _MineBuilder:
                     if abs(u) <= half and rc(v, u) not in objects:
                         objects[rc(v, u)] = "F"
             for u in (-half, half):
-                if rc(1, u) not in objects:
+                if STRUCTURE_TORCHES and rc(1, u) not in objects:
                     objects[rc(1, u)] = "L"
             if self.chests < 3 and rng.chance(0.6):
                 pos = rc(dep, rng.choice([-half, half]))
@@ -423,6 +423,10 @@ def carve_mineshaft(grid, objects, rng, w, h) -> bool:
 # ===========================================================================
 # STRONGHOLD
 # ===========================================================================
+
+# Mineshafts and strongholds are dark, forbidden places: no free torches on their walls or floors.
+# Set True to light them again (tunnel torches, hall torches, stronghold torches).
+STRUCTURE_TORCHES = False
 
 STREET = 3                           # width of the solid "street" between room slots
 
@@ -742,11 +746,11 @@ def _build_plan(rng, cols, rows, sw, sh):
                     if free((px, py), res):
                         objs[(px, py)] = "Wm"
                         tx = px + (1 if px < room.cx else -1)
-                        if free((tx, py), res):
+                        if STRUCTURE_TORCHES and free((tx, py), res):
                             objs[(tx, py)] = "L"
             elif room.shape == "cross":
                 for tip in ((room.cx, ry + 1), (room.cx, ry + rh - 2), (rx + 1, room.cy), (rx + rw - 2, room.cy)):
-                    if free(tip, res):
+                    if STRUCTURE_TORCHES and free(tip, res):
                         objs[tip] = "L"
             # one or two guards, never right next to the gate
             for _ in range(2 if rw * rh >= 50 else 1):
@@ -773,7 +777,7 @@ def _build_plan(rng, cols, rows, sw, sh):
             if free(tbl, res):
                 objs[tbl] = "t"
             for tip in ((rx, room.cy), (rx + rw - 1, room.cy)):
-                if free(tip, res):
+                if STRUCTURE_TORCHES and free(tip, res):
                     objs[tip] = "L"
             if rng.chance(0.5):
                 chest = (cx, ry)
@@ -821,7 +825,7 @@ def _build_plan(rng, cols, rows, sw, sh):
                     plan.guards.append(("undead", spot[0], spot[1]))
             for i in range(cn - 1):
                 t = (rx + 4 * i + 3, ry + 3)
-                if lg[t[1]][t[0]] == "O" and t not in objs:
+                if STRUCTURE_TORCHES and lg[t[1]][t[0]] == "O" and t not in objs:
                     objs[t] = "L"
 
         elif k == "treasury":
@@ -836,7 +840,7 @@ def _build_plan(rng, cols, rows, sw, sh):
                 objs[far] = "cs"
                 plan.must_reach.append(far)
             for tip in ((room.cx - 1, room.cy), (room.cx + 1, room.cy)):
-                if free(tip, res) and tip != far:
+                if STRUCTURE_TORCHES and free(tip, res) and tip != far:
                     objs[tip] = "L"
 
         elif k == "vault":
@@ -859,7 +863,7 @@ def _build_plan(rng, cols, rows, sw, sh):
                 if lg[c[1]][c[0]] == "O" and c not in objs:
                     objs[c] = "Wm"
                     t = (c[0] + (-1 if sx_ > 0 else 1), c[1])
-                    if lg[t[1]][t[0]] == "O" and t not in objs:
+                    if STRUCTURE_TORCHES and lg[t[1]][t[0]] == "O" and t not in objs:
                         objs[t] = "L"
     return plan
 
