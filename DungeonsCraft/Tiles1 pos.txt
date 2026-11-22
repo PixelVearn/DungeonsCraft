@@ -174,10 +174,17 @@
 
 	Paper = c15,r12
 
-	cobweb = c16,r12
+	Cobweb = c16,r12
 	
+	String = c17,r12
 
-	
+	Bow = c6,r13
+
+	Arrow = c7,r13
+
+	Feather = c8,r13
+
+
 	
 	empty heart (UI or player health like minecraft) = c0,r0
 	
