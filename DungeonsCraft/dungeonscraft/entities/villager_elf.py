@@ -817,6 +817,7 @@ class VillagerElf(Elf):
             # so a player who kept hitting a guard stun-locked it -- it stood there taking hits
             # and never swung back.
             self.attacking, self._attack_t, self._attack_hit_done, self._attack_cd_t = swing
+            self._hurt_start_ms = None       # still swinging: no flinch (and none popping up after it)
         if landed:
             if self.manager is not None:
                 self._hurt_at = self.manager.gp._playtime

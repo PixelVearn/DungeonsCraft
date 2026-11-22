@@ -5,7 +5,7 @@ The "I just got hit" flinch, shared by the player, monsters (elves too) and anim
 
 It reuses the first frames of each creature's DEATH art -- the lean-back recoil -- and
 plays them forward and back (frame 1, 2, 1 for HURT_FRAMES = (0, 1)) over HURT_ANIM_S
-seconds, then the normal walk sprite returns. The later death frames (already falling over,
+seconds (0.30 s by default; change HURT_ANIM_S here, or override it on a class), then the normal walk sprite returns. The later death frames (already falling over,
 crumbling, lying down) are never used, they would read as dying rather than flinching.
 
 Purely visual: it never changes a hitbox, movement or an attack, it never hides the sprite
@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import pygame
 
-HURT_ANIM_S = 0.20           # total length of the flinch
+HURT_ANIM_S = 0.30           # total length of the flinch (each of the 3 poses ~0.1 s)
 HURT_FRAMES = (0, 1)         # 0-based indices into the creature's death frames
 
 

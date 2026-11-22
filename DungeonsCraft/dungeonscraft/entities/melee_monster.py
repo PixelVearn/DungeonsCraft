@@ -39,6 +39,7 @@ import pygame
 
 from dungeonscraft.core import combat
 from dungeonscraft.core.image_loader import load_frames
+from dungeonscraft.entities import hurt_anim
 from dungeonscraft.entities.entity import tile_px
 from dungeonscraft.entities.monster import Monster
 from dungeonscraft.entities.pathfinding import has_line_of_sight
@@ -179,6 +180,9 @@ class MeleeMonster(Monster):
             if self.attacking:
                 # Getting hit knocks the weapon out of the swing: the wind-up is cancelled.
                 self.attacking = False
+                # ...so it is no longer "busy": show the flinch (Monster.take_damage skipped it
+                # because the mob was still mid-swing when the hit came in).
+                self._hurt_start_ms = hurt_anim.start()
             # "Paralysis": whether or not it was mid-swing, it can't start a new attack for a
             # moment. It can still walk, so a hit mob keeps closing in rather than freezing.
             self._attack_cd_t = max(self._attack_cd_t, self._hit_stun_s())
