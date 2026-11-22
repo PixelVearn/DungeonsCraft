@@ -443,7 +443,7 @@ class DebugOverlay:
 
             state_flags = []
             if p.attacking:                        state_flags.append("ATTACKING")
-            if getattr(p, "_invuln_t", 0) > 0:    state_flags.append("INVULN")
+            if getattr(p, "_protect_t", 0) > 0:   state_flags.append("PROTECTED")
             if getattr(p, "stun_t", 0) > 0:       state_flags.append("STUN")
             if getattr(p, "_knock_t",   0) > 0:    state_flags.append("KNOCKBACK")
             add("State   " + (", ".join(state_flags) if state_flags else "idle"),

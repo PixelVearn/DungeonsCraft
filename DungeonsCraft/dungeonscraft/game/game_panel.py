@@ -1201,7 +1201,7 @@ class GamePanel:
             self.player.hp = self.player.max_hp
             self.player.hunger = self.player.max_hunger
             self.player.restore_energy()
-            self.player._invuln_t = self.RESPAWN_GRACE_S
+            self.player._protect_t = self.RESPAWN_GRACE_S
             self.player._knock_t = 0.0
             self.player._knock_vel.update(0, 0)
             self.player.attacking = False
@@ -1422,7 +1422,8 @@ class GamePanel:
             self.player.hp = self.player.max_hp
             self.player.hunger = self.player.max_hunger
             self.player.restore_energy()
-            self.player._invuln_t = 0.0
+            self.player._protect_t = 0.0
+            self.player._hurt_flash_t = 0.0
             self.player._knock_t = 0.0
             self.player._knock_vel.update(0, 0)
             self.player.attacking = False
@@ -3958,8 +3959,9 @@ class GamePanel:
     # stay where they were when you died (see respawn_after_death), and the
     # ones that killed you are often still standing next to your bed -- a
     # moment to get your bearings stops that being an instant death loop.
-    # It reuses the normal post-hit invulnerability (so the sprite flickers
-    # while it lasts). Set to 0.0 for no protection at all.
+    # It is the player's explicit respawn protection (`_protect_t`; the sprite
+    # flickers while it lasts) -- the game has no other invincibility.
+    # Set to 0.0 for no protection at all.
     RESPAWN_GRACE_S = 3.0
 
     # Attack cooldown (seconds between swings) by weapon type — see the
@@ -11957,11 +11959,12 @@ class GamePanel:
                         if elf_target.is_dying():
                             continue
                         if m.deals_touch_damage:
-                            if (m._touch_cd_t <= 0 and pygame.Vector2(m.rect.center).distance_to(
+                            # The mob's own cooldown starts when it STRIKES (touch_strike_ready),
+                            # whether or not the victim takes it: nothing has invincibility.
+                            if m.touch_strike_ready(pygame.Vector2(m.rect.center).distance_to(
                                     elf_target.rect.center) <= self.tile_size * 0.75):
                                 if elf_target.take_damage(self.MONSTER_TOUCH_DAMAGE, attacker=m):
                                     self.sound.play_at("hurt", elf_target.rect.centerx, elf_target.rect.centery)
-                                    m._touch_cd_t = m.TOUCH_ATTACK_COOLDOWN
                                     elf_target.apply_knockback(
                                         pygame.Vector2(elf_target.rect.center) - pygame.Vector2(m.rect.center),
                                         *combat.MOB_KNOCKBACK)
@@ -11980,7 +11983,7 @@ class GamePanel:
                         if m.consume_melee_hit(self.player.rect):
                             raw_hit = m.attack_damage
                             dmg = crafting.apply_armor_reduction(raw_hit, self.equipped)
-                            if self.player.take_damage(dmg):
+                            if self.player.take_damage(dmg, attacker=m):
                                 self._consume_armor_durability(raw_hit)
                                 self.sound.play_damage()
                                 push = combat.hit_push_direction(m.rect.center, m.attack_angle,
@@ -11989,11 +11992,11 @@ class GamePanel:
                                 self.player.hit_stun()
                         continue
                     # Minecraft-zombie style: a touch mob lands ONE hit, then has to
-                    # wait its attack cooldown (TOUCH_ATTACK_COOLDOWN) before it can
-                    # hit again -- it no longer re-hits the moment the player's short
-                    # post-hit invincibility ends.
-                    if (m._touch_cd_t <= 0
-                            and pygame.Vector2(m.rect.center).distance_to(self.player.rect.center) <= self.tile_size * 0.75):
+                    # wait its attack cooldown (TOUCH_ATTACK_COOLDOWN) before it can hit
+                    # again. The cooldown belongs to the MOB and starts when it strikes
+                    # (touch_strike_ready) -- the player has no post-hit invincibility.
+                    if m.touch_strike_ready(
+                            pygame.Vector2(m.rect.center).distance_to(self.player.rect.center) <= self.tile_size * 0.75):
                         # See crafting.apply_armor_reduction's own docstring
                         # for the full formula and why it replaced a flat
                         # per-piece subtraction (that old approach was
@@ -12001,8 +12004,7 @@ class GamePanel:
                         # worth >= this hit's own 1-point size reduced it
                         # straight to zero, making the player immune).
                         dmg = crafting.apply_armor_reduction(self.MONSTER_TOUCH_DAMAGE, self.equipped)
-                        if self.player.take_damage(dmg):
-                            m._touch_cd_t = m.TOUCH_ATTACK_COOLDOWN
+                        if self.player.take_damage(dmg, attacker=m):
                             # Same raw (pre-reduction) value the reduction
                             # above used — see _consume_armor_durability's
                             # own docstring for why it needs the raw hit
@@ -12022,7 +12024,7 @@ class GamePanel:
                 # cross integer boundaries unpredictably (visible coord jitter).
                 # Fix: use round() so the wall check tests an actually-moved rect, and
                 # snap pos back from rect after any move to kill float drift entirely.
-                player_invuln = self.player._invuln_t > 0
+                player_invuln = self.player._protect_t > 0
                 for m in self.monsters:
                     if m.is_dying():
                         continue

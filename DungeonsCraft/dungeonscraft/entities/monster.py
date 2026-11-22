@@ -142,7 +142,10 @@ class Monster(LivingEntity):
     # dry route exists, and only wade in when that is the only way or the detour is longer than
     # that. Counted in tiles of extra walking. 0 = ignores water (e.g. a swimmer subclass).
     WATER_PATH_PENALTY: float = 8.0
-    INVULN_S: float = 0.2                # after a hit lands, further hits are ignored this long
+    # Touch-damage mobs (slime) don't strike the instant they touch: on FIRST contact they
+    # wind up for a random moment first, so a pack arriving together doesn't all hit in the
+    # same frame (nothing is invincible any more -- every hit that is struck lands).
+    TOUCH_WINDUP_S: tuple = (0.10, 0.35)
 
     # ── How this mob hurts the player ───────────────────────────────────
     # True  -> hurts just by touching the player (game_panel's touch check).
@@ -191,6 +194,7 @@ class Monster(LivingEntity):
         self._target_unseen_t = 0.0
         self._scan_t = random.uniform(0.0, self.TARGET_SCAN_INTERVAL)
         self._touch_cd_t = 0.0
+        self._touch_contact = False             # was in strike range last time touch_strike_ready ran
         self._unreach_t = 0.0
         self._target_stalled = False            # target is seen but cannot be reached right now
 
@@ -923,10 +927,9 @@ class Monster(LivingEntity):
         that is hurt remembers who did it and goes after them."""
         if self.dying:
             return False
-        now = pygame.time.get_ticks()
-        if now < getattr(self, "_inv_until", 0):
-            return False                  # still in the short post-hit invincibility
-        self._inv_until = now + int(self.INVULN_S * 1000)
+        # No post-hit invincibility: every hit lands. A swing already damages a target once
+        # (the swinger's `attack_damage_applied` / consume_melee_hit), and a repeating source
+        # (lava, a touch mob) has its own interval -- the ATTACKER limits how often it hits.
         self.hp = max(0, self.hp - amount)
         self._hit_t = self.hit_flash_time
         self._hp_bar_t = self._hp_bar_visible_time
@@ -945,6 +948,24 @@ class Monster(LivingEntity):
         if self.dying:
             return
         super().apply_knockback(direction, strength, time)
+
+    def touch_strike_ready(self, in_range: bool) -> bool:
+        """For touch-damage mobs: True on the frame this mob strikes. The cooldown starts
+        HERE, when it strikes -- not when the victim accepts the hit -- so how often a mob
+        hits is decided by the mob alone (the victim has no invincibility to wait out).
+        First contact costs a short random wind-up; after a strike it waits
+        TOUCH_ATTACK_COOLDOWN, then strikes again as long as it stays in range."""
+        if not in_range:
+            self._touch_contact = False
+            return False
+        if self._touch_cd_t > 0:
+            return False
+        if not self._touch_contact:
+            self._touch_contact = True
+            self._touch_cd_t = self._rng.uniform(*self.TOUCH_WINDUP_S)
+            return False
+        self._touch_cd_t = self.TOUCH_ATTACK_COOLDOWN
+        return True
 
     def consume_melee_hit(self, player_rect: pygame.Rect) -> bool:
         """True once per landed melee swing. Mobs that only hurt by touching

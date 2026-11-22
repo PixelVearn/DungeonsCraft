@@ -152,7 +152,7 @@ class Player(LivingEntity):
         self.STARVE_DAMAGE_INTERVAL_S = 4.0
         self._starve_t = 0.0
         # Set True for one frame when starvation damage actually lands
-        # (i.e. take_damage() returned True — invuln didn't block it).
+        # (i.e. take_damage() returned True — respawn protection didn't block it).
         # Combat damage plays its hit sound at the call site in
         # game_panel.py (it already knows the moment it happens); this
         # starvation tick happens entirely inside update(), with no
@@ -185,8 +185,12 @@ class Player(LivingEntity):
         # Speed in pixels/sec. Tuned for 16x16 tiles.
         self.speed = 96 * max(1, scale)
 
-        self.invuln_time = 0.2
-        self._invuln_t = 0.0
+        # NO hit-based invincibility: being hit never makes you immune to the next hit.
+        # How often something can hurt you is the ATTACKER's business (its own cooldown).
+        # The only protection is the explicit respawn grace (game_panel sets `_protect_t`).
+        self._protect_t = 0.0        # >0: respawn protection -- take_damage() is refused
+        self._hurt_flash_t = 0.0     # >0: hurt flicker (purely visual, protects nothing)
+        self.hurt_flash_time = 0.2
         # "Paralysis": seconds left during which a swing can't be started, set when a mob hits us
         # (see hit_stun / core/combat.HIT_STUN_PLAYER_S). We can still walk -- only attacking is locked.
         self.stun_t = 0.0
@@ -505,11 +509,16 @@ class Player(LivingEntity):
     def is_alive(self):
         return self.hp > 0
 
-    def take_damage(self, amount: int):
-        if self._invuln_t > 0 or self.hp <= 0:
+    def take_damage(self, amount: int, attacker=None):
+        """Apply a hit. Refused only when already dead or inside the explicit respawn
+        protection -- there is no "just got hit" immunity, so how often something can
+        hurt the player is decided by the attacker (cooldowns, one hit per swing, timers).
+        `attacker` is who did it (a mob, lava's ENV, None) -- unused for now, but every
+        caller passes it so per-attacker rules can live here later (multiplayer)."""
+        if self._protect_t > 0 or self.hp <= 0:
             return False
         self.hp = max(0, self.hp - amount)
-        self._invuln_t = self.invuln_time
+        self._hurt_flash_t = self.hurt_flash_time
         return True
 
     def hit_stun(self, seconds: float = combat.HIT_STUN_PLAYER_S) -> None:
@@ -619,11 +628,12 @@ class Player(LivingEntity):
             img = img.copy()
             img.set_alpha(max(0, int(255 * (1.0 - fade))))
             return img
-        if self._invuln_t <= 0:
+        flicker_t = max(self._protect_t, self._hurt_flash_t)
+        if flicker_t <= 0:
             return img
 
-        # Retro flicker: alternate visibility/alpha.
-        if int(self._invuln_t * 20) % 2 == 0:
+        # Retro flicker (hurt flash / respawn protection): alternate visibility/alpha.
+        if int(flicker_t * 20) % 2 == 0:
             return None
         temp = img.copy()
         temp.set_alpha(140)
@@ -825,7 +835,7 @@ class Player(LivingEntity):
         if getattr(self, "input_blocked", False):
             # A screen (inventory, chest, trade...) is open: the world keeps running like in
             # Minecraft, but the player stands still -- no walking or sprinting. Timers, hunger,
-            # knockback and invulnerability all keep ticking in update().
+            # knockback and respawn protection all keep ticking in update().
             return pygame.Vector2(0, 0), False
         if input_manager is not None:
             dx, dy, run = input_manager.movement()
@@ -860,8 +870,8 @@ class Player(LivingEntity):
         unaffected either way — resting doesn't grant immunity from
         starving if you rest right through 0 hunger.
 
-        Starvation damage goes through take_damage, so it respects the
-        normal invulnerability window like any other hit, and is
+        Starvation damage goes through take_damage (so respawn protection
+        blocks it like any other hit), and is
         floored at 1 HP rather than able to kill — matching Minecraft's
         Normal-difficulty behaviour rather than Hard's. There's no
         difficulty setting in this game to key off of, so that's the
@@ -945,8 +955,10 @@ class Player(LivingEntity):
         if self.dying:
             return   # death animation is driven by update_death(), not by controls
         self._tick_energy(dt)
-        if self._invuln_t > 0:
-            self._invuln_t = max(0.0, self._invuln_t - dt)
+        if self._protect_t > 0:
+            self._protect_t = max(0.0, self._protect_t - dt)
+        if self._hurt_flash_t > 0:
+            self._hurt_flash_t = max(0.0, self._hurt_flash_t - dt)
         if self.stun_t > 0:
             self.stun_t = max(0.0, self.stun_t - dt)
 

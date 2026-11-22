@@ -239,15 +239,10 @@ class Animal(LivingEntity):
     def is_dying(self):
         return self.dying
 
-    INVULN_S = 0.2                        # after a hit lands, further hits are ignored this long
-
     def take_damage(self, amount: int):
+        # No post-hit invincibility: a swing already hits a target once, so every hit lands.
         if self.dying:
             return False
-        now = pygame.time.get_ticks()
-        if now < getattr(self, "_inv_until", 0):
-            return False
-        self._inv_until = now + int(self.INVULN_S * 1000)
         self.hp = max(0, self.hp - amount)
         self._hit_t = self.hit_flash_time
         self._hp_bar_t = self._hp_bar_visible_time
