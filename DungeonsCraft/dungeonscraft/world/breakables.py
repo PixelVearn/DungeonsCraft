@@ -556,7 +556,7 @@ def is_ore_kind(kind: str) -> bool:
 #   rock wall   HP  6 -> wood pick 3, stone pick 2, iron pick 1
 #   smooth      HP 12 -> (needs stone pick) stone 3, iron 2
 #   STONE WALL  HP 24 -> (needs IRON pick)  iron 4   <- strongest wall
-#   coal 8 / iron ore 12 / gold ore 15, furnace 12, anvil 18, ...
+#   coal 8 / iron ore 12 / gold ore 12, furnace 12, anvil 18, ...
 # Soft kinds that are not tool-gated (torch, lever, sign, bed, plants) stay
 # at 1 and break instantly, like Minecraft, without wearing the tool.
 BREAKABLE_HP: dict[str, int] = {
@@ -569,7 +569,7 @@ BREAKABLE_HP: dict[str, int] = {
     "rail": 2,
     "ore_coal": 8,
     "ore_iron": 12,
-    "ore_gold": 15,
+    "ore_gold": 12,
     "ore_obsidian": 40,          # slow to mine, like Minecraft
     "station_table": 6,
     "station_furnace": 12,
