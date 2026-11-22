@@ -31,6 +31,7 @@ import pygame
 
 from dungeonscraft.core.image_loader import load_frames
 from dungeonscraft.entities.entity import LivingEntity, hitbox_size
+from dungeonscraft.entities import hurt_anim
 from dungeonscraft.entities.pathfinding import astar, has_line_of_sight
 from dungeonscraft.rendering.shadow import draw_shadow
 from dungeonscraft.liquids import swim
@@ -146,6 +147,9 @@ class Monster(LivingEntity):
     # wind up for a random moment first, so a pack arriving together doesn't all hit in the
     # same frame (nothing is invincible any more -- every hit that is struck lands).
     TOUCH_WINDUP_S: tuple = (0.10, 0.35)
+    # Hit flinch: the first death frames (the recoil) played forward and back -- see hurt_anim.py.
+    HURT_FRAMES: tuple = hurt_anim.HURT_FRAMES
+    HURT_ANIM_S: float = hurt_anim.HURT_ANIM_S
     HIT_PARTICLES: str = "hit"           # particles.PARTICLE_COLORS key for what flies off when hit
 
     # ── How this mob hurts the player ───────────────────────────────────
@@ -217,6 +221,7 @@ class Monster(LivingEntity):
         self.hit_flash_time = 0.25
         self._hit_t = 0.0
         self.hit_fx: list = []                  # [(amount, attacker)] waiting for game_panel to spawn particles
+        self._hurt_start_ms = None              # when the current hit flinch began (hurt_anim.py)
 
         self._hp_bar_visible_time = 2.5
         self._hp_bar_t = 0.0
@@ -939,6 +944,8 @@ class Monster(LivingEntity):
         self._hit_t = self.hit_flash_time
         if len(self.hit_fx) < 6:
             self.hit_fx.append((amount, attacker))
+        # A flinch for a hit it survives; a killing blow goes straight to the death animation.
+        self._hurt_start_ms = hurt_anim.start(busy=self.hp <= 0 or self._is_busy())
         self._hp_bar_t = self._hp_bar_visible_time
         if self.hp <= 0:
             self.killed_by = attacker       # who landed the killing blow (PLAYER, an elf, or None)
@@ -1004,6 +1011,13 @@ class Monster(LivingEntity):
             if self.FLIP_DEATH_WHEN_LEFT and self.direction == "left":
                 return pygame.transform.flip(img, True, False), "left"
             return img, "right"
+        hurt = hurt_anim.hurt_frame(self.death_frames, self.HURT_FRAMES, self._hurt_start_ms,
+                                    self.HURT_ANIM_S)
+        if hurt is not None and not self._is_busy():
+            # same art and mirroring as the death frames it is borrowed from
+            if self.FLIP_DEATH_WHEN_LEFT and self.direction == "left":
+                return pygame.transform.flip(hurt, True, False), "left"
+            return hurt, "right"
         frames = self.frames[self.direction]
         return frames[self._anim_i % len(frames)], None
 

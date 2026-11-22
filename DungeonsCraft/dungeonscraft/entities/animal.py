@@ -5,6 +5,7 @@ import pygame
 
 from dungeonscraft.core.image_loader import load_frames
 from dungeonscraft.entities.entity import LivingEntity, hitbox_size
+from dungeonscraft.entities import hurt_anim
 from dungeonscraft.rendering.shadow import draw_shadow
 from dungeonscraft.gameplay import nomads
 from dungeonscraft.liquids import swim
@@ -161,6 +162,7 @@ class Animal(LivingEntity):
         self.hit_flash_time = 0.25
         self._hit_t = 0.0
         self.hit_fx: list = []               # [(amount, attacker)] waiting for game_panel to spawn particles
+        self._hurt_start_ms = None           # when the current hit flinch began (hurt_anim.py)
 
         self._hp_bar_visible_time = 2.5
         self._hp_bar_t = 0.0
@@ -236,12 +238,20 @@ class Animal(LivingEntity):
             if self.FLIP_DEATH_WHEN_LEFT and self.direction == "left":
                 img = pygame.transform.flip(img, True, False)
             return img
+        hurt = hurt_anim.hurt_frame(self.death_frames, self.HURT_FRAMES, self._hurt_start_ms,
+                                    self.HURT_ANIM_S)
+        if hurt is not None:                 # the first death frames, forward and back
+            if self.FLIP_DEATH_WHEN_LEFT and self.direction == "left":
+                hurt = pygame.transform.flip(hurt, True, False)
+            return hurt
         return self.frames[self.direction][self._anim_i]
 
     def is_dying(self):
         return self.dying
 
     HIT_PARTICLES = "hit"                 # particles.PARTICLE_COLORS key for what flies off when hit
+    HURT_FRAMES = hurt_anim.HURT_FRAMES   # hit flinch = the first death frames, forward and back
+    HURT_ANIM_S = hurt_anim.HURT_ANIM_S
 
     def take_damage(self, amount: int):
         # No post-hit invincibility: a swing already hits a target once, so every hit lands.
@@ -251,6 +261,7 @@ class Animal(LivingEntity):
         self._hit_t = self.hit_flash_time
         if len(self.hit_fx) < 6:
             self.hit_fx.append((amount, None))
+        self._hurt_start_ms = hurt_anim.start(busy=self.hp <= 0)   # a killing blow just dies
         self._hp_bar_t = self._hp_bar_visible_time
         if self.hp <= 0:
             self.dying = True

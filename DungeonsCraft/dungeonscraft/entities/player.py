@@ -6,6 +6,7 @@ import pygame
 from dungeonscraft.core.image_loader import load_frames, load_image
 from dungeonscraft.core import combat
 from dungeonscraft.entities.entity import LivingEntity, hitbox_size, tile_px
+from dungeonscraft.entities import hurt_anim
 
 
 # ── Tool tiers in the swing animations ──────────────────────────────────
@@ -192,6 +193,7 @@ class Player(LivingEntity):
         # Hits are shown with particles (queued here, spawned by game_panel), not by
         # blinking / fading the sprite.
         self.hit_fx: list = []       # [(amount, attacker)] waiting for game_panel to spawn particles
+        self._hurt_start_ms = None   # when the current hit flinch began (hurt_anim.py)
         # "Paralysis": seconds left during which a swing can't be started, set when a mob hits us
         # (see hit_stun / core/combat.HIT_STUN_PLAYER_S). We can still walk -- only attacking is locked.
         self.stun_t = 0.0
@@ -505,12 +507,19 @@ class Player(LivingEntity):
             return self._active_attack_frames()[self.attack_dir][self._attack_i]
         if self.placing:
             return self.empty_attack_frames[self.attack_dir][self._place_i]
+        hurt = hurt_anim.hurt_frame(self.death_frames, self.HURT_FRAMES, self._hurt_start_ms,
+                                    self.HURT_ANIM_S)
+        if hurt is not None and not self.sleeping:
+            # the recoil art leans to the right; mirror it when facing left (like the death frames)
+            return pygame.transform.flip(hurt, True, False) if self.direction == "left" else hurt
         return self.frames[self.direction][self._anim_i]
 
     def is_alive(self):
         return self.hp > 0
 
     HIT_PARTICLES = "hit"           # particles.PARTICLE_COLORS key for what flies off when hit
+    HURT_FRAMES = hurt_anim.HURT_FRAMES   # hit flinch = the first death frames, forward and back
+    HURT_ANIM_S = hurt_anim.HURT_ANIM_S
 
     def take_damage(self, amount: int, attacker=None):
         """Apply a hit. Refused only when already dead or inside the explicit respawn
@@ -523,6 +532,10 @@ class Player(LivingEntity):
         self.hp = max(0, self.hp - amount)
         if len(self.hit_fx) < 6:
             self.hit_fx.append((amount, attacker))
+        # Flinch (the first death frames, forward and back) -- but not over a swing / placing
+        # animation or a bed pose, and a killing blow goes straight to the death animation.
+        self._hurt_start_ms = hurt_anim.start(
+            busy=self.hp <= 0 or self.attacking or self.placing or self.sleeping)
         return True
 
     def hit_stun(self, seconds: float = combat.HIT_STUN_PLAYER_S) -> None:
