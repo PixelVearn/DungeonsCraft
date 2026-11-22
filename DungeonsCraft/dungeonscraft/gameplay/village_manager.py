@@ -11,7 +11,10 @@ seed-derived layout in village_generator.py):
 * ROUTINE      -- answers the villagers' questions: what time of day is it
                   (phase), where is my bed / workstation / plaza spot in the
                   CURRENT viewport, does my job-site block still exist?
-* DOORS        -- villagers open doors as they walk through and close them behind.
+* DOORS        -- a villager shuts the doors it opened itself, once it is through. It
+                  leaves doors that were already open alone (the player's, say) unless it
+                  is scared (monster close, panic, hiding, village bell). Guards keep
+                  shutting any open door near them.
 * REPUTATION   -- per-village opinion of the player: hurting villagers lowers it,
                   trading and defending the village raises it. It scales prices,
                   and when low enough villagers refuse you and guards attack.
@@ -1129,6 +1132,7 @@ class VillageManager:
     DOOR_CLOSE_DELAY_S = 0.7       # ...a moment after they have gone through it
     DOOR_USER_MEMORY_S = 8.0       # a villager who just came through still counts as "the one who shuts it"
     DOOR_USER_BED_REACH_TILES = 10.0   # ...even once they are in bed this far (inside their house) from it
+    DOOR_OWNER_REACH_TILES = 5.0   # the villager who opened a door pulls it shut from this far (it is walking away)
 
     @staticmethod
     def _is_awake(v) -> bool:
@@ -1136,7 +1140,31 @@ class VillageManager:
         return not (getattr(v, "sleeping", False) or getattr(v, "_in_bed", False))
 
     @staticmethod
-    def _door_in_use(t, c, pc, villagers, ts) -> bool:
+    def _is_scared(v) -> bool:
+        """A civilian that is frightened right now: a hostile mob is close (or just was),
+        it is panicking, hiding indoors after a scare, or the village bell is ringing.
+        Scared villagers shut ANY open door near them; calm ones only shut their own.
+        Guards are never "scared" -- they have their own door habit (see _update_doors)."""
+        if getattr(v, "is_guard", False):
+            return False
+        return (getattr(v, "panic_t", 0.0) > 0 or getattr(v, "_shelter_t", 0.0) > 0
+                or getattr(v, "_alarm_t", 0.0) > 0)
+
+    @staticmethod
+    def _villagers_using(t, c, villagers, ts) -> list:
+        """Villagers really using this door right now: standing IN the doorway, or about
+        to walk through it (the door is in their next few path tiles)."""
+        users = []
+        for v in villagers:
+            d = c.distance_to(v.rect.center)
+            if d <= 0.7 * ts:
+                users.append(v)
+            elif d <= 2.2 * ts and t in list(getattr(v, "_path", None) or [])[:3]:
+                users.append(v)
+        return users
+
+    @classmethod
+    def _door_in_use(cls, t, c, pc, villagers, ts) -> bool:
         """Should this open door stay open? Only while somebody is really using it.
 
         It used to stay open while ANY villager was within 1.7 tiles -- including one
@@ -1146,13 +1174,7 @@ class VillageManager:
         few path tiles)."""
         if c.distance_to(pc) <= 1.7 * ts:
             return True
-        for v in villagers:
-            d = c.distance_to(v.rect.center)
-            if d <= 0.7 * ts:
-                return True
-            if d <= 2.2 * ts and t in list(getattr(v, "_path", None) or [])[:3]:
-                return True
-        return False
+        return bool(cls._villagers_using(t, c, villagers, ts))
 
     def _update_doors(self, dt: float) -> None:
         gp = self.gp
@@ -1185,23 +1207,30 @@ class VillageManager:
                 c = pygame.Vector2((t[0] + 0.5) * ts, (t[1] + 0.5) * ts)
                 if c.distance_to(vc) <= reach * ts:
                     objs[t] = "D"
-                    self._door_open[gp._local_to_world(*t)] = 0.0
+                    wt = gp._local_to_world(*t)
+                    self._door_open[wt] = 0.0
+                    # The villager who opens a door is the one who shuts it again.
+                    self._door_user[wt] = [v, self.DOOR_USER_MEMORY_S]
                     changed = True
                     self._door_sound(t)
-        # Only an AWAKE villager can shut a door: one that is asleep, or too far away to
-        # reach it, never does. (Before, a door would swing shut with the only villager
-        # nearby lying asleep in bed several tiles from it.)
+        # Who may shut a door that somebody else opened (the player, or an old save)?
+        # Only guards and SCARED civilians. A calm villager shuts just the doors it
+        # opened itself, and leaves already-open ones as they are. An AWAKE villager is
+        # needed either way: one that is asleep, or too far away to reach it, never does.
+        # (Before, a door would swing shut with the only villager nearby lying asleep in
+        # bed several tiles from it.)
         awake = [v for v in villagers if self._is_awake(v)]
+        closers = [v for v in awake if getattr(v, "is_guard", False) or self._is_scared(v)]
         reach_px = self.DOOR_CLOSE_REACH_TILES * ts
+        owner_reach_px = self.DOOR_OWNER_REACH_TILES * ts
         # Adopt an already-open door (one the player left open, or whose close-timer was
-        # lost on a reload) once an awake villager is right beside it: a door only closes
-        # if it has a timer, so without this a villager walking into an already-open
-        # house never shut it behind them.
+        # lost on a reload) once a guard / scared villager is right beside it: a door only
+        # closes if it has a timer, so without this nobody would ever shut it.
         self._adopt_t -= dt
         if self._adopt_t <= 0:
             self._adopt_t = 0.5
             r = int(self.DOOR_CLOSE_REACH_TILES)
-            for v in awake:
+            for v in closers:
                 vtx, vty = int(v.rect.centerx) // ts, int(v.rect.centery) // ts
                 for ddy in range(-r, r + 1):
                     for ddx in range(-r, r + 1):
@@ -1220,28 +1249,42 @@ class VillageManager:
             c = pygame.Vector2((t[0] + 0.5) * ts, (t[1] + 0.5) * ts)
             if self._door_in_use(t, c, pc, villagers, ts):
                 self._door_open[wt] = 0.0
-                # Remember WHO is going through (the player using it forgets everyone else).
-                if c.distance_to(pc) <= 1.7 * ts:
-                    self._door_user.pop(wt, None)
-                else:
-                    near = min(villagers, key=lambda v: c.distance_to(v.rect.center), default=None)
-                    if near is not None and c.distance_to(near.rect.center) <= 2.2 * ts:
-                        self._door_user[wt] = [near, self.DOOR_USER_MEMORY_S]
+                # A door a villager opened stays that group's job: whoever is passing through
+                # it now takes over shutting it (the opener may already be far down the street).
+                # A door nobody opened (the player's) never gets an owner this way.
+                if wt in self._door_user:
+                    using = self._villagers_using(t, c, villagers, ts)
+                    if using:
+                        nearest = min(using, key=lambda v: c.distance_to(v.rect.center))
+                        self._door_user[wt] = [nearest, self.DOOR_USER_MEMORY_S]
+                    else:
+                        self._door_user[wt][1] = self.DOOR_USER_MEMORY_S
                 continue
-            can_shut = any(c.distance_to(v.rect.center) <= reach_px for v in awake)
+            can_shut = any(c.distance_to(v.rect.center) <= reach_px for v in closers)
             if not can_shut:
-                # The villager who just came through may have gone straight to bed (a guard going
-                # to sleep): they are no longer "awake", so before this nobody was allowed to shut
-                # the door and it stayed wide open all night.  Let that one villager close it.
+                # The villager who opened it shuts it behind them -- even from a few tiles
+                # away -- or, if they went straight to bed (a guard going to sleep), from
+                # their bed: they are no longer "awake", so before this nobody was allowed
+                # to shut the door and it stayed wide open all night.
                 user = self._door_user.get(wt)
                 if user is not None:
-                    user[1] -= dt
                     u = user[0]
-                    if (user[1] > 0 and u in villagers and not self._is_awake(u)
-                            and c.distance_to(u.rect.center) <= self.DOOR_USER_BED_REACH_TILES * ts):
-                        can_shut = True
-                    elif user[1] <= 0 or u not in villagers:
+                    if u not in villagers:
                         del self._door_user[wt]
+                    elif self._is_awake(u):
+                        if c.distance_to(u.rect.center) <= owner_reach_px:
+                            can_shut = True
+                        else:
+                            user[1] -= dt
+                            if user[1] <= 0:
+                                del self._door_user[wt]
+                    else:
+                        user[1] -= dt
+                        if (user[1] > 0
+                                and c.distance_to(u.rect.center) <= self.DOOR_USER_BED_REACH_TILES * ts):
+                            can_shut = True
+                        elif user[1] <= 0:
+                            del self._door_user[wt]
             if not can_shut:
                 self._door_open[wt] = 0.0     # nobody awake close enough to shut it: it stays as it is
                 continue
