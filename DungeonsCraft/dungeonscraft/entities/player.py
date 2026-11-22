@@ -189,8 +189,9 @@ class Player(LivingEntity):
         # How often something can hurt you is the ATTACKER's business (its own cooldown).
         # The only protection is the explicit respawn grace (game_panel sets `_protect_t`).
         self._protect_t = 0.0        # >0: respawn protection -- take_damage() is refused
-        self._hurt_flash_t = 0.0     # >0: hurt flicker (purely visual, protects nothing)
-        self.hurt_flash_time = 0.2
+        # Hits are shown with particles (queued here, spawned by game_panel), not by
+        # blinking / fading the sprite.
+        self.hit_fx: list = []       # [(amount, attacker)] waiting for game_panel to spawn particles
         # "Paralysis": seconds left during which a swing can't be started, set when a mob hits us
         # (see hit_stun / core/combat.HIT_STUN_PLAYER_S). We can still walk -- only attacking is locked.
         self.stun_t = 0.0
@@ -509,6 +510,8 @@ class Player(LivingEntity):
     def is_alive(self):
         return self.hp > 0
 
+    HIT_PARTICLES = "hit"           # particles.PARTICLE_COLORS key for what flies off when hit
+
     def take_damage(self, amount: int, attacker=None):
         """Apply a hit. Refused only when already dead or inside the explicit respawn
         protection -- there is no "just got hit" immunity, so how often something can
@@ -518,7 +521,8 @@ class Player(LivingEntity):
         if self._protect_t > 0 or self.hp <= 0:
             return False
         self.hp = max(0, self.hp - amount)
-        self._hurt_flash_t = self.hurt_flash_time
+        if len(self.hit_fx) < 6:
+            self.hit_fx.append((amount, attacker))
         return True
 
     def hit_stun(self, seconds: float = combat.HIT_STUN_PLAYER_S) -> None:
@@ -628,12 +632,11 @@ class Player(LivingEntity):
             img = img.copy()
             img.set_alpha(max(0, int(255 * (1.0 - fade))))
             return img
-        flicker_t = max(self._protect_t, self._hurt_flash_t)
-        if flicker_t <= 0:
-            return img
+        if self._protect_t <= 0:
+            return img                  # being hit never changes the sprite (see hit_fx particles)
 
-        # Retro flicker (hurt flash / respawn protection): alternate visibility/alpha.
-        if int(flicker_t * 20) % 2 == 0:
+        # Retro flicker while the explicit RESPAWN PROTECTION lasts: alternate visibility/alpha.
+        if int(self._protect_t * 20) % 2 == 0:
             return None
         temp = img.copy()
         temp.set_alpha(140)
@@ -957,8 +960,6 @@ class Player(LivingEntity):
         self._tick_energy(dt)
         if self._protect_t > 0:
             self._protect_t = max(0.0, self._protect_t - dt)
-        if self._hurt_flash_t > 0:
-            self._hurt_flash_t = max(0.0, self._hurt_flash_t - dt)
         if self.stun_t > 0:
             self.stun_t = max(0.0, self.stun_t - dt)
 

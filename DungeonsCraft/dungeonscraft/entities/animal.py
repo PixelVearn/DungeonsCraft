@@ -157,8 +157,10 @@ class Animal(LivingEntity):
         self._anim_i = 0
         self.anim_frame_time = 0.20
 
+        # `_hit_t` = seconds since last hurt (not drawn: a hit is shown with particles).
         self.hit_flash_time = 0.25
         self._hit_t = 0.0
+        self.hit_fx: list = []               # [(amount, attacker)] waiting for game_panel to spawn particles
 
         self._hp_bar_visible_time = 2.5
         self._hp_bar_t = 0.0
@@ -239,12 +241,16 @@ class Animal(LivingEntity):
     def is_dying(self):
         return self.dying
 
+    HIT_PARTICLES = "hit"                 # particles.PARTICLE_COLORS key for what flies off when hit
+
     def take_damage(self, amount: int):
         # No post-hit invincibility: a swing already hits a target once, so every hit lands.
         if self.dying:
             return False
         self.hp = max(0, self.hp - amount)
         self._hit_t = self.hit_flash_time
+        if len(self.hit_fx) < 6:
+            self.hit_fx.append((amount, None))
         self._hp_bar_t = self._hp_bar_visible_time
         if self.hp <= 0:
             self.dying = True
@@ -465,11 +471,7 @@ class Animal(LivingEntity):
         x = self.rect.centerx - img.get_width() // 2
         y = self.rect.bottom - img.get_height()
 
-        if self._hit_t > 0 and not self.dying:
-            if int(self._hit_t * 25) % 2 == 0:
-                return
-            img = img.copy()
-            img.set_alpha(170)
+        # (No hit blink / alpha: a hit is shown with particles.)
 
         shadow_alpha = 50
         if self.dying:

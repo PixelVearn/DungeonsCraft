@@ -1423,7 +1423,6 @@ class GamePanel:
             self.player.hunger = self.player.max_hunger
             self.player.restore_energy()
             self.player._protect_t = 0.0
-            self.player._hurt_flash_t = 0.0
             self.player._knock_t = 0.0
             self.player._knock_vel.update(0, 0)
             self.player.attacking = False
@@ -3954,6 +3953,31 @@ class GamePanel:
     # close to the proportional Minecraft ratio above rather than
     # picking an arbitrary bigger number just to make the math easier.
     MONSTER_TOUCH_DAMAGE = 2
+
+    def _spawn_hit_particles(self) -> None:
+        """Turn every hit that landed since last frame into a burst of hit particles
+        (Minecraft-style) -- this is the ONLY hit feedback on the creature itself: nothing
+        blinks or fades. Every entity queues (amount, attacker) in `hit_fx` from take_damage(),
+        so every source (a slime, a guard, lava, the player's sword...) looks the same, and the
+        chips fly away from whoever hit it."""
+        for ent in (self.player, *self.monsters, *self.sheep):
+            queued = getattr(ent, "hit_fx", None)
+            if not queued:
+                continue
+            events = list(queued)
+            queued.clear()
+            kind = getattr(ent, "HIT_PARTICLES", "hit")
+            cx, cy = ent.rect.center
+            for amount, attacker in events:
+                src = None
+                if attacker is PLAYER_TARGET:
+                    src = self.player.rect.center
+                elif attacker is not None and hasattr(attacker, "rect"):
+                    src = attacker.rect.center
+                away = None
+                if src is not None and (cx, cy) != tuple(src):
+                    away = (cx - src[0], cy - src[1])
+                self.particles.spawn_hit(cx, cy, kind, amount, away, ground_y=ent.rect.bottom)
 
     # Seconds the player cannot be hurt right after respawning. Monsters now
     # stay where they were when you died (see respawn_after_death), and the
@@ -11878,6 +11902,7 @@ class GamePanel:
                 if any(getattr(s, "_cull", False) for s in self.sheep):
                     self.sheep = [s for s in self.sheep if not getattr(s, "_cull", False)]
                 self._freeze_unloaded_mobs()     # chunk residency: nothing lives outside the loaded chunks
+                self._spawn_hit_particles()
                 self.particles.update(dt)
                 self._tick_fire_particles(dt)
                 self.fire_particles.update(dt)

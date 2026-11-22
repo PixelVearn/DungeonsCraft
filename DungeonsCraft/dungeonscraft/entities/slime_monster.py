@@ -38,3 +38,4 @@ class Slime(Monster):
     # deals_touch_damage stays True (inherited from Monster).
     # Like a Minecraft zombie: after it hits, it waits this long before it can hit again.
     TOUCH_ATTACK_COOLDOWN = 1.0
+    HIT_PARTICLES = "hit_slime"      # green goo flies off instead of blood

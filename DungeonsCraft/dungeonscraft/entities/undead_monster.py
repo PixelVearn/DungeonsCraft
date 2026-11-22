@@ -15,6 +15,7 @@ from dungeonscraft.entities.melee_monster import MeleeMonster
 
 class Undead(MeleeMonster):
     SPRITE_NAME = "undead"
+    HIT_PARTICLES = "hit_undead"
     DIRECTIONAL_MOVE = True
     MOVE_FRAME_COUNT = 12
     DEATH_FRAME_COUNT = 4

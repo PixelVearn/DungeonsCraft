@@ -79,6 +79,10 @@ PARTICLE_COLORS: dict[str, list[tuple[int, int, int]]] = {
     "ore_obsidian": [(24, 12, 40), (74, 40, 118), (132, 92, 186)],   # obsidian chips
     "fertilize": [(120, 220, 90), (190, 245, 120), (70, 170, 60)],   # bone meal / harvest: green sparkle
     "compost": [(138, 118, 60), (118, 134, 56), (96, 116, 48)],      # something dropped into a composter
+    # Hit effects (ParticleSystem.spawn_hit): what flies off a creature when it is struck.
+    "hit": [(172, 24, 28), (214, 52, 52), (120, 14, 20)],            # player / elves / animals / most mobs
+    "hit_slime": [(96, 190, 70), (150, 225, 110), (60, 140, 50)],    # slime goo
+    "hit_undead": [(88, 112, 72), (62, 82, 56), (150, 160, 130)],    # rotten flesh and bone dust
 }
 
 from dungeonscraft.world.plants import PLANT_PARTICLE_COLORS
@@ -234,6 +238,33 @@ class ParticleSystem:
             color = random.choice(colors)
             life = random.choice((0.35, 0.45, 0.55))  # quantized lifespans, not continuous random
             self.particles.append(Particle(cx, cy, vx, vy, color, life, GRAVITY * s))
+
+    def spawn_hit(self, cx: float, cy: float, kind: str = "hit", damage: int = 1,
+                  away=None, ground_y: float | None = None):
+        """The hit effect: a spray of chips thrown off a struck creature, in place of the old
+        blink / alpha flash. It is Minecraft's damage-particle idea -- more damage, more
+        particles -- and the chips fly AWAY from whatever hit (`away` is a vector pointing
+        from the attacker to the victim; None = lava, unknown, ... = no preferred side),
+        pop up a little and drop to `ground_y` (the victim's feet) before they vanish.
+        Nothing here changes how the victim is drawn or protects it from anything."""
+        s = self.scale
+        colors = PARTICLE_COLORS.get(kind) or PARTICLE_COLORS["hit"]
+        ax = ay = 0.0
+        if away is not None:
+            length = math.hypot(away[0], away[1])
+            if length > 0:
+                ax, ay = away[0] / length, away[1] / length
+        count = max(4, min(14, 4 + 2 * int(damage)))
+        for _ in range(count):
+            push = random.uniform(20, 75) * s if away is not None else 0.0
+            vx = ax * push + random.uniform(-30, 30) * s
+            vy = ay * push * 0.4 - random.uniform(40, 85) * s       # small hop, gravity pulls it back
+            life = random.choice((0.35, 0.45, 0.55))
+            p = Particle(cx + random.uniform(-3, 3) * s, cy + random.uniform(-3, 3) * s,
+                         vx, vy, random.choice(colors), life, GRAVITY * s)
+            if ground_y is not None:
+                p._ground_y = max(ground_y, p.y)
+            self.particles.append(p)
 
     # A tiny pixel heart (7x6), like Minecraft's love particle: R = red, D = dark edge, L = highlight.
     _HEART_PIXELS = (

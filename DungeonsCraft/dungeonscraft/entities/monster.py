@@ -146,6 +146,7 @@ class Monster(LivingEntity):
     # wind up for a random moment first, so a pack arriving together doesn't all hit in the
     # same frame (nothing is invincible any more -- every hit that is struck lands).
     TOUCH_WINDUP_S: tuple = (0.10, 0.35)
+    HIT_PARTICLES: str = "hit"           # particles.PARTICLE_COLORS key for what flies off when hit
 
     # ── How this mob hurts the player ───────────────────────────────────
     # True  -> hurts just by touching the player (game_panel's touch check).
@@ -210,8 +211,12 @@ class Monster(LivingEntity):
         self._idle_t = 0.0   # time since the mob last actually moved (see WALK_ANIM_GRACE)
         self.anim_frame_time = self.ANIM_FRAME_TIME
 
+        # `_hit_t` = seconds since this mob was last hurt. It is NOT drawn any more (hits are
+        # shown with particles, see hit_fx / ParticleSystem.spawn_hit); the despawn logic uses
+        # it to keep a mob that is in a fight.
         self.hit_flash_time = 0.25
         self._hit_t = 0.0
+        self.hit_fx: list = []                  # [(amount, attacker)] waiting for game_panel to spawn particles
 
         self._hp_bar_visible_time = 2.5
         self._hp_bar_t = 0.0
@@ -932,6 +937,8 @@ class Monster(LivingEntity):
         # (lava, a touch mob) has its own interval -- the ATTACKER limits how often it hits.
         self.hp = max(0, self.hp - amount)
         self._hit_t = self.hit_flash_time
+        if len(self.hit_fx) < 6:
+            self.hit_fx.append((amount, attacker))
         self._hp_bar_t = self._hp_bar_visible_time
         if self.hp <= 0:
             self.killed_by = attacker       # who landed the killing blow (PLAYER, an elf, or None)
@@ -1043,11 +1050,7 @@ class Monster(LivingEntity):
         x, y = self._sprite_pos(img, extend_dir)
         cam_x, cam_y = int(camera_offset.x), int(camera_offset.y)
 
-        if self._hit_t > 0 and not self.dying:
-            if int(self._hit_t * 25) % 2 == 0:
-                return
-            img = img.copy()
-            img.set_alpha(170)
+        # (No hit blink / alpha: a hit is shown with particles.)
 
         # Village bell: hostile mobs inside the village glow for a few seconds
         # (VillageManager.ring_bell sets glow_until_ms), like raiders do in Minecraft.
