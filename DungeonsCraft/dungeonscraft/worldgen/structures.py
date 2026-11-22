@@ -437,6 +437,7 @@ class _Room:
         rx, ry, rw, rh = rect
         self.floor: set = set()
         self.ports: list = []        # inside tiles where a corridor/gate enters
+        self.open_tiles: list = []   # corridor tile just outside each port (where a door may stand)
         self.aisle_rows: list = []   # cells: rows the corridors may enter on
         self.cx, self.cy = rx + rw // 2, ry + rh // 2
 
@@ -492,6 +493,65 @@ def _ports(room, side):
     if room.kind in ("hall", "library", "treasury") and len(cand) > 2:
         cand = cand[1:-1]                      # never in a room corner
     return cand
+
+
+def _spaced(room, cands):
+    """Keep only candidate ports that can't open a gap in the wall beside a door.
+
+    Two corridors leaving the same wall on neighbouring tiles fuse into one
+    double-wide opening: only one of them gets a door, so the other is a hole
+    that lets you walk straight in and the door becomes pointless.  A new port
+    must therefore either reuse an existing port exactly (both corridors then
+    share that one doorway) or sit at least two tiles away from every port the
+    room already has, so a solid wall tile always separates the doorways.
+    """
+    have = room.ports
+    return [c for c in cands
+            if c in have or all(max(abs(c[0] - e[0]), abs(c[1] - e[1])) >= 2 for e in have)]
+
+
+def _door_every_opening(plan, entry_room):
+    """A room that has a door must be sealed by doors on ALL of its openings.
+
+    Doors used to go only on the child end of a corridor, so the parent end of the
+    same corridor was a bare gap in the wall.  Corridors in the streets run into
+    each other, so you could reach that gap without ever opening the room's own
+    door.  Rooms whose door roll failed stay open archways throughout (no door is
+    ever bypassed because there isn't one), and the entry hall is guarded by the
+    iron gate instead.
+    """
+    for room in plan.rooms:
+        if room is entry_room or room.kind == "vault":
+            continue
+        if any(plan.objs.get(t) == "|" for t in room.open_tiles):
+            for t in room.open_tiles:
+                if t not in plan.objs:
+                    plan.objs[t] = "|"
+
+
+def _door_leaks(plan) -> bool:
+    """True if some door can still be walked around (never the case for a good plan)."""
+    lg, fw, fh = plan.lg, plan.fw, plan.fh
+
+    def walk(t):
+        return 0 <= t[0] < fw and 0 <= t[1] < fh and lg[t[1]][t[0]] in WALK
+
+    for t, sym in plan.objs.items():
+        if sym == "|" and sum(walk((t[0] + dx, t[1] + dy)) for dx, dy in DIRS4) != 2:
+            return True                          # a door must fill a one-tile-wide doorway
+    for room in plan.rooms:
+        outside = set()
+        for (x, y) in room.floor:
+            if lg[y][x] not in WALK:
+                continue
+            for dx, dy in DIRS4:
+                n = (x + dx, y + dy)
+                if n not in room.floor and walk(n):
+                    outside.add(n)
+        for (x, y) in outside:                   # two touching doorways = a double-wide gap
+            if (x + 1, y) in outside or (x, y + 1) in outside:
+                return True
+    return False
 
 
 def _build_plan(rng, cols, rows, sw, sh):
@@ -621,6 +681,7 @@ def _build_plan(rng, cols, rows, sw, sh):
                 via = None
                 sideL, sideR = "S", "N"
             pl, pr = _ports(top, sideL), _ports(bottom, sideR)
+        pl, pr = _spaced(left, pl), _spaced(right, pr)
         if not pl or not pr:
             return None
         best = None
@@ -658,6 +719,8 @@ def _build_plan(rng, cols, rows, sw, sh):
         carve_path(path)
         left.ports.append(p)
         right.ports.append(q)
+        left.open_tiles.append(path[0])
+        right.open_tiles.append(path[-1])
         # the door goes on the corridor tile next to the CHILD room (the deeper one)
         child_is_first = (rooms[b] is left)
         door = path[0] if child_is_first else path[-1]
@@ -683,7 +746,7 @@ def _build_plan(rng, cols, rows, sw, sh):
     rng.shuffle(sides)
     gate_done = False
     for side, (gdx, gdy) in sides:
-        pts = _ports(er, side)
+        pts = _spaced(er, _ports(er, side))
         if not pts:
             continue
         p = rng.choice(pts)
@@ -707,6 +770,8 @@ def _build_plan(rng, cols, rows, sw, sh):
         break
     if not gate_done:
         return None
+
+    _door_every_opening(plan, er)
 
     # ---- furnishing ----
     def reserve_for(room):
@@ -865,7 +930,8 @@ def _build_plan(rng, cols, rows, sw, sh):
                     t = (c[0] + (-1 if sx_ > 0 else 1), c[1])
                     if STRUCTURE_TORCHES and lg[t[1]][t[0]] == "O" and t not in objs:
                         objs[t] = "L"
-    return plan
+    # Last line of defence: never hand back a plan whose doors can be walked around.
+    return None if _door_leaks(plan) else plan
 
 
 def _snapshot(grid, objects, monsters):
