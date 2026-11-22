@@ -184,6 +184,8 @@
 
 	Feather = c8,r13
 
+	Egg = c9,r13
+
 
 	
 	empty heart (UI or player health like minecraft) = c0,r0
