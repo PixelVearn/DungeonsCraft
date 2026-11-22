@@ -352,6 +352,11 @@ class Monster(LivingEntity):
         """True while the mob must stand still (e.g. mid melee swing)."""
         return False
 
+    def _hurt_anim_s(self) -> float:
+        """Length of this mob's hit flinch (a plain constant here; melee mobs derive it from
+        their hit stun -- see MeleeMonster)."""
+        return self.HURT_ANIM_S
+
     def _hp_bar_color(self) -> tuple:
         return (200, 50, 50)
 
@@ -1012,7 +1017,7 @@ class Monster(LivingEntity):
                 return pygame.transform.flip(img, True, False), "left"
             return img, "right"
         hurt = hurt_anim.hurt_frame(self.death_frames, self.HURT_FRAMES, self._hurt_start_ms,
-                                    self.HURT_ANIM_S)
+                                    self._hurt_anim_s())
         if hurt is not None and not self._is_busy():
             # same art and mirroring as the death frames it is borrowed from
             if self.FLIP_DEATH_WHEN_LEFT and self.direction == "left":

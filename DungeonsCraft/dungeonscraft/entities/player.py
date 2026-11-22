@@ -519,7 +519,8 @@ class Player(LivingEntity):
 
     HIT_PARTICLES = "hit"           # particles.PARTICLE_COLORS key for what flies off when hit
     HURT_FRAMES = hurt_anim.HURT_FRAMES   # hit flinch = the first death frames, forward and back
-    HURT_ANIM_S = hurt_anim.HURT_ANIM_S
+    # The flinch lasts as long as the hit stun (you can swing again the instant it ends).
+    HURT_ANIM_S = combat.flinch_for_stun(combat.HIT_STUN_PLAYER_S, combat.HURT_RECOVERY_PLAYER_S)
 
     def take_damage(self, amount: int, attacker=None):
         """Apply a hit. Refused only when already dead or inside the explicit respawn

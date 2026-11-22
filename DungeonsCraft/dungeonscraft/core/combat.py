@@ -78,6 +78,19 @@ PLAYER_KNOCKBACK = (3.1, 0.15)     # a mob hits the player:       0.465 tile (wa
 # the hit, so it includes the slide. Guards are exempt (they must keep fighting back).
 HIT_STUN_MONSTER_S = 0.45
 HIT_STUN_PLAYER_S = 0.30
+# The hit FLINCH animation (entities/hurt_anim.py) is derived from the stun so the two can't drift
+# apart: the flinch is the stun minus a short recovery beat. The player has none (you can swing
+# again the instant the flinch ends); a mob gets HURT_RECOVERY_MONSTER_S of standing straight up
+# again before it may attack. Retune a stun and its flinch follows (the animation never outlasts
+# the stun, and never drops below HURT_ANIM_MIN_S).
+HURT_RECOVERY_PLAYER_S = 0.0
+HURT_RECOVERY_MONSTER_S = 0.15
+HURT_ANIM_MIN_S = 0.10
+
+
+def flinch_for_stun(stun_s: float, recovery_s: float = 0.0) -> float:
+    """Length of the hit flinch for a creature stunned `stun_s` seconds by a hit."""
+    return max(HURT_ANIM_MIN_S, min(stun_s, stun_s - recovery_s))
 # Attack lunge: how far (tiles) the attacker steps along its swing while swinging.
 PLAYER_LUNGE_TILES = 0.30          # spread over the wind-up + strike frames of a player swing
 MONSTER_LUNGE_TILES = 0.22         # spread over a monster's strike frame
