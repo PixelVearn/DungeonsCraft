@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pygame
 
+from dungeonscraft.core import combat
 from dungeonscraft.core.image_loader import load_frames
 from dungeonscraft.entities.entity import LivingEntity, hitbox_size
 from dungeonscraft.entities import hurt_anim
@@ -147,9 +148,14 @@ class Monster(LivingEntity):
     # wind up for a random moment first, so a pack arriving together doesn't all hit in the
     # same frame (nothing is invincible any more -- every hit that is struck lands).
     TOUCH_WINDUP_S: tuple = (0.10, 0.35)
+    # Hit reaction (core/combat.py): a landed hit "paralyses" the mob -- it can't START an attack
+    # (melee swing or touch strike) for HIT_STUN_S, but it can still walk, so it keeps closing in.
+    HIT_STUN_S: float = combat.HIT_STUN_MONSTER_S
     # Hit flinch: the first death frames (the recoil) played forward and back -- see hurt_anim.py.
+    # Its length: None = derived from HIT_STUN_S (the stun minus a short recovery beat, see
+    # combat.flinch_for_stun), so retuning a stun retunes its flinch. A number overrides it.
     HURT_FRAMES: tuple = hurt_anim.HURT_FRAMES
-    HURT_ANIM_S: float = hurt_anim.HURT_ANIM_S
+    HURT_ANIM_S: float | None = None
     HIT_PARTICLES: str = "hit"           # particles.PARTICLE_COLORS key for what flies off when hit
 
     # ── How this mob hurts the player ───────────────────────────────────
@@ -352,10 +358,18 @@ class Monster(LivingEntity):
         """True while the mob must stand still (e.g. mid melee swing)."""
         return False
 
+    def _hit_stun_s(self) -> float:
+        """How long a landed hit keeps this mob from starting an attack (see HIT_STUN_S)."""
+        return self.HIT_STUN_S
+
     def _hurt_anim_s(self) -> float:
-        """Length of this mob's hit flinch (a plain constant here; melee mobs derive it from
-        their hit stun -- see MeleeMonster)."""
-        return self.HURT_ANIM_S
+        """The hit flinch is tied to the stun (the stun minus a short recovery beat), so the
+        animation ends just before the mob may attack again -- unless HURT_ANIM_S overrides it.
+        Uses the class's nominal HIT_STUN_S, not _hit_stun_s(): a guard that shrugs hits off
+        (stun 0) still plays the same flinch when it isn't mid-swing."""
+        if self.HURT_ANIM_S is not None:
+            return self.HURT_ANIM_S
+        return combat.flinch_for_stun(self.HIT_STUN_S, combat.HURT_RECOVERY_MONSTER_S)
 
     def _hp_bar_color(self) -> tuple:
         return (200, 50, 50)
@@ -951,6 +965,10 @@ class Monster(LivingEntity):
             self.hit_fx.append((amount, attacker))
         # A flinch for a hit it survives; a killing blow goes straight to the death animation.
         self._hurt_start_ms = hurt_anim.start(busy=self.hp <= 0 or self._is_busy())
+        if self.hp > 0 and self.deals_touch_damage:
+            # Touch mobs (slime) get the same attack lockout melee mobs do: one that is being hit
+            # can't strike back at once. (Melee mobs lock their swing timer instead: MeleeMonster.)
+            self._touch_cd_t = max(self._touch_cd_t, self._hit_stun_s())
         self._hp_bar_t = self._hp_bar_visible_time
         if self.hp <= 0:
             self.killed_by = attacker       # who landed the killing blow (PLAYER, an elf, or None)

@@ -16,7 +16,7 @@ class Slime(Monster):
     MOVE_FRAME_COUNT = 3
     DEATH_FRAME_COUNT = 5
 
-    MAX_HP = 3
+    MAX_HP = 5      # was 3: one stone sword hit killed it; now it takes two
     SPEED = 45
     AGGRO_TILES = 7
 

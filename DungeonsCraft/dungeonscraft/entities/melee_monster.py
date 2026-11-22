@@ -64,12 +64,9 @@ class MeleeMonster(Monster):
     ATTACK_HIT_START: dict = {}
     ATTACK_COOLDOWN = 0.80         # pause after a swing before the next one
     # Hit reaction (core/combat.py): being hit cancels a swing in progress and "paralyses" the
-    # mob -- it can't START a new attack for HIT_STUN_S (counted from the hit, slide included) --
-    # and a swing steps the mob LUNGE_TILES forward during its strike frame.
-    HIT_STUN_S = combat.HIT_STUN_MONSTER_S
-    # Hit flinch length: None = derived from HIT_STUN_S (the stun minus a short recovery beat, see
-    # combat.flinch_for_stun), so retuning a stun retunes its flinch. A number overrides it.
-    HURT_ANIM_S = None
+    # mob -- it can't START a new attack for HIT_STUN_S (counted from the hit, slide included;
+    # HIT_STUN_S / HURT_ANIM_S live on Monster) -- and a swing steps the mob LUNGE_TILES forward
+    # during its strike frame.
     LUNGE_TILES = combat.MONSTER_LUNGE_TILES
     ATTACK_DAMAGE = 2
 
@@ -172,19 +169,6 @@ class MeleeMonster(Monster):
     def _finish_attack(self) -> None:
         self.attacking = False
         self._attack_cd_t = self.ATTACK_COOLDOWN * self._rng.uniform(0.9, 1.3)
-
-    def _hit_stun_s(self) -> float:
-        """How long a landed hit keeps this mob from starting an attack (see HIT_STUN_S)."""
-        return self.HIT_STUN_S
-
-    def _hurt_anim_s(self) -> float:
-        """The hit flinch is tied to the stun (the stun minus a short recovery beat), so the
-        animation ends just before the mob may attack again -- unless HURT_ANIM_S overrides it.
-        Uses the class's nominal HIT_STUN_S, not _hit_stun_s(): a guard that shrugs hits off
-        (stun 0) still plays the same flinch when it isn't mid-swing."""
-        if self.HURT_ANIM_S is not None:
-            return self.HURT_ANIM_S
-        return combat.flinch_for_stun(self.HIT_STUN_S, combat.HURT_RECOVERY_MONSTER_S)
 
     def take_damage(self, amount: int, attacker=None):
         landed = super().take_damage(amount, attacker)

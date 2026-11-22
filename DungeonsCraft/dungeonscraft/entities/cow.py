@@ -18,7 +18,7 @@ class Cow(Animal):
     SPECIES = "cow"
     SOUND_KIND = "cow"
     DEATH_SPRITE = "cow"          # animal/cow_death1..4.png
-    DEFAULT_MAX_HP = 5
+    DEFAULT_MAX_HP = 8            # was 5
     BASE_SPEED = 28
     BASE_FLEE_SPEED = 70
     IDLE_SOUND_MIN_S = 10.0       # cows moo a little less often than sheep bleat

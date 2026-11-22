@@ -84,6 +84,10 @@ HIT_STUN_PLAYER_S = 0.30
 # again before it may attack. Retune a stun and its flinch follows (the animation never outlasts
 # the stun, and never drops below HURT_ANIM_MIN_S).
 HURT_RECOVERY_PLAYER_S = 0.0
+# Animals have no attack to lock out: a weapon hit just makes them stand staggered this long
+# (the knockback slide counts toward it) before they bolt. Kept under the player's 0.25 s swing
+# interval so a sheep can't be frozen in place forever by repeated hits.
+HIT_STAGGER_ANIMAL_S = 0.20
 HURT_RECOVERY_MONSTER_S = 0.15
 HURT_ANIM_MIN_S = 0.10
 

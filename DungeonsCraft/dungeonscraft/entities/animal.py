@@ -3,6 +3,7 @@ import random as _random
 
 import pygame
 
+from dungeonscraft.core import combat
 from dungeonscraft.core.image_loader import load_frames
 from dungeonscraft.entities.entity import LivingEntity, hitbox_size
 from dungeonscraft.entities import hurt_anim
@@ -163,6 +164,7 @@ class Animal(LivingEntity):
         self._hit_t = 0.0
         self.hit_fx: list = []               # [(amount, attacker)] waiting for game_panel to spawn particles
         self._hurt_start_ms = None           # when the current hit flinch began (hurt_anim.py)
+        self._stagger_t = 0.0                # >0: staggered by a weapon hit, can't move yet
 
         self._hp_bar_visible_time = 2.5
         self._hp_bar_t = 0.0
@@ -250,8 +252,11 @@ class Animal(LivingEntity):
         return self.dying
 
     HIT_PARTICLES = "hit"                 # particles.PARTICLE_COLORS key for what flies off when hit
-    HURT_FRAMES = hurt_anim.HURT_FRAMES   # hit flinch = the first death frames, forward and back
-    HURT_ANIM_S = hurt_anim.HURT_ANIM_S
+    # A weapon hit leaves the animal staggered (can't move) this long, the knockback slide included,
+    # before it bolts; the hit flinch (first death frames, forward and back) is exactly that long.
+    HIT_STAGGER_S = combat.HIT_STAGGER_ANIMAL_S
+    HURT_FRAMES = hurt_anim.HURT_FRAMES
+    HURT_ANIM_S = combat.flinch_for_stun(HIT_STAGGER_S)
 
     def take_damage(self, amount: int):
         # No post-hit invincibility: a swing already hits a target once, so every hit lands.
@@ -282,6 +287,8 @@ class Animal(LivingEntity):
                          time: float = 0.12):
         if self.dying:
             return
+        # Only a weapon hit (the only caller) staggers: lava/fire damage never freezes an animal.
+        self._stagger_t = max(self._stagger_t, self.HIT_STAGGER_S)
         super().apply_knockback(direction, strength, time)
 
     def _advance_anim(self, dt: float, moving: bool):
@@ -315,10 +322,16 @@ class Animal(LivingEntity):
             self.wants_idle_sound = True
             self._idle_sound_t = self._rng.uniform(self.IDLE_SOUND_MIN_S, self.IDLE_SOUND_MAX_S)
 
+        if self._stagger_t > 0:
+            self._stagger_t = max(0.0, self._stagger_t - dt)
         if self._knock_t > 0:
             self._knock_t = max(0.0, self._knock_t - dt)
             self.knockback_move(self._knock_vel * dt, colliders_for_rect, other_sheep_rects)
             self._advance_anim(dt, moving=True)
+            return
+        if self._stagger_t > 0:
+            # slid back, now standing there dazed for the rest of the stagger before it bolts
+            self._advance_anim(dt, moving=False)
             return
 
         move = pygame.Vector2(0, 0)
