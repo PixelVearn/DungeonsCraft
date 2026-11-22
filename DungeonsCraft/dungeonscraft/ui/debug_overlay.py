@@ -32,6 +32,7 @@ IN-WORLD OVERLAYS (each toggled individually or all at once via F3):
   F3+P      — pathfinding paths of nearby monsters
   F3+E      — entity list panel (names + distance)
   F3+V      — velocity / knockback vectors
+  F3+B      — full bright (disables the night/dungeon darkness overlay)
 """
 from __future__ import annotations
 import math
@@ -108,6 +109,7 @@ class DebugOverlay:
         self.show_paths       = True   # F3+P
         self.show_entity_list = True   # F3+E
         self.show_vectors     = True   # F3+V
+        self.full_bright      = False  # F3+B  (render-only; ignores night/dungeon darkness)
 
         # Combo key state: track if F3 is held
         self._f3_held = False
@@ -172,6 +174,7 @@ class DebugOverlay:
                 if k == pygame.K_p: self.show_paths       = not self.show_paths;       return True
                 if k == pygame.K_e: self.show_entity_list = not self.show_entity_list; return True
                 if k == pygame.K_v: self.show_vectors     = not self.show_vectors;     return True
+                if k == pygame.K_b: self.full_bright      = not self.full_bright;      return True
 
         if event.type == pygame.KEYUP:
             if event.key == pygame.K_F3:
@@ -424,6 +427,8 @@ class DebugOverlay:
         # than parsing two numbers out of one string.
         add(f"Day     {day_num + 1}", _WHITE)   # shown 1-based; the stored counter starts at 0
         add(f"Time    {clock_h:02d}:{clock_m:02d}  {phase}", _PHASE_COL.get(phase, _WHITE))
+        add(f"Light   {'FULLBRIGHT (F3+B)' if self.full_bright else 'normal'}",
+            _YELLOW if self.full_bright else _GREY)
         sep()
 
         # Player
@@ -627,6 +632,7 @@ class DebugOverlay:
             ("F3+P",  "Pathfinding paths",               _LIME,    self.show_paths),
             ("F3+E",  "Entity distance list",            _WHITE,   self.show_entity_list),
             ("F3+V",  "Velocity vectors",                _MAGENTA, self.show_vectors),
+            ("F3+B",  "Full bright (no darkness)",       _YELLOW,  self.full_bright),
         ]
 
         pad   = 6

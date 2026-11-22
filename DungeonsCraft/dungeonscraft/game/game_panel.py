@@ -5876,7 +5876,15 @@ class GamePanel:
     def _night_alpha(self, playtime, is_underground=False):
         """The world's darkness level. Night Vision no longer changes this:
         it used to lighten the WHOLE screen; now it only adds a small glow
-        around the drinker (see _night_vision_light)."""
+        around the drinker (see _night_vision_light).
+
+        The F3+B full-bright debug toggle short-circuits this to 0.0, so the
+        lighting pass renders the world at plain daylight everywhere
+        (overworld night and dungeon/deep included). Render-only: it never
+        feeds spawn suppression or any other gameplay check."""
+        debug = getattr(self, "debug", None)
+        if debug is not None and getattr(debug, "full_bright", False):
+            return 0.0
         return DayNightClock.night_alpha(playtime, is_underground=is_underground)
 
     def _night_vision_light(self) -> list:
