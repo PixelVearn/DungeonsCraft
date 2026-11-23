@@ -11374,13 +11374,22 @@ class GamePanel:
 
     def _projectile_colliders(self, r) -> list:
         """The rects under `r` that stop an arrow / egg: only walls, doors and trees (see
-        ranged.arrow_blocks). Chests, stations, fences, beds ... are flown over."""
+        ranged.arrow_blocks). Chests, stations, fences, beds ... are flown over. A tree is only its
+        small TRUNK in the middle of the tile, so an arrow past its edges or corners goes on."""
         w = self.world
         ts = w.tile_size
         out = []
         for ty in range(max(0, r.top // ts), min(w.h - 1, (r.bottom - 1) // ts) + 1):
             for tx in range(max(0, r.left // ts), min(w.w - 1, (r.right - 1) // ts) + 1):
-                if ranged.arrow_blocks(w.rows[ty][tx], w.objects.get((tx, ty))):
+                ch, obj = w.rows[ty][tx], w.objects.get((tx, ty))
+                if not ranged.arrow_blocks(ch, obj):
+                    continue
+                if obj in ranged.ARROW_TREE_OBJECTS and ch not in ranged.ARROW_BLOCK_TILES:
+                    left, top, side = ranged.tree_trunk_box(tx, ty, ts)     # only the trunk, mid-tile
+                    trunk = pygame.Rect(left, top, side, side)
+                    if trunk.colliderect(r):
+                        out.append(trunk)
+                else:
                     out.append(pygame.Rect(tx * ts, ty * ts, ts, ts))
         return out
 

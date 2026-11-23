@@ -58,6 +58,20 @@ ARROW_BLOCK_OBJECTS = frozenset({
 })
 
 
+# A tree only stops an arrow that goes through its TRUNK -- a small square in the middle of the
+# tree's tile. An arrow passing the edges or corners of the tile flies on by.
+ARROW_TREE_OBJECTS = frozenset({"T"})
+ARROW_TREE_HIT_TILES = 0.36       # side of the trunk's hit area, as a fraction of a tile
+
+
+def tree_trunk_box(tx: int, ty: int, tile_size: int) -> tuple[int, int, int]:
+    """(left, top, side) in pixels of the centred trunk hit area of the tree on cell (tx, ty)."""
+    side = max(2, int(tile_size * ARROW_TREE_HIT_TILES)) // 2 * 2     # even, so it centres exactly
+    left = tx * tile_size + (tile_size - side) // 2
+    top = ty * tile_size + (tile_size - side) // 2
+    return left, top, side
+
+
 def arrow_blocks(tile_char, object_symbol) -> bool:
     """Does the map tile `tile_char` / the placed object `object_symbol` on a cell stop an arrow?"""
     return tile_char in ARROW_BLOCK_TILES or object_symbol in ARROW_BLOCK_OBJECTS
