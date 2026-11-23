@@ -670,22 +670,23 @@ CRAFTING_RECIPES_ANVIL: list[Recipe] = [
         ["stick"],
         ["stick"],
     )),
+    # Armor sets: every piece takes one leather lining in its empty center slot.
     Recipe("iron_helmet", 1, _r(
         ["iron_ingot", "iron_ingot", "iron_ingot"],
-        ["iron_ingot", None,         "iron_ingot"],
+        ["iron_ingot", "leather",    "iron_ingot"],
     )),
     Recipe("iron_chestplate", 1, _r(
-        ["iron_ingot", None,         "iron_ingot"],
+        ["iron_ingot", "leather",    "iron_ingot"],
         ["iron_ingot", "iron_ingot", "iron_ingot"],
         ["iron_ingot", "iron_ingot", "iron_ingot"],
     )),
     Recipe("iron_leggings", 1, _r(
         ["iron_ingot", "iron_ingot", "iron_ingot"],
-        ["iron_ingot", None,         "iron_ingot"],
+        ["iron_ingot", "leather",    "iron_ingot"],
         ["iron_ingot", None,         "iron_ingot"],
     )),
     Recipe("iron_boots", 1, _r(
-        ["iron_ingot", None,         "iron_ingot"],
+        ["iron_ingot", "leather",    "iron_ingot"],
         ["iron_ingot", None,         "iron_ingot"],
     )),
     Recipe("dungeon_door", 1, _r(
@@ -747,20 +748,20 @@ CRAFTING_RECIPES_ANVIL: list[Recipe] = [
     )),
     Recipe("gold_helmet", 1, _r(
         ["gold_ingot", "gold_ingot", "gold_ingot"],
-        ["gold_ingot", None,         "gold_ingot"],
+        ["gold_ingot", "leather",    "gold_ingot"],
     )),
     Recipe("gold_chestplate", 1, _r(
-        ["gold_ingot", None,         "gold_ingot"],
+        ["gold_ingot", "leather",    "gold_ingot"],
         ["gold_ingot", "gold_ingot", "gold_ingot"],
         ["gold_ingot", "gold_ingot", "gold_ingot"],
     )),
     Recipe("gold_leggings", 1, _r(
         ["gold_ingot", "gold_ingot", "gold_ingot"],
-        ["gold_ingot", None,         "gold_ingot"],
+        ["gold_ingot", "leather",    "gold_ingot"],
         ["gold_ingot", None,         "gold_ingot"],
     )),
     Recipe("gold_boots", 1, _r(
-        ["gold_ingot", None,         "gold_ingot"],
+        ["gold_ingot", "leather",    "gold_ingot"],
         ["gold_ingot", None,         "gold_ingot"],
     )),
 ]
