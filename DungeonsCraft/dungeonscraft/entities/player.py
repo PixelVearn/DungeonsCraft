@@ -274,6 +274,7 @@ class Player(LivingEntity):
 
         self._anim_t = 0.0
         self._anim_i = 0
+        self.walking = False        # True only on frames the player REALLY moved (drives the bow walk frames)
 
         # Death animation (see start_death). When HP hits 0 the 4 death
         # frames play, then the sprite fades out with the same alpha fade the
@@ -485,6 +486,17 @@ class Player(LivingEntity):
             d: load_frames(self.assets_dir / "bow", "bow_" + d + "{}.png", range(1, 6), self.scale)
             for d in ("up", "down", "left", "right")
         }
+        # Walking with the bow: bowwalk_ready_<dir>1..3 = bow held, no arrow nocked;
+        # bowwalk_loaded_<dir>1..3 = arrow nocked and pulled back. Same 3-frame walk cycle as
+        # the normal walk frames (driven by _anim_i).
+        self.bow_walk_frames = {
+            kind: {
+                d: load_frames(self.assets_dir / "bow", "bowwalk_" + kind + "_" + d + "{}.png",
+                               range(1, 4), self.scale)
+                for d in ("up", "down", "left", "right")
+            }
+            for kind in ("ready", "loaded")
+        }
 
     def _on_rescale(self, new_tile_size: int, new_scale: int, ratio: float) -> None:
         hb_w, hb_h = hitbox_size((0.45, 0.30), new_tile_size, new_scale)   # same physical size at every scale
@@ -518,8 +530,6 @@ class Player(LivingEntity):
     def current_image(self):
         if self.dying:
             return self._death_image()
-        if self.bow_dir is not None and not self.sleeping:
-            return self.bow_frames[self.bow_dir][max(0, min(4, self.bow_frame))]
         if self.attacking:
             return self._active_attack_frames()[self.attack_dir][self._attack_i]
         if self.placing:
@@ -529,7 +539,29 @@ class Player(LivingEntity):
         if hurt is not None and not self.sleeping:
             # the recoil art leans to the right; mirror it when facing left (like the death frames)
             return pygame.transform.flip(hurt, True, False) if self.direction == "left" else hurt
+        if self._bow_pose_active():
+            return self._bow_image()
         return self.frames[self.direction][self._anim_i]
+
+    def _bow_pose_active(self) -> bool:
+        """Is the bow pose what is drawn right now? (A swing, placing, a hit flinch, sleeping and
+        dying all take priority over it.)"""
+        if self.bow_dir is None or self.sleeping or self.dying or self.attacking or self.placing:
+            return False
+        return hurt_anim.hurt_frame(self.death_frames, self.HURT_FRAMES, self._hurt_start_ms,
+                                    self.HURT_ANIM_S) is None
+
+    def _bow_image(self):
+        """The bow sprite for the current state: while the player is really walking it is the
+        bow WALK cycle -- 'ready' (bow held, no arrow) until the bow starts to be drawn, 'loaded'
+        (arrow nocked) while it is drawn; standing still it is the idle / draw frame
+        (bow_<dir>1..4), and the release frame (bow_<dir>5) always shows as it is."""
+        d, f = self.bow_dir, max(0, min(4, self.bow_frame))
+        if self.walking and f <= 3:
+            kind = "loaded" if f >= 1 else "ready"
+            frames = self.bow_walk_frames[kind][d]
+            return frames[self._anim_i % len(frames)]
+        return self.bow_frames[d][f]
 
     def is_alive(self):
         return self.hp > 0
@@ -684,7 +716,7 @@ class Player(LivingEntity):
         # Placing reuses empty-hand frames, which are 16x16 like the walk
         # frames, so it never hits the width-mismatch branch below — but it
         # still needs a direction to anchor against, so treat it like attacking.
-        bow_pose = self.bow_dir is not None and not self.sleeping and not self.dying
+        bow_pose = self._bow_pose_active()
         anchored = self.attacking or self.placing or bow_pose
         pose_dir = self.bow_dir if bow_pose else self.attack_dir
         base_dir = pose_dir if anchored else self.direction
@@ -990,6 +1022,7 @@ class Player(LivingEntity):
         # SOURCES of the same kind of rect.
         if self.dying:
             return   # death animation is driven by update_death(), not by controls
+        self.walking = False        # set again below if we really move this frame
         self._tick_energy(dt)
         if self._protect_t > 0:
             self._protect_t = max(0.0, self._protect_t - dt)
@@ -1093,6 +1126,7 @@ class Player(LivingEntity):
                 self._anim_t = 0.0
                 self._anim_i = 0
             else:
+                self.walking = True
                 frame_interval = 0.12 / (1.5 if run else 1.0) / self.swim_mult   # slower strokes in water
                 self._anim_t += dt
                 if self._anim_t >= frame_interval:

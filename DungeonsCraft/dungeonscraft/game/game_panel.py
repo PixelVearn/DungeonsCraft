@@ -11248,12 +11248,14 @@ class GamePanel:
         b["release_t"] = 0.0
         self._bow_clear_pose()
 
-    def _bow_set_pose(self, aim: float, frame: int) -> None:
+    def _bow_set_pose(self, aim: float, frame: int, slow: bool = True) -> None:
+        """Show the bow: frame 0..3 = drawing (4 = released). `slow` = walking is slowed (only
+        while the bow is actually drawn; holding it ready costs no speed)."""
         p = self.player
         p.bow_dir = combat.facing_from_angle(aim, p.bow_dir or p.direction, 1.2)   # hysteresis: no flicker on a diagonal
         p.direction = p.bow_dir
         p.bow_frame = frame
-        p.bow_move_mult = ranged.DRAW_MOVE_MULT
+        p.bow_move_mult = ranged.DRAW_MOVE_MULT if slow else 1.0
 
     def _bow_update(self, dt: float, pressed: bool) -> bool:
         """Run the bow's draw / release state machine for this frame. `pressed` = the attack
@@ -11271,16 +11273,15 @@ class GamePanel:
 
         if b["release_t"] > 0.0:                         # the "string let go" frame runs out
             b["release_t"] -= dt
-            if b["release_t"] <= 0.0:
-                self._bow_clear_pose()
-        elif not b["drawing"] and p.bow_dir is not None:  # a pose nobody is driving (respawn ...)
-            self._bow_clear_pose()
 
         if b["drawing"] and (p.attacking or self._arrow_count() <= 0):
             self._bow_cancel()                            # ran out of arrows while drawing
 
         aim = self._player_aim_angle()
         if not b["drawing"]:
+            if b["release_t"] <= 0.0:
+                # Bow in hand but not drawn: the "ready" pose (bow idle / bowwalk_ready_* when moving).
+                self._bow_set_pose(aim, 0, slow=False)
             if pressed and b["cd"] <= 0.0 and b["release_t"] <= 0.0 and not p.attacking and not p.placing:
                 if self._arrow_count() > 0:
                     b["drawing"] = True
