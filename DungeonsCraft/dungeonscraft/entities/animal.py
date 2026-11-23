@@ -38,6 +38,8 @@ class Animal(LivingEntity):
     IDLE_SOUND_MAX_S: float = 20.0
 
     entity_kind: str = "animal"
+    # The item that lures this animal and puts it in love (animal_breeding.py).
+    BREED_FOOD: str = "wheat"
     # Which voice game_panel/sound_manager use for this animal ("sheep" / "cow").
     SOUND_KIND: str = "sheep"
 

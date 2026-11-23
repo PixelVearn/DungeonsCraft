@@ -424,7 +424,8 @@ def mining_speed_multiplier(target_kind: str, held_tool_type: str | None,
 # smaller HP-pool numbers the way combat damage needed rescaling for —
 # a 250-use iron pickaxe feels right regardless of how much damage a
 # single swing happens to deal elsewhere.
-TOOL_DURABILITY: dict[str, int] = {"wood": 59, "gold": 32, "stone": 131, "iron": 250}
+TOOL_DURABILITY: dict[str, int] = {"wood": 59, "gold": 32, "stone": 131, "iron": 250,
+                                   "bow": 250}   # the bow: arrows shot before it breaks
 
 # Held-torch "durability" — burns down only while EQUIPPED IN THE
 # OFF-HAND SLOT specifically (see game_panel._active_light_sources,
@@ -591,7 +592,7 @@ BREAKABLE_HP: dict[str, int] = {
     "bed": 1,
     "table": 6,   # plain village furniture table
     "sign": 1,   # single hit, same as torch/lever — a thin wooden board
-    "cobweb": 2,   # two swings; not tool-gated, drops itself (re-placeable)
+    "cobweb": 2,   # two swings; not tool-gated. Drops STRING; only an iron sword keeps the web intact
     "door": 6,
     "dungeon_door": 30,
     "floor_wood": 6,
@@ -602,6 +603,23 @@ BREAKABLE_HP: dict[str, int] = {
     "floor_farmland": 1,
     "floor_dirt": 4,
 }
+
+# ── Cobweb -> string ────────────────────────────────────────────────────────
+# Cutting a cobweb down gives STRING, not the web itself -- unless it is cut with an IRON SWORD,
+# which takes it down cleanly and hands back the cobweb item (so it can be re-placed). Water
+# washing a web away is not an iron sword either, so that gives string too. (Minecraft's version
+# of this is shears / Silk Touch; this game has neither, so the iron sword stands in.)
+STRING_PER_COBWEB = 2                       # strings one broken web falls apart into
+COBWEB_CLEAN_TOOLS = frozenset({"iron_sword"})
+
+
+def cobweb_drop(tool_name: str | None) -> tuple[str, int]:
+    """(item_name, count) a cobweb gives when it is broken while `tool_name` is in hand
+    (None / any non-tool = hands, a flowing liquid ...)."""
+    if tool_name in COBWEB_CLEAN_TOOLS:
+        return ("cobweb", 1)
+    return ("string", STRING_PER_COBWEB)
+
 
 # What you get when the object finally breaks — (item_name, count).
 # These item names double as the "placeable block" names used by the
@@ -640,7 +658,7 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "bed": ("bed", 1),
     "table": ("table", 1),   # furniture: drops itself so it can be re-placed (NOT a crafting table)
     "sign": ("sign", 1),
-    "cobweb": ("cobweb", 1),
+    "cobweb": ("string", STRING_PER_COBWEB),   # default; an iron sword keeps the web (cobweb_drop)
     "door": ("door", 1),
     "dungeon_door": ("dungeon_door", 1),
     "floor_wood": ("wood_floor", 1),

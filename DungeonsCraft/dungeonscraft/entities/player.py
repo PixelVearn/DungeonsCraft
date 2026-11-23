@@ -264,6 +264,14 @@ class Player(LivingEntity):
         self._place_i = 0
         self.place_anim_time = 0.08  # per-frame seconds, slightly snappier than attack
 
+        # Bow pose (see gameplay/ranged.py; GamePanel drives it). While `bow_dir` is set the
+        # player is drawn with the art of bow/bow_<bow_dir><bow_frame + 1>.png instead of the
+        # walk / swing frame: frames 0..3 = drawing the bow, 4 = string let go. The art only has
+        # the 4 facings -- the ARROW still leaves at the exact aim angle (360 degrees).
+        self.bow_dir: str | None = None
+        self.bow_frame = 0
+        self.bow_move_mult = 1.0        # walking-speed factor while the bow is drawn
+
         self._anim_t = 0.0
         self._anim_i = 0
 
@@ -471,6 +479,13 @@ class Player(LivingEntity):
         self.death_frames = load_frames(self.assets_dir / "death", "mainchar_death{}.png",
                                         range(1, 5), self.scale)
 
+        # Bow poses: assets/player/bow/bow_<dir>1..5.png (up / down are 16x32, left / right 32x16:
+        # the player's body plus the bow and the arrow being drawn).
+        self.bow_frames = {
+            d: load_frames(self.assets_dir / "bow", "bow_" + d + "{}.png", range(1, 6), self.scale)
+            for d in ("up", "down", "left", "right")
+        }
+
     def _on_rescale(self, new_tile_size: int, new_scale: int, ratio: float) -> None:
         hb_w, hb_h = hitbox_size((0.45, 0.30), new_tile_size, new_scale)   # same physical size at every scale
         self.rect.width = hb_w
@@ -503,6 +518,8 @@ class Player(LivingEntity):
     def current_image(self):
         if self.dying:
             return self._death_image()
+        if self.bow_dir is not None and not self.sleeping:
+            return self.bow_frames[self.bow_dir][max(0, min(4, self.bow_frame))]
         if self.attacking:
             return self._active_attack_frames()[self.attack_dir][self._attack_i]
         if self.placing:
@@ -667,8 +684,10 @@ class Player(LivingEntity):
         # Placing reuses empty-hand frames, which are 16x16 like the walk
         # frames, so it never hits the width-mismatch branch below — but it
         # still needs a direction to anchor against, so treat it like attacking.
-        anchored = self.attacking or self.placing
-        base_dir = self.attack_dir if anchored else self.direction
+        bow_pose = self.bow_dir is not None and not self.sleeping and not self.dying
+        anchored = self.attacking or self.placing or bow_pose
+        pose_dir = self.bow_dir if bow_pose else self.attack_dir
+        base_dir = pose_dir if anchored else self.direction
         normal_w = self.frames[base_dir][0].get_width()
         normal_h = self.frames[base_dir][0].get_height()
 
@@ -677,10 +696,10 @@ class Player(LivingEntity):
 
         if anchored and img.get_width() != normal_w:
             # Right-attack sprites extend to the right: keep their left edge fixed.
-            if self.attack_dir == "right":
+            if pose_dir == "right":
                 x = normal_x
             # Left-attack sprites extend to the left: keep their right edge fixed.
-            elif self.attack_dir == "left":
+            elif pose_dir == "left":
                 x = normal_x + normal_w - img.get_width()
             else:
                 x = self.rect.centerx - img.get_width() // 2
@@ -691,7 +710,7 @@ class Player(LivingEntity):
         # But if an attack frame is taller (ex: extra pixels below the feet on down-attack),
         # aligning to the attack bottom can make the body appear to "step".
         # So for down-attacks with different height, anchor using the normal (walk) height.
-        if anchored and self.attack_dir == "down" and img.get_height() != normal_h:
+        if anchored and pose_dir == "down" and img.get_height() != normal_h:
             y = self.rect.bottom - normal_h
         else:
             y = self.rect.bottom - img.get_height()
@@ -1054,7 +1073,8 @@ class Player(LivingEntity):
         if moving:
             move = move.normalize()
             speed = (self.speed * getattr(self, "speed_mult", 1.0) * (1.5 if run else 1.0)
-                     * self.swim_mult)          # slower while swimming (swim.py)
+                     * self.swim_mult           # slower while swimming (swim.py)
+                     * self.bow_move_mult)      # ... and while a bow is drawn
 
             delta = move * speed * dt
 

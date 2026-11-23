@@ -43,6 +43,16 @@ class SoundManager:
         # play_cow_hurt, or play_animal_idle / play_animal_hurt to pick by animal kind).
         self.sfx_cow_idle = self._load_sound("cow_moo1.wav")
         self.sfx_cow_hurt = self._load_sound("cow_hurt1.wav")
+        # Chicken: same one-shot, per-play-volume handling as sheep / cow. It has three calm
+        # clucks (one is picked at random each time) and a hurt sound; the egg "plop" is a world
+        # sound (SPATIAL_PROFILES["egg_plop"]) and is NOT in the _set_sfx_volume list either.
+        self.sfx_chicken_idle = [s for s in (self._load_sound(f"chicken_calm_#{i}.wav")
+                                             for i in (1, 2, 3)) if s is not None]
+        self.sfx_chicken_hurt = self._load_sound("chicken_hurt.wav")
+        self.sfx_egg_plop = self._load_sound("plop_#1.wav")
+        # Bow: the shot is the player's own sound, so it uses the global sfx volume (it IS in
+        # the _set_sfx_volume list below), like the sword swing.
+        self.sfx_bow_shoot = self._load_sound("Bow_shoot.wav")
         # Bell: per-play volume too (it depends on where the listener is
         # relative to the village the bell belongs to) -- see play_bell.
         self.sfx_bell = self._load_sound("bell_1_like_M.wav")
@@ -200,7 +210,8 @@ class SoundManager:
                   self.sfx_door, self.sfx_fanfare, self.sfx_break, self.sfx_place,
                   self.sfx_drink, self.sfx_open_inv, self.sfx_item_break,
                   self.sfx_splash, self.sfx_lava_pop, self.sfx_lava_hiss,
-                  self.sfx_lava_burn, self.sfx_lava_bucket, *self.sfx_lava_bubbles]
+                  self.sfx_lava_burn, self.sfx_lava_bucket, *self.sfx_lava_bubbles,
+                  self.sfx_bow_shoot]
         for s in sounds:
             if s:
                 try: s.set_volume(v)
@@ -246,6 +257,7 @@ class SoundManager:
         "door":  ("sfx_door",       2.0, 12.0),   # door opening / closing
         "break": ("sfx_break",      2.0, 14.0),
         "place": ("sfx_place",      2.0, 14.0),
+        "egg_plop": ("sfx_egg_plop", 1.5, 9.0),   # a chicken laying an egg
         "chest": ("sfx_treasure",   2.0, 12.0),
         "pickup": ("sfx_pickup",    2.0, 10.0),
         "lava_pop":  ("sfx_lava_bubbles", 1.5, 9.0),    # a bubble bursting on a lava pool
@@ -578,17 +590,38 @@ class SoundManager:
                                         self.COW_FULL_VOLUME_TILES,
                                         self.COW_MAX_RANGE_TILES, dx_tiles)
 
+    CHICKEN_FULL_VOLUME_TILES = 1.5
+    CHICKEN_MAX_RANGE_TILES   = 9.0    # a cluck is small: it does not carry far
+
+    def play_chicken_idle(self, distance_tiles: float, dx_tiles: float = 0.0):
+        """A chicken's ambient cluck (one of the three calm clips, at random)."""
+        if not self.sfx_chicken_idle:
+            return
+        self._play_one_shot_positional(random.choice(self.sfx_chicken_idle), distance_tiles,
+                                        self.CHICKEN_FULL_VOLUME_TILES,
+                                        self.CHICKEN_MAX_RANGE_TILES, dx_tiles)
+
+    def play_chicken_hurt(self, distance_tiles: float, dx_tiles: float = 0.0):
+        """A chicken's squawk when hit."""
+        self._play_one_shot_positional(self.sfx_chicken_hurt, distance_tiles,
+                                        self.CHICKEN_FULL_VOLUME_TILES,
+                                        self.CHICKEN_MAX_RANGE_TILES, dx_tiles)
+
     def play_animal_idle(self, kind: str, distance_tiles: float, dx_tiles: float = 0.0):
-        """Idle sound of a passive animal by its SOUND_KIND ('sheep' / 'cow')."""
+        """Idle sound of a passive animal by its SOUND_KIND ('sheep' / 'cow' / 'chicken')."""
         if kind == "cow":
             self.play_cow_idle(distance_tiles, dx_tiles)
+        elif kind == "chicken":
+            self.play_chicken_idle(distance_tiles, dx_tiles)
         else:
             self.play_sheep_idle(distance_tiles, dx_tiles)
 
     def play_animal_hurt(self, kind: str, distance_tiles: float, dx_tiles: float = 0.0):
-        """Hurt sound of a passive animal by its SOUND_KIND ('sheep' / 'cow')."""
+        """Hurt sound of a passive animal by its SOUND_KIND ('sheep' / 'cow' / 'chicken')."""
         if kind == "cow":
             self.play_cow_hurt(distance_tiles, dx_tiles)
+        elif kind == "chicken":
+            self.play_chicken_hurt(distance_tiles, dx_tiles)
         else:
             self.play_sheep_hurt(distance_tiles, dx_tiles)
 
@@ -618,6 +651,12 @@ class SoundManager:
     # ------------------------------------------------------------------
     # SFX helpers (unchanged)
     # ------------------------------------------------------------------
+
+    def play_bow_shoot(self):
+        """The player releasing an arrow."""
+        if self.sfx_bow_shoot is not None:
+            try: self.sfx_bow_shoot.play()
+            except Exception: pass
 
     def play_swing(self):
         if self.sfx_swing is not None:

@@ -342,6 +342,22 @@ class InputManager:
 
     # ── Consume flags (read once then clear) ──────────────────────────
 
+    def attack_held(self) -> bool:
+        """Is the attack button (LMB, or whatever key it is rebound to) held down RIGHT NOW?
+        Polled, not event-driven, so it can never get stuck "down" after a missed button-up.
+        The bow uses it: hold to draw, let go to shoot."""
+        b = self.bindings.get("attack")
+        try:
+            if isinstance(b, str) and b.startswith("mouse_"):
+                idx = int(b.split("_", 1)[1]) - 1
+                buttons = pygame.mouse.get_pressed(num_buttons=5)
+                return 0 <= idx < len(buttons) and bool(buttons[idx])
+            if b is not None:
+                return bool(pygame.key.get_pressed()[b])
+        except Exception:
+            pass
+        return False
+
     def consume_attack(self) -> bool:
         v = self._attack_pressed
         self._attack_pressed = False

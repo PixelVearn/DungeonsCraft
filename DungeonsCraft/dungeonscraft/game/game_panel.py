@@ -22,7 +22,7 @@ from dungeonscraft.world.object_registry import ObjectRegistry, RAIL_SYMBOLS
 from dungeonscraft.world.breakables import (break_kind_for_symbol, BREAKABLE_HP, BREAK_DROPS,
                         is_ore_kind, can_mine_ore, is_station_kind, can_break_station,
                         is_floor_kind, can_dig_floor, is_wall_kind, can_break_wall,
-                        mining_speed_multiplier, TOOL_DURABILITY,
+                        mining_speed_multiplier, TOOL_DURABILITY, cobweb_drop,
                         HELD_TORCH_DURATION_SECONDS, BREAK_PROGRESS_RESET_MS)
 from dungeonscraft.rendering.particles import ParticleSystem, FireParticleSystem
 from dungeonscraft.world.plants import (is_plant_item, can_plant, PLANT_ITEM_TO_SYMBOL,
@@ -55,7 +55,9 @@ from dungeonscraft.world import wheat_look
 from dungeonscraft.world import composting
 from dungeonscraft.liquids import fragile as lava_fragile   # which objects water / lava wipe away
 from dungeonscraft.gameplay import crafting
-from dungeonscraft.gameplay import animal_breeding   # wheat magnet + sheep / cow breeding
+from dungeonscraft.gameplay import animal_breeding   # wheat magnet + sheep / cow / chicken breeding
+from dungeonscraft.gameplay import ranged             # bow + thrown egg rules (see gameplay/ranged.py)
+from dungeonscraft.entities.projectile import Projectile   # arrows and thrown eggs in flight
 from dungeonscraft.entities import pathfinding
 from dungeonscraft.gameplay import slot_rules
 
@@ -730,6 +732,11 @@ class GamePanel:
         self.player = None
         self.monsters = []
         self.sheep = []
+        # Arrows / thrown eggs in flight (entities/projectile.py) and the bow's state machine.
+        self.projectiles: list = []
+        self._proj_scope = None            # (world id, depth) the projectiles belong to
+        self._bow = {"drawing": False, "t": 0.0, "release_t": 0.0, "cd": 0.0, "no_arrow_msg_t": 0.0}
+        self._egg_throw_cd = 0.0
         self._world_monsters: dict[tuple[int,int], list] = {}
         self._spawned_chunks: set[tuple[int,int]] = set()
         # Depth-scoped monster spawn tracking for dungeon levels
@@ -1265,6 +1272,9 @@ class GamePanel:
             if not s.is_dead():
                 s.rescale(new_tile_size, new_scale)
         self.item_drops.rescale_positions(ratio, new_tile_size, new_scale)
+        for _pr in self.projectiles:
+            _pr.rescale(ratio, new_tile_size)
+        self._proj_img_cache = {}
 
         # ── Now swap in the new scale itself ──────────────────────
         self.display_scale = new_scale
@@ -2894,6 +2904,7 @@ class GamePanel:
         if self.world is None or self.player is None:
             return
 
+        self.projectiles.clear()          # the grid is moving under them: nothing in flight survives
         r   = self._viewport_r
         IW  = self._viewport_iw
         IH  = self._viewport_ih
@@ -3260,6 +3271,7 @@ class GamePanel:
 
         self.monsters = safe_monsters
         self.sheep = []
+        self.projectiles = []
         self._monster_drop_done = set()
         self._sheep_drop_done = set()
         self.game_over = False
@@ -3842,6 +3854,10 @@ class GamePanel:
                 # count gets special-cased right here at the call site
                 # instead of changing the shared table for everyone.
                 item_count = random.randint(1, 3)
+            elif kind == "cobweb":
+                # Cut down by hand / any tool it falls apart into STRING; only an IRON SWORD takes
+                # it down whole and gives the cobweb back (see breakables.cobweb_drop).
+                item_name, item_count = cobweb_drop(self._held_item_name())
             # Same restoration as the wall-mounted branch earlier in
             # this method, for a free-standing torch — see
             # _placed_torch_seconds_remaining's own comment in __init__.
@@ -4149,6 +4165,8 @@ class GamePanel:
         know which of the two systems a given item belongs to."""
         if not item_name:
             return None
+        if item_name == crafting.BOW:
+            return "bow"                  # the bow wears out per arrow shot (TOOL_DURABILITY["bow"])
         for suffix in ("_sword", "_axe", "_pickaxe", "_shovel", "_hoe"):
             if item_name.endswith(suffix):
                 return item_name[: -len(suffix)]
@@ -4370,6 +4388,10 @@ class GamePanel:
             dmg = self.OTHER_TOOL_DAMAGE.get(tier, self.UNARMED_DAMAGE)
             lines.append(f"Attack Damage: {dmg}")
             lines.append(f"Attack Speed: {1 / self.OTHER_TOOL_ATTACK_COOLDOWN:.1f}/s")
+
+        if item_name == crafting.BOW:
+            lines.append(f"Arrow Damage: 1-{ranged.ARROW_DAMAGE_MAX} (by draw)")
+            tool_type = "bow"                 # so the durability line below is shown for it too
 
         if tool_type is not None and tier is not None:
             max_uses = TOOL_DURABILITY.get(tier)
@@ -5236,6 +5258,8 @@ class GamePanel:
             self._eat_soup(name)
         elif name == "bone_meal":
             self._use_bone_meal()
+        elif name == "egg":
+            self._throw_egg()
         elif name and name.endswith("_hoe"):
             self._till_with_hoe()
         elif name and name.endswith("_shovel"):
@@ -6041,7 +6065,8 @@ class GamePanel:
     # ── Milk (see cow.py) ───────────────────────────────────────────────────────────────
 
     COW_MILK_REACH_TILES = 1.8     # how close (in tiles) you must stand to milk a cow
-    COW_SPAWN_CHANCE = 0.4         # share of new passive animals that are cows (the rest are sheep)
+    COW_SPAWN_CHANCE = 0.4         # share of the non-chicken animals that are cows (the rest are sheep)
+    CHICKEN_SPAWN_CHANCE = 0.25    # share of ALL new passive animals that are chickens
 
     def _clear_effects(self):
         """Remove EVERY active potion / soup effect at once (milk). The per-frame
@@ -6115,7 +6140,7 @@ class GamePanel:
         if a.leashed:
             if held == "bucket" and getattr(a, "SOUND_KIND", None) == "cow":
                 return False                              # milk it (see _try_milk_cow)
-            if held == animal_breeding.FOOD:
+            if animal_breeding.accepts(a, held):
                 return False                              # feed it (see _try_feed_animal)
             self._release_animal_lead(a)
             return True
@@ -6181,6 +6206,8 @@ class GamePanel:
         reach_px = animal_breeding.FEED_REACH_TILES * self.tile_size
         if pygame.Vector2(self.player.rect.center).distance_to(a.rect.center) > reach_px:
             return False
+        if not animal_breeding.accepts(a, self._held_item_name()):
+            return False                                # a cow does not eat seeds, a chicken not wheat
         result = animal_breeding.feed(a)
         if result is None:
             return False
@@ -8975,7 +9002,7 @@ class GamePanel:
         px, py = self.player.rect.center
         animal_dir = self.project_dir / "assets" / "animal"
         from dungeonscraft.entities.animal_registry import ANIMAL_CLASSES   # sheep + cows: same list, same spawner
-        Sheep, Cow = ANIMAL_CLASSES["sheep"], ANIMAL_CLASSES["cow"]
+        Sheep, Cow, Chicken = ANIMAL_CLASSES["sheep"], ANIMAL_CLASSES["cow"], ANIMAL_CLASSES["chicken"]
 
         for _ in range(self.SHEEP_SPAWN_ATTEMPTS_PER_WAVE):
             if len(self.sheep) >= self.SHEEP_SPAWN_POPULATION_CAP:
@@ -9001,7 +9028,10 @@ class GamePanel:
             if too_close:
                 continue
 
-            animal_cls = Cow if random.random() < self.COW_SPAWN_CHANCE else Sheep
+            if random.random() < self.CHICKEN_SPAWN_CHANCE:
+                animal_cls = Chicken
+            else:
+                animal_cls = Cow if random.random() < self.COW_SPAWN_CHANCE else Sheep
             s = animal_cls((cand_x, cand_y), ts, animal_dir, scale=self.display_scale)
             s._world_px = float(cand_x)
             s._world_py = float(cand_y)
@@ -11183,6 +11213,249 @@ class GamePanel:
                     self._spawn_item_drop(loot_name, loot_count, cx, cy)
             self._monster_drop_done.add(mid)
 
+    # ── Bow, arrows, thrown eggs and egg laying ───────────────────────────────────────────
+    # Rules and numbers: gameplay/ranged.py. Flight: entities/projectile.py. Hold the attack
+    # button with a bow selected to draw it (bow_<dir>1..4 frames), let go to shoot along the
+    # EXACT mouse angle (360 degrees); the bow art only has 4 facings, the arrow does not.
+
+    BOW_ARROW_MUZZLE_TILES = 0.45          # an arrow starts this far from the torso, along the aim
+    _FACING_ANGLE = {"right": 0.0, "down": math.pi / 2, "left": math.pi, "up": -math.pi / 2}
+
+    def _arrow_count(self) -> int:
+        return self.inv_system.count_item(crafting.ARROW)
+
+    def _player_aim_angle(self) -> float:
+        """The free-aim angle in radians (0 = right, pi/2 = down); the sprite's facing before the
+        mouse has ever been moved."""
+        p = self.player
+        if p.aim_angle is not None:
+            return p.aim_angle
+        return self._FACING_ANGLE.get(p.direction, math.pi / 2)
+
+    def _bow_clear_pose(self) -> None:
+        p = self.player
+        if p is not None:
+            p.bow_dir = None
+            p.bow_frame = 0
+            p.bow_move_mult = 1.0
+
+    def _bow_cancel(self) -> None:
+        """Lower the bow without shooting (slot changed, a screen opened, died, ...)."""
+        b = self._bow
+        b["drawing"] = False
+        b["t"] = 0.0
+        b["release_t"] = 0.0
+        self._bow_clear_pose()
+
+    def _bow_set_pose(self, aim: float, frame: int) -> None:
+        p = self.player
+        p.bow_dir = combat.facing_from_angle(aim, p.bow_dir or p.direction, 1.2)   # hysteresis: no flicker on a diagonal
+        p.direction = p.bow_dir
+        p.bow_frame = frame
+        p.bow_move_mult = ranged.DRAW_MOVE_MULT
+
+    def _bow_update(self, dt: float, pressed: bool) -> bool:
+        """Run the bow's draw / release state machine for this frame. `pressed` = the attack
+        button went down this frame. Returns True when a bow is in hand, i.e. the bow owns the
+        attack button and no melee swing may start."""
+        p, b = self.player, self._bow
+        for k in ("cd", "no_arrow_msg_t"):
+            if b[k] > 0.0:
+                b[k] = max(0.0, b[k] - dt)
+        holding_bow = (self._held_item_name() == crafting.BOW)
+        if not holding_bow or p.sleeping or p.dying:
+            if b["drawing"] or b["release_t"] > 0.0 or p.bow_dir is not None:
+                self._bow_cancel()
+            return False
+
+        if b["release_t"] > 0.0:                         # the "string let go" frame runs out
+            b["release_t"] -= dt
+            if b["release_t"] <= 0.0:
+                self._bow_clear_pose()
+        elif not b["drawing"] and p.bow_dir is not None:  # a pose nobody is driving (respawn ...)
+            self._bow_clear_pose()
+
+        if b["drawing"] and (p.attacking or self._arrow_count() <= 0):
+            self._bow_cancel()                            # ran out of arrows while drawing
+
+        aim = self._player_aim_angle()
+        if not b["drawing"]:
+            if pressed and b["cd"] <= 0.0 and b["release_t"] <= 0.0 and not p.attacking and not p.placing:
+                if self._arrow_count() > 0:
+                    b["drawing"] = True
+                    b["t"] = 0.0
+                    self._bow_set_pose(aim, 0)
+                elif b["no_arrow_msg_t"] <= 0.0:
+                    b["no_arrow_msg_t"] = 1.5
+                    self.villages._push_toast("No arrows!", (235, 200, 140), key="no_arrows")
+            return True
+
+        b["t"] += dt
+        self._bow_set_pose(aim, ranged.draw_frame_index(b["t"]))
+        if not self.input_manager.attack_held():
+            self._bow_release(aim)
+        return True
+
+    def _bow_release(self, aim: float) -> None:
+        """The button was let go: shoot if the bow was drawn long enough, else just lower it."""
+        p, b = self.player, self._bow
+        power = ranged.draw_power(b["t"])
+        b["drawing"] = False
+        b["t"] = 0.0
+        if power <= 0.0 or self.inv_system.remove_items_by_name(crafting.ARROW, 1) < 1:
+            self._bow_clear_pose()
+            return
+        self._fire_projectile("arrow", aim, power)
+        p.bow_frame = 4                                  # bow_<dir>5: the string let go
+        p.bow_move_mult = 1.0
+        b["release_t"] = ranged.RELEASE_ANIM_S
+        b["cd"] = ranged.COOLDOWN_S
+        self.sound.play_bow_shoot()
+        self._consume_tool_durability(self._selected_slot)
+
+    def _fire_projectile(self, kind: str, angle: float, power: float = 1.0) -> None:
+        """Launch an arrow / egg from the player's torso along `angle`."""
+        ts = self.tile_size
+        o = self.player.aim_origin
+        x = o.x + math.cos(angle) * ts * self.BOW_ARROW_MUZZLE_TILES
+        y = o.y + math.sin(angle) * ts * self.BOW_ARROW_MUZZLE_TILES
+        probe = pygame.Rect(0, 0, 4, 4)
+        probe.center = (int(x), int(y))
+        if self.world.colliders_for_rect(probe):         # standing against a wall: start inside the player
+            x, y = o.x, o.y
+        if kind == "arrow":
+            strength = 1.5 if "strength" in self._effects else 1.0
+            pr = Projectile("arrow", x, y, angle, ranged.arrow_speed_tiles(power) * ts,
+                            ranged.arrow_range_tiles(power) * ts, ts,
+                            damage=ranged.arrow_damage(power, strength), power=power)
+        else:
+            pr = Projectile("egg", x, y, angle, ranged.EGG_SPEED_TILES * ts,
+                            ranged.EGG_RANGE_TILES * ts, ts)
+        self.projectiles.append(pr)
+
+    def _throw_egg(self) -> None:
+        """RMB with an egg: throw it along the aim. It may hatch a chick where it lands."""
+        if self.player is None or self.player.sleeping or self._egg_throw_cd > 0.0:
+            return
+        self._remove_item_from_slot(self._selected_slot, 1)
+        self._fire_projectile("egg", self._player_aim_angle())
+        self._egg_throw_cd = ranged.EGG_THROW_COOLDOWN_S
+        self.player.start_placing()
+        self.sound.play_swing()
+
+    def _update_projectiles(self, dt: float) -> None:
+        if self.world is None:
+            return
+        if self._egg_throw_cd > 0.0:
+            self._egg_throw_cd = max(0.0, self._egg_throw_cd - dt)
+        scope = (id(self.world), self.current_depth)
+        if scope != self._proj_scope:                    # another level / world: nothing carries over
+            self._proj_scope = scope
+            self.projectiles.clear()
+            return
+        if not self.projectiles:
+            return
+        targets = [m for m in self.monsters if not m.is_dead()]
+        targets += [s for s in self.sheep if not s.is_dead()]
+        for pr in self.projectiles:
+            pr.update(dt, self.world.colliders_for_rect, targets)
+            if not pr.alive:
+                if pr.kind == "arrow":
+                    self._arrow_landed(pr)
+                else:
+                    self._egg_landed(pr)
+        self.projectiles = [pr for pr in self.projectiles if pr.alive]
+
+    def _arrow_landed(self, pr) -> None:
+        """An arrow stopped: damage what it hit (same rules as a sword blow), and maybe leave the
+        arrow on the ground to pick up again."""
+        x, y = pr.end_pos.x, pr.end_pos.y
+        t = pr.hit_target
+        if pr.end_reason == "hit" and t is not None:
+            push = combat.hit_push_direction(pr.pos, pr.angle, t.rect.center)
+            kb = (ranged.ARROW_KNOCKBACK, combat.MOB_KNOCKBACK[1])
+            if t in self.sheep:
+                if t.take_damage(pr.damage):
+                    t.apply_knockback(push, *kb)
+                    dist_tiles = math.hypot(t.rect.centerx - self.player.rect.centerx,
+                                            t.rect.centery - self.player.rect.centery) / self.tile_size
+                    self.sound.play_animal_hurt(
+                        t.SOUND_KIND, dist_tiles,
+                        (t.rect.centerx - self.player.rect.centerx) / self.tile_size)
+            elif t.take_damage(pr.damage, attacker=PLAYER_TARGET):
+                t.apply_knockback(push, *kb)
+                self.sound.play_at("hit", t.rect.centerx, t.rect.centery)
+            chance = ranged.ARROW_PICKUP_CHANCE_HIT
+        else:
+            if pr.end_reason == "wall":
+                self.sound.play_at("place", x, y)        # a dull thunk
+            chance = ranged.ARROW_PICKUP_CHANCE_WALL
+        if random.random() < chance:
+            self._spawn_item_drop("arrow", 1, x, y)
+
+    def _egg_landed(self, pr) -> None:
+        """A thrown egg broke: usually nothing, 1 time in 8 a baby chick (1 in 32 of those: four)."""
+        x = pr.end_pos.x - pr.dir.x * self.tile_size * 0.3     # a little back from the wall / target
+        y = pr.end_pos.y - pr.dir.y * self.tile_size * 0.3
+        self.particles.spawn_burst(x, y, "hit", 4)
+        for i in range(ranged.egg_hatch_count(random.random(), random.random())):
+            self._spawn_baby_chick(x + (i % 2) * 6 - 3, y + (i // 2) * 6 - 3)
+
+    def _spawn_baby_chick(self, x: float, y: float) -> None:
+        if len(self.sheep) >= animal_breeding.BREED_POPULATION_CAP:
+            return
+        from dungeonscraft.entities.animal_registry import ANIMAL_CLASSES
+        ts = self.tile_size
+        chick = ANIMAL_CLASSES["chicken"]((x - ts // 2, y - ts // 2), ts,
+                                          self.project_dir / "assets" / "animal",
+                                          scale=self.display_scale)
+        chick.make_baby(animal_breeding.BABY_GROW_S)
+        chick.rect.center = (int(x), int(y))
+        chick.pos.update(chick.rect.topleft)
+        chick._world_px, chick._world_py = float(chick.pos.x), float(chick.pos.y)
+        self.sheep.append(chick)
+
+    def _lay_egg(self, chicken) -> None:
+        """A chicken's egg timer ran out: an egg item drops at its feet and it goes "plop"."""
+        cx, cy = chicken.rect.center
+        self._spawn_item_drop("egg", 1, cx, cy)
+        self.sound.play_at("egg_plop", cx, cy)
+
+    def _projectile_image(self, pr):
+        """The sprite of a flying arrow (rotated at draw time) or egg, scaled to the tile size."""
+        cache = getattr(self, "_proj_img_cache", None)
+        if cache is None:
+            cache = self._proj_img_cache = {}
+        ts = self.tile_size
+        key = (pr.kind, ts)
+        img = cache.get(key)
+        if img is None:
+            if pr.kind == "arrow":
+                from dungeonscraft.core.image_loader import load_image
+                img = load_image(self.project_dir / "assets" / "player" / "bow" / "arrow_right.png",
+                                 (ts, ts))
+            else:
+                img = self.ui.get_world_item_icon("egg", max(8, int(ts * 0.4)))
+            cache[key] = img
+        return img
+
+    def _draw_projectiles(self) -> None:
+        if not self.projectiles:
+            return
+        off = self.camera.offset
+        ts = self.tile_size
+        for pr in self.projectiles:
+            img = self._projectile_image(pr)
+            if img is None:
+                continue
+            if pr.kind == "arrow":
+                img = pygame.transform.rotate(img, -math.degrees(pr.angle))   # screen y points down
+                cx = pr.pos.x - pr.dir.x * ts * 0.375      # pos is the TIP; the art's centre sits behind it
+                cy = pr.pos.y - pr.dir.y * ts * 0.375
+            else:
+                cx, cy = pr.pos.x, pr.pos.y
+            self.screen.blit(img, img.get_rect(center=(int(cx - off.x), int(cy - off.y))))
+
     def _try_spawn_sheep_drops(self):
         """
         Same fire-once-per-corpse pattern as _try_spawn_monster_drops
@@ -11205,7 +11478,11 @@ class GamePanel:
                 self._sheep_drop_done.add(sid)
                 continue
             cx, cy = s.rect.center
-            if getattr(s, "SOUND_KIND", "sheep") == "cow":
+            if getattr(s, "SOUND_KIND", "sheep") == "chicken":
+                # Feathers only (there is no chicken meat item). Minecraft drops 0-2; here always
+                # at least one, so a chicken is never killed for nothing.
+                self._spawn_item_drop("feather", random.randint(1, 2), cx, cy)
+            elif getattr(s, "SOUND_KIND", "sheep") == "cow":
                 self._spawn_item_drop("raw_beef", random.randint(1, 3), cx, cy)   # Minecraft: 1-3 beef
                 if random.random() < 0.7:
                     self._spawn_item_drop("leather", random.randint(1, 2), cx, cy)   # Minecraft: 0-2 leather
@@ -11589,6 +11866,10 @@ class GamePanel:
                 else:
                     self._drop_repeat_timer = 0.0
 
+            # A drawn bow is lowered (no shot) the moment a screen opens or the game stops.
+            if self._bow["drawing"] and (self.game_over or self.paused or self._any_inventory_panel_open()):
+                self._bow_cancel()
+
             if (not self.game_over and not self.paused and not self.inventory_open
                     and not self.chest_open and not self.crafting_table_open
                     and not self.anvil_open and not self.furnace_open
@@ -11669,7 +11950,10 @@ class GamePanel:
                 # isn't "RMB the bed to wake up" — see the interact
                 # block's own sleeping gate just below for the fuller
                 # explanation.
-                if self.input_manager.consume_attack() and not self.player.sleeping:
+                attack_pressed = self.input_manager.consume_attack()
+                if self.player and self._bow_update(dt, attack_pressed):
+                    pass        # a bow is in hand: the attack button draws / shoots it (no melee swing)
+                elif attack_pressed and not self.player.sleeping:
                     if self.player and self.player.start_attack():
                         self.sound.play_swing()
 
@@ -11735,8 +12019,8 @@ class GamePanel:
                         self.villages.interact(self.villages.hovered)
                     elif self._try_animal_lead():
                         pass     # RMB with a lead on a sheep / cow (or on one already leashed)
-                    elif self._held_item_name() == animal_breeding.FOOD and self._try_feed_animal():
-                        pass     # RMB with wheat on a sheep / cow: breed it (or speed up a baby)
+                    elif animal_breeding.is_food(self._held_item_name()) and self._try_feed_animal():
+                        pass     # RMB with wheat (or seeds, for chickens) on an animal: breed it (or speed up a baby)
                     elif self._held_item_name() == "bucket" and self._try_milk_cow():
                         pass     # RMB with an empty bucket on a cow: milked (see _try_milk_cow)
                     elif (target_symbol in composting.COMPOSTER_SYMBOLS
@@ -11898,8 +12182,7 @@ class GamePanel:
                 # Wheat magnet + mate-seeking: set where each animal wants to walk this frame.
                 animal_breeding.prepare(
                     self.sheep, self.player.rect.center,
-                    holding_food=(not self.player.sleeping
-                                  and self._held_item_name() == animal_breeding.FOOD),
+                    holding_food=(None if self.player.sleeping else self._held_item_name()),
                     ts=self.tile_size)
 
                 for s in self.sheep:
@@ -11918,6 +12201,10 @@ class GamePanel:
                         s._world_py += s.pos.y - old_py
                     if s.leashed and (s.lead_snapped or s.is_dying()):
                         self._release_animal_lead(s, snapped=s.lead_snapped)
+                    if getattr(s, "wants_to_lay", False):       # a chicken's egg timer ran out
+                        s.wants_to_lay = False
+                        if not s.is_dying():
+                            self._lay_egg(s)
                     if s.wants_idle_sound:
                         s.wants_idle_sound = False
                         dist_tiles = math.hypot(s.rect.centerx - self.player.rect.centerx,
@@ -11925,6 +12212,8 @@ class GamePanel:
                         self.sound.play_animal_idle(
                             s.SOUND_KIND, dist_tiles,
                             (s.rect.centerx - self.player.rect.centerx) / self.tile_size)
+
+                self._update_projectiles(dt)        # arrows / thrown eggs in flight
 
                 # Breeding: in-love pairs that met make a baby (and hearts drift off the lovers).
                 for parent_a, parent_b in animal_breeding.resolve(
@@ -12386,6 +12675,7 @@ class GamePanel:
             s.draw(self.screen, self.camera.offset)
         self._draw_animal_leads()
         self._draw_player_sprite()
+        self._draw_projectiles()
         self._draw_player_swing_fx()
         self._draw_wheat_cover()
         self.particles.draw(self.screen, int(self.camera.offset.x), int(self.camera.offset.y))

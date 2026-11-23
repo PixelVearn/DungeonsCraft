@@ -65,6 +65,11 @@ _ALL_TOOL_NAMES: frozenset[str] = frozenset(
     for tier in tiers
 )
 
+# Ranged weapon (see gameplay/ranged.py): the bow is a non-stacking, wearing-out item; arrows are
+# its ammunition and stack to 64 like everything else.
+BOW = "bow"
+ARROW = "arrow"
+
 DEFAULT_STACK_LIMIT   = 64
 NON_STACKABLE_LIMIT    = 1
 
@@ -102,6 +107,8 @@ def stack_limit_for(item_name: str) -> int:
         return 16                       # Minecraft: empty buckets stack to 16
     if item_name in SOUP_ITEMS:
         return NON_STACKABLE_LIMIT      # Minecraft: stews never stack
+    if item_name == BOW:
+        return NON_STACKABLE_LIMIT      # a bow wears out like a tool, so it never stacks
     return DEFAULT_STACK_LIMIT
 
 
@@ -731,6 +738,15 @@ CRAFTING_RECIPES_ANVIL: list[Recipe] = [
         [None,         "iron_ingot", None],
     )),
 
+    # Arrow — an iron ingot for the head, a stick for the shaft and a feather to fly straight:
+    # 1 ingot makes 4 arrows (Minecraft's flint-arrow ratio). It has iron in it, so like the
+    # bucket it is forged at the ANVIL, never at a bare table.
+    Recipe("arrow", 4, _r(
+        ["iron_ingot"],
+        ["stick"],
+        ["feather"],
+    )),
+
     # Bell — gold-heavy, so (like the gold gear) it needs the anvil. Real
     # Minecraft's shape: 3 sticks across the top, then a gold "dome"
     # (3 ingots) over a single gold ingot clapper.
@@ -780,6 +796,18 @@ ANVIL_ONLY_ITEMS: frozenset[str] = frozenset(r.output for r in CRAFTING_RECIPES_
 CRAFTING_RECIPES_BASIC.append(Recipe("lead", 2, [["leather", "leather"], ["leather", "slime_ball"]]))
 # 1 bone makes 3 bone meal (Minecraft). A composter gives it too.
 CRAFTING_RECIPES_BASIC.append(Recipe("bone_meal", 3, [["bone"]]))
+
+# Lead, string version (Minecraft's own recipe is string + slime ball): 3 string + 1 slime ball
+# make 2 leads, from the 2x2 grid. The leather recipe above still works.
+CRAFTING_RECIPES_BASIC.append(Recipe("lead", 2, [["string", "string"], ["string", "slime_ball"]]))
+
+# Bow — Minecraft's shape: three sticks down the bow's wooden arc, three strings for the
+# bowstring. Wood and string only (no metal), so a plain crafting table is enough.
+CRAFTING_RECIPES_TABLE.append(Recipe("bow", 1, _r(
+    [None,    "stick", "string"],
+    ["stick", None,    "string"],
+    [None,    "stick", "string"],
+)))
 
 # Bowl — Minecraft's V of planks (3 planks -> 4 bowls). Needs the table's 3-wide grid.
 CRAFTING_RECIPES_TABLE.append(Recipe("bowl", 4, _r(
@@ -1004,6 +1032,7 @@ RECIPE_CATEGORY: dict[str, str] = {
     "cauldron": "furniture", "composter": "furniture", "table": "furniture",
     "empty_bottle": "building",
     "bucket": "tools",
+    "bow": "tools", "arrow": "tools",
     "sign": "furniture",
     "bell": "furniture",
     "paper": "building",

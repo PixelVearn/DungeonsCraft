@@ -24,7 +24,8 @@ from __future__ import annotations
 
 import math
 
-FOOD = "wheat"
+FOOD = "wheat"                 # what sheep and cows eat (Animal.BREED_FOOD default)
+FOODS = frozenset({"wheat", "wheat_seeds"})   # every item some animal takes (chickens: seeds)
 
 LOVE_SECONDS = 30.0            # how long a fed animal looks for a mate
 BREED_COOLDOWN_S = 300.0       # 5 min before a parent can be fed / bred again
@@ -48,6 +49,21 @@ def _dist_tiles(a, b, ts: int) -> float:
 
 def _alive(a) -> bool:
     return not a.is_dying() and not a.is_dead()
+
+
+def food_of(a) -> str:
+    """The item animal `a` is lured by / bred with."""
+    return getattr(a, "BREED_FOOD", FOOD)
+
+
+def is_food(item_name) -> bool:
+    """True for any item that some animal eats (cheap pre-check before looking for an animal)."""
+    return item_name in FOODS
+
+
+def accepts(a, item_name) -> bool:
+    """Does animal `a` eat `item_name`?  (Chickens: wheat seeds. Sheep / cows: wheat.)"""
+    return item_name is not None and item_name == food_of(a)
 
 
 def can_enter_love(a) -> bool:
@@ -83,9 +99,12 @@ def _nearest_mate(a, animals, ts: int):
     return best
 
 
-def prepare(animals, player_center, holding_food: bool, ts: int) -> None:
+def prepare(animals, player_center, holding_food, ts: int) -> None:
     """Before the animals update: decide where each one wants to walk this frame
-    (its mate, or the player holding wheat) by setting `seek_pos`."""
+    (its mate, or the player holding its food) by setting `seek_pos`.
+
+    `holding_food` is the NAME of the item in hand (each animal only follows its own food), or
+    a plain bool meaning "holding the food of every animal"."""
     px, py = player_center
     for a in animals:
         a.seek_pos = None
@@ -97,7 +116,8 @@ def prepare(animals, player_center, holding_food: bool, ts: int) -> None:
                 a.seek_pos = mate.rect.center
                 a.seek_stop_tiles = PARTNER_STOP_TILES
                 continue
-        if holding_food:
+        lured = (accepts(a, holding_food) if isinstance(holding_food, str) else bool(holding_food))
+        if lured:
             d = math.hypot(a.rect.centerx - px, a.rect.centery - py) / max(1, ts)
             if d <= LURE_RANGE_TILES:
                 a.seek_pos = (px, py)
