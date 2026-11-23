@@ -69,6 +69,7 @@ _ALL_TOOL_NAMES: frozenset[str] = frozenset(
 # its ammunition and stack to 64 like everything else.
 BOW = "bow"
 ARROW = "arrow"
+MINECART = "minecart"      # a placeable vehicle: never stacks, like in Minecraft
 
 DEFAULT_STACK_LIMIT   = 64
 NON_STACKABLE_LIMIT    = 1
@@ -107,8 +108,8 @@ def stack_limit_for(item_name: str) -> int:
         return 16                       # Minecraft: empty buckets stack to 16
     if item_name in SOUP_ITEMS:
         return NON_STACKABLE_LIMIT      # Minecraft: stews never stack
-    if item_name == BOW:
-        return NON_STACKABLE_LIMIT      # a bow wears out like a tool, so it never stacks
+    if item_name in (BOW, MINECART):
+        return NON_STACKABLE_LIMIT      # a bow wears out like a tool, a minecart is a vehicle: neither stacks
     return DEFAULT_STACK_LIMIT
 
 
@@ -747,6 +748,14 @@ CRAFTING_RECIPES_ANVIL: list[Recipe] = [
         ["feather"],
     )),
 
+    # Minecart — an iron box (5 ingots in a U: the sides and the bottom) with a wooden rim and
+    # floor (4 planks fill the rest of the grid). Iron, so it is forged at the ANVIL.
+    Recipe("minecart", 1, _r(
+        ["wood_plank", "wood_plank", "wood_plank"],
+        ["iron_ingot", "wood_plank", "iron_ingot"],
+        ["iron_ingot", "iron_ingot", "iron_ingot"],
+    )),
+
     # Bell — gold-heavy, so (like the gold gear) it needs the anvil. Real
     # Minecraft's shape: 3 sticks across the top, then a gold "dome"
     # (3 ingots) over a single gold ingot clapper.
@@ -1032,7 +1041,7 @@ RECIPE_CATEGORY: dict[str, str] = {
     "cauldron": "furniture", "composter": "furniture", "table": "furniture",
     "empty_bottle": "building",
     "bucket": "tools",
-    "bow": "tools", "arrow": "tools",
+    "bow": "tools", "arrow": "tools", "minecart": "tools",
     "sign": "furniture",
     "bell": "furniture",
     "paper": "building",

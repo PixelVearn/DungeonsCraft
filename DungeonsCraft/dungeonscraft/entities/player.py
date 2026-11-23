@@ -275,6 +275,7 @@ class Player(LivingEntity):
         self._anim_t = 0.0
         self._anim_i = 0
         self.walking = False        # True only on frames the player REALLY moved (drives the bow walk frames)
+        self.riding = False         # sitting in a minecart: the cart moves us, not the keys (GamePanel drives it)
 
         # Death animation (see start_death). When HP hits 0 the 4 death
         # frames play, then the sprite fades out with the same alpha fade the
@@ -900,6 +901,8 @@ class Player(LivingEntity):
         If input_manager is provided, use it (supports mouse + rebindable keys).
         Falls back to hardcoded WASD if not.
         """
+        if getattr(self, "riding", False):
+            return pygame.Vector2(0, 0), False     # carried by a minecart: no walking (the cart moves us)
         if getattr(self, "input_blocked", False):
             # A screen (inventory, chest, trade...) is open: the world keeps running like in
             # Minecraft, but the player stands still -- no walking or sprinting. Timers, hunger,

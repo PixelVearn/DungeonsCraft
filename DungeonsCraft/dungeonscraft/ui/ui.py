@@ -280,6 +280,7 @@ ITEM_NAMES = {
     "sand":       "Sand",
     "dirt":       "Dirt",
     "rail":       "Rail",
+    "minecart":   "Minecart",
     "glass":        "Glass",
     "empty_bottle": "Empty Bottle",
     "bucket":       "Bucket",
@@ -377,6 +378,7 @@ _ITEM_USE_HINT = {
     "sand":           "RMB: Place",
     "dirt":           "RMB: Fill a Hole",
     "rail":           "RMB: Place",
+    "minecart":       "RMB on a rail: place. RMB on it: ride (RMB again: get off)",
     "cauldron":       "RMB: Place on Campfire",
     "composter":      "RMB: Place",
     "bone_meal":      "RMB: Fertilize",
@@ -514,6 +516,23 @@ class UI:
             self._tiles1_sheet = None
         return self._tiles1_sheet
 
+    def _minecart_raw(self):
+        """16x16 icon of the minecart item: the side-on frame of assets/objects/minecart_sheet_16x16.png
+        (the item has no cell on Tiles1). None if the file cannot be read."""
+        raw = getattr(self, "_minecart_raw_img", False)
+        if raw is False:
+            raw = None
+            try:
+                if self._tiles_dir is not None:
+                    sheet = pygame.image.load(
+                        str(self._tiles_dir.parent / "objects" / "minecart_sheet_16x16.png")).convert_alpha()
+                    raw = pygame.Surface((16, 16), pygame.SRCALPHA)
+                    raw.blit(sheet, (0, 0), pygame.Rect(16, 0, 16, 16))
+            except Exception:
+                raw = None
+            self._minecart_raw_img = raw
+        return raw
+
     def _get_item_image(self, name: str) -> pygame.Surface | None:
         """Crop and cache the Tiles1 icon for an item name. Returns a
         placeholder if the item has no registered cell or the sheet
@@ -528,6 +547,9 @@ class UI:
         plant_icon = plant_icon_for_item(sheet, name)
         if plant_icon is not None:   # mushroom / flower: drawn or cut from a shared cell
             self._item_images[name] = pygame.transform.scale(plant_icon, icon_size)
+            return self._item_images[name]
+        if name == "minecart" and self._minecart_raw() is not None:
+            self._item_images[name] = pygame.transform.scale(self._minecart_raw(), icon_size)
             return self._item_images[name]
         if cell is None or sheet is None:
             self._item_images[name] = _make_placeholder(icon_size)
@@ -664,6 +686,9 @@ class UI:
         plant_icon = plant_icon_for_item(sheet, name)
         if plant_icon is not None:   # mushroom / flower
             cache[key] = pygame.transform.scale(plant_icon, (out_px, out_px))
+            return cache[key]
+        if name == "minecart" and self._minecart_raw() is not None:
+            cache[key] = pygame.transform.scale(self._minecart_raw(), (out_px, out_px))
             return cache[key]
         if cell is None or sheet is None:
             cache[key] = _make_placeholder((out_px, out_px))

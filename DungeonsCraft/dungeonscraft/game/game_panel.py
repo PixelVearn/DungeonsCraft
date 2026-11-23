@@ -57,6 +57,7 @@ from dungeonscraft.liquids import fragile as lava_fragile   # which objects wate
 from dungeonscraft.gameplay import crafting
 from dungeonscraft.gameplay import animal_breeding   # wheat magnet + sheep / cow / chicken breeding
 from dungeonscraft.gameplay import ranged             # bow + thrown egg rules (see gameplay/ranged.py)
+from dungeonscraft.gameplay import minecart_rules     # minecart movement along the rails
 from dungeonscraft.entities.projectile import Projectile   # arrows and thrown eggs in flight
 from dungeonscraft.entities import pathfinding
 from dungeonscraft.gameplay import slot_rules
@@ -735,6 +736,9 @@ class GamePanel:
         # Arrows / thrown eggs in flight (entities/projectile.py) and the bow's state machine.
         self.projectiles: list = []
         self._proj_scope = None            # (world id, depth) the projectiles belong to
+        # Placed minecarts (gameplay/minecart_rules.Minecart) and the level they belong to.
+        self.minecarts: list = []
+        self._cart_scope = None
         self._bow = {"drawing": False, "t": 0.0, "release_t": 0.0, "cd": 0.0, "no_arrow_msg_t": 0.0}
         self._egg_throw_cd = 0.0
         self._world_monsters: dict[tuple[int,int], list] = {}
@@ -3061,6 +3065,8 @@ class GamePanel:
         # window slides back; a stuck arrow only goes when its 60 s are up or it is picked up.
         for _pr in self.projectiles:
             _pr.shift(-px_shift, -py_shift)
+        for _c in self.minecarts:                       # minecarts: same slide, counted in tiles
+            _c.shift_cells(shift_x, shift_y)
 
         # ── Shift every live particle by the same delta ───────────────
         # Particles are in this sliding frame too.  They were never shifted, so for the rest of
@@ -3279,6 +3285,9 @@ class GamePanel:
         self.monsters = safe_monsters
         self.sheep = []
         self.projectiles = []
+        self.minecarts = []
+        if self.player is not None:
+            self.player.riding = False
         self._monster_drop_done = set()
         self._sheep_drop_done = set()
         self.game_over = False
@@ -5267,6 +5276,8 @@ class GamePanel:
             self._use_bone_meal()
         elif name == "egg":
             self._throw_egg()
+        elif name == "minecart":
+            self._place_minecart()
         elif name and name.endswith("_hoe"):
             self._till_with_hoe()
         elif name and name.endswith("_shovel"):
@@ -5884,6 +5895,11 @@ class GamePanel:
 
     def _draw_player_sprite(self):
         """Player shadow + sprite (a swimming player has no shadow and sits in the water)."""
+        if self.player.riding and not self.player.dying:
+            cart = self._riding_cart()
+            if cart is not None:
+                self._draw_rider(cart)
+                return
         px, py = self.player.get_draw_pos()
         pimg = self.player.get_draw_image()
         cam_x, cam_y = int(self.camera.offset.x), int(self.camera.offset.y)
@@ -11379,6 +11395,230 @@ class GamePanel:
                     self._egg_landed(pr)
         self.projectiles = [pr for pr in self.projectiles if pr.alive]
 
+    # ── Minecarts ────────────────────────────────────────────────────────────────────────
+    # Movement rules live in gameplay/minecart_rules.py. Here: placing one on a rail (RMB with the
+    # item), getting in / out (RMB on it / RMB again), a LEVER next to the track acting as a
+    # powered rail (ON boosts, OFF brakes), breaking it (hit it) and drawing it with the rider
+    # sunk into it.
+
+    MINECART_REACH_TILES = 1.8      # how close you must be to climb in
+
+    def _rail_at(self, tx: int, ty: int):
+        sym = self.world.objects.get((tx, ty))
+        return sym if sym in RAIL_SYMBOLS else None
+
+    def _cart_in_grid(self, c) -> bool:
+        return 0 <= c.tx < self.world.w and 0 <= c.ty < self.world.h
+
+    def _cart_center_px(self, c) -> tuple[float, float]:
+        x, y = c.center_tiles()
+        return x * self.tile_size, y * self.tile_size
+
+    def _cart_hit_rect(self, c) -> pygame.Rect:
+        cx, cy = self._cart_center_px(c)
+        s = int(self.tile_size * 0.8)
+        r = pygame.Rect(0, 0, s, s)
+        r.center = (int(cx), int(cy))
+        return r
+
+    def _riding_cart(self):
+        for c in self.minecarts:
+            if c.rider:
+                return c
+        return None
+
+    def _place_minecart(self) -> None:
+        """RMB with a minecart: set it on the rail under the cursor (within two tiles of you)."""
+        if self.player is None or self.world is None or self.player.sleeping:
+            return
+        mouse_tile = self._tile_under_mouse()
+        player_tile = self._tile_under_player()
+        if mouse_tile is None or player_tile is None:
+            return
+        tx, ty = mouse_tile
+        if max(abs(tx - player_tile[0]), abs(ty - player_tile[1])) > 2:
+            return
+        if self._rail_at(tx, ty) is None:
+            self.villages._push_toast("A minecart goes on a rail", (235, 200, 140), key="cart_rail")
+            return
+        if any(c.nearest_cell() == (tx, ty) for c in self.minecarts):
+            return
+        self.minecarts.append(minecart_rules.Minecart(tx, ty))
+        self._remove_item_from_slot(self._selected_slot, 1)
+        self.sound.play_place()
+        self.player.start_placing()
+
+    def _try_minecart_click(self) -> bool:
+        """RMB: while riding it gets you out; otherwise it gets you into the cart under the cursor
+        (if you are close enough). True when the click was used."""
+        p = self.player
+        if p is None or not self.camera:
+            return False
+        if self._riding_cart() is not None:
+            self._dismount_minecart()
+            return True
+        if not self.minecarts:
+            return False
+        mx, my = self.input_manager.mouse_pos()
+        wx, wy = mx + int(self.camera.offset.x), my + int(self.camera.offset.y)
+        ts = self.tile_size
+        for c in self.minecarts:
+            if not self._cart_in_grid(c):
+                continue
+            if not self._cart_hit_rect(c).inflate(ts // 4, ts // 4).collidepoint(wx, wy):
+                continue
+            cx, cy = self._cart_center_px(c)
+            if math.hypot(p.rect.centerx - cx, p.rect.centery - cy) > ts * self.MINECART_REACH_TILES:
+                continue
+            self._mount_minecart(c)
+            return True
+        return False
+
+    def _mount_minecart(self, c) -> None:
+        if self.player.swimming or self.player.dying:
+            return
+        c.rider = True
+        self.player.riding = True
+        self._sync_rider(c)
+        self.villages._push_toast("Right-click to get out", (235, 235, 235), key="cart_out")
+
+    def _dismount_minecart(self) -> None:
+        for c in self.minecarts:
+            c.rider = False
+        if self.player is not None:
+            self.player.riding = False
+
+    def _sync_rider(self, c) -> None:
+        """Keep the rider sitting in the middle of the cart."""
+        cx, cy = self._cart_center_px(c)
+        p = self.player
+        p.rect.center = (int(cx), int(cy))
+        p.pos.update(p.rect.topleft)
+
+    def _cart_power(self, c):
+        """Levers act as powered rails: a lever within reach of the cart that is ON boosts it,
+        one that is OFF brakes it, none nearby = it just coasts. Looks at levers standing on the
+        floor (world.objects) and wall-mounted ones (world.wall_torches)."""
+        r = minecart_rules.LEVER_POWER_RADIUS
+        on = off = False
+        for dy in range(-r, r + 1):
+            for dx in range(-r, r + 1):
+                if dx * dx + dy * dy > r * r:
+                    continue
+                tile = (c.tx + dx, c.ty + dy)
+                if self.world.objects.get(tile) == "Lv" or self.world.wall_torches.get(tile) == "Lv":
+                    if self._lever_is_on.get(self._wkey(tile), False):
+                        on = True
+                    else:
+                        off = True
+        return "boost" if on else ("brake" if off else None)
+
+    def _update_minecarts(self, dt: float) -> None:
+        if self.world is None:
+            return
+        scope = (id(self.world), self.current_depth)
+        if scope != self._cart_scope:                       # another level: carts do not follow you
+            if self._cart_scope is not None:
+                self._stow_minecarts()
+            self._cart_scope = scope
+            return
+        if not self.minecarts:
+            if self.player is not None:
+                self.player.riding = False
+            return
+        p = self.player
+        push = None
+        if (p is not None and p.riding and not self.paused
+                and not self._any_inventory_panel_open()):
+            dx, dy, _run = self.input_manager.movement()
+            if dx or dy:
+                push = (("E" if dx > 0 else "W") if abs(dx) >= abs(dy) else ("S" if dy > 0 else "N"))
+        for c in list(self.minecarts):
+            if not self._cart_in_grid(c):
+                continue                                    # outside the loaded map: it waits
+            if c.rider and (p is None or p.dying or p.sleeping or self.game_over):
+                self._dismount_minecart()
+            if c.rider and push is not None:
+                c.push(push, self._rail_at)                 # a rider's gentle push along the rail
+            c.step(dt, self._rail_at, self._cart_power(c))
+            if c.dir is None and c.t == 0.0 and self._rail_at(c.tx, c.ty) is None:
+                self._break_minecart(c)                     # the rail it sat on is gone
+                continue
+            if c.rider:
+                self._sync_rider(c)
+
+    def _break_minecart(self, c) -> None:
+        """Hit / left without track: the cart breaks and drops the minecart item."""
+        if c.rider:
+            self._dismount_minecart()
+        cx, cy = self._cart_center_px(c)
+        if c in self.minecarts:
+            self.minecarts.remove(c)
+        self._spawn_item_drop("minecart", 1, cx, cy)
+        self.particles.spawn_burst(cx, cy, "rail", 6)
+        self.sound.play_at("hit", cx, cy)
+
+    def _stow_minecarts(self) -> None:
+        """Carts are not saved with the world yet, so before they would be lost (leaving the level,
+        quitting) every placed cart goes back into the bag (or drops at your feet if it is full)."""
+        if self.minecarts and self.player is not None:
+            self._dismount_minecart()
+            for _c in self.minecarts:
+                if self._add_item("minecart", 1) > 0:
+                    self._spawn_item_drop("minecart", 1, self.player.rect.centerx, self.player.rect.centery)
+        self.minecarts = []
+
+    def _minecart_frames(self) -> list:
+        """The 4 frames of assets/objects/minecart_sheet_16x16.png at the current tile size:
+        0 end-on (up / down), 1 side-on (left / right), 2-3 inclined (corners)."""
+        cache = getattr(self, "_cart_frames_cache", None)
+        if cache is None:
+            cache = self._cart_frames_cache = {}
+        ts = self.tile_size
+        frames = cache.get(ts)
+        if frames is None:
+            from dungeonscraft.core.image_loader import load_image
+            sheet = load_image(self.project_dir / "assets" / "objects" / "minecart_sheet_16x16.png")
+            try:
+                frames = [pygame.transform.scale(sheet.subsurface(pygame.Rect(i * 16, 0, 16, 16)), (ts, ts))
+                          for i in range(4)]
+            except (ValueError, pygame.error):
+                frames = [pygame.transform.scale(sheet, (ts, ts))] * 4
+            cache[ts] = frames
+        return frames
+
+    def _draw_minecarts(self) -> None:
+        """Every empty cart (the one you ride is drawn together with you, in _draw_rider)."""
+        if not self.minecarts:
+            return
+        frames = self._minecart_frames()
+        off = self.camera.offset
+        for c in self.minecarts:
+            if c.rider or not self._cart_in_grid(c):
+                continue
+            img = frames[c.frame_index(self._rail_at)]
+            cx, cy = self._cart_center_px(c)
+            self.screen.blit(img, img.get_rect(center=(int(cx - off.x), int(cy - off.y))))
+
+    def _draw_rider(self, c) -> None:
+        """The player sitting in the cart: only the upper body shows above the cart's rim (the
+        sprite is cut off there, like a swimmer at the waterline) and the cart is drawn over the
+        rest, so he looks like he is inside it."""
+        ts = self.tile_size
+        s = max(1, ts // 16)                                       # one art pixel in screen pixels
+        off = self.camera.offset
+        cx, cy = self._cart_center_px(c)
+        sx, sy = int(cx - off.x), int(cy - off.y)
+        cart_top = sy - ts // 2
+        body = self.player.frames[self.player.direction][0]        # the standing frame
+        clip_line = cart_top + 6 * s                               # nothing of him below this line
+        old = self.screen.get_clip()
+        self.screen.set_clip(pygame.Rect(0, -10000, 20000, clip_line + 10000).clip(old))
+        self.screen.blit(body, (sx - body.get_width() // 2, cart_top - 4 * s))
+        self.screen.set_clip(old)
+        img = self._minecart_frames()[c.frame_index(self._rail_at)]
+        self.screen.blit(img, img.get_rect(center=(sx, sy)))
+
     def _projectile_colliders(self, r) -> list:
         """The rects under `r` that stop an arrow / egg: only walls, doors and trees (see
         ranged.arrow_blocks). Chests, stations, fences, beds ... are flown over. A tree is only its
@@ -12133,6 +12373,8 @@ class GamePanel:
                     # requiring precise aim here.
                     if self.player.sleeping:
                         self._handle_sleep_click()
+                    elif self._try_minecart_click():
+                        pass     # RMB on a minecart: climb in (or, if riding, climb out)
                     elif self.villages.hovered is not None:
                         # Right-clicked an elf villager: talk to them / open the trade window.
                         self.villages.interact(self.villages.hovered)
@@ -12333,6 +12575,7 @@ class GamePanel:
                             (s.rect.centerx - self.player.rect.centerx) / self.tile_size)
 
                 self._update_projectiles(dt)        # arrows / thrown eggs in flight
+                self._update_minecarts(dt)          # carts on the rails (levers, riders)
 
                 # Breeding: in-love pairs that met make a baby (and hearts drift off the lovers).
                 for parent_a, parent_b in animal_breeding.resolve(
@@ -12648,6 +12891,9 @@ class GamePanel:
                                 s.SOUND_KIND, dist_tiles,
                                 (s.rect.centerx - self.player.rect.centerx) / self.tile_size)
                             self._consume_tool_durability(self._selected_slot)
+                for _cart in list(self.minecarts):
+                    if not _cart.rider and self.player.attack_hits_rect(self._cart_hit_rect(_cart)):
+                        self._break_minecart(_cart)         # hit a minecart: it breaks, the item drops
                 self._hit_breakable_objects()
                 self.player.attack_damage_applied = True
 
@@ -12674,6 +12920,7 @@ class GamePanel:
         # closing the window can't eat it.
         if self.anvil_open:
             self._close_anvil()
+        self._stow_minecarts()           # placed carts are not saved yet: they go back into the bag
         self._save_chunk_objects()
         self.save_manager.autosave(self, reason="game exit")
         return loop_result
@@ -12792,6 +13039,7 @@ class GamePanel:
             m.draw(self.screen, self.camera.offset)
         for s in self.sheep:
             s.draw(self.screen, self.camera.offset)
+        self._draw_minecarts()
         self._draw_animal_leads()
         self._draw_player_sprite()
         self._draw_projectiles()
