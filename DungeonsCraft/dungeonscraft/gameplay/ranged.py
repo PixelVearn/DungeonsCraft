@@ -33,8 +33,35 @@ ARROW_SPEED_TILES_MAX = 17.0  # ... and at full draw
 ARROW_RANGE_TILES_MIN = 5.0  # how far it flies before it drops
 ARROW_RANGE_TILES_MAX = 15.0
 ARROW_KNOCKBACK = 5.0
-ARROW_PICKUP_CHANCE_WALL = 0.75   # an arrow that stuck in a wall / ground can be picked up again
-ARROW_PICKUP_CHANCE_HIT = 0.35    # one that hit a creature: it often breaks
+# An arrow that hits anything solid (wall, tree, door, fence, chest ...) -- or runs out of range and
+# falls -- STAYS where it is, stuck, until it despawns. Walk up to it before then and you get it
+# back with a 50 % chance (otherwise it breaks), like Minecraft.
+ARROW_RECOVER_CHANCE = 0.5
+ARROW_STUCK_LIFETIME_S = 60.0     # Minecraft: an arrow in a block despawns after 1 minute
+ARROW_STUCK_MAX = 48              # at most this many stuck arrows at once (the oldest vanish first)
+ARROW_PICKUP_RADIUS_TILES = 0.85  # how close the player has to get to pick one up
+ARROW_EMBED_TILES = 0.5           # fallback depth (tiles from the surface) when the block hit is unknown;
+                                  # normally the arrow is buried to the CENTRE of the block it hit
+ARROW_HEAD_HIDDEN_ART_PX = 3      # art pixels of the arrowhead that are "inside" the wall
+ARROW_PICKUP_CHANCE_HIT = 0.35    # an arrow that hit a creature (never sticks): it may drop, or break
+
+# ── what stops a flying arrow / egg ──────────────────────────────────────────
+# Only WALLS, DOORS and TREES stop it (it sticks in them). Every other solid object -- chests,
+# crafting table, furnace, anvil, fence, campfire, bed, sign, composter, ... -- is flown over.
+# Water, holes and lava are flown over too. (Open doors are not solid, so they let it through.)
+ARROW_BLOCK_TILES = frozenset({"#", "V", "S", "g", "i", "b", "Q"})   # wall, void, stone, ore walls, obsidian
+ARROW_BLOCK_OBJECTS = frozenset({
+    "Wr", "Ws", "Ww", "Wm", "Wo",     # placed wall objects (rock / dungeon / wood / smooth stone / obsidian)
+    "h",                              # a house block
+    "|", "Id",                        # closed wooden door, closed dungeon (iron bars) door
+    "T",                              # tree
+})
+
+
+def arrow_blocks(tile_char, object_symbol) -> bool:
+    """Does the map tile `tile_char` / the placed object `object_symbol` on a cell stop an arrow?"""
+    return tile_char in ARROW_BLOCK_TILES or object_symbol in ARROW_BLOCK_OBJECTS
+
 
 # ── thrown eggs ──────────────────────────────────────────────────────────────
 EGG_SPEED_TILES = 9.0

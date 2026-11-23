@@ -39,6 +39,23 @@ class Projectile:
         self.end_reason: str | None = None
         self.hit_target = None
         self.end_pos = pygame.Vector2(x, y)
+        # A stuck arrow (it hit something solid, or fell at the end of its range) stays in the
+        # world, no longer flying, until `stuck_life` seconds have passed or it is picked up.
+        self.stuck = False
+        self.stuck_t = 0.0
+        self.stuck_life = 0.0
+        self.stuck_embed = 0.0          # px the tip sits inside the thing it hit
+        self.stuck_in_solid = False
+        self.hit_rect = None            # the solid block (pygame.Rect) the arrow ran into, if any
+
+    def stick(self, life_s: float, embed_px: float = 0.0, in_solid: bool = False) -> None:
+        """Stop flying and stay where we are (see `stuck`). Called by GamePanel after a landing."""
+        self.stuck = True
+        self.alive = True
+        self.stuck_t = 0.0
+        self.stuck_life = life_s
+        self.stuck_embed = embed_px
+        self.stuck_in_solid = in_solid
 
     # -- geometry --------------------------------------------------------------
     def _tip_rect(self) -> pygame.Rect:
@@ -51,6 +68,7 @@ class Projectile:
         self.pos *= ratio
         self.end_pos *= ratio
         self.speed_px *= ratio
+        self.stuck_embed *= ratio
         self.range_px *= ratio
         self.traveled *= ratio
         self.tile_size = new_tile_size
@@ -59,6 +77,13 @@ class Projectile:
     def update(self, dt: float, colliders_for_rect, targets=()) -> None:
         """Fly for `dt` seconds. Moves in sub-steps of at most a quarter tile, so even a fast
         arrow on a slow frame cannot jump over a wall or a creature."""
+        if self.stuck:                      # only ages, then despawns (end_reason "despawn")
+            self.stuck_t += dt
+            if self.stuck_t >= self.stuck_life:
+                self.stuck = False
+                self.alive = False
+                self.end_reason = "despawn"
+            return
         if not self.alive:
             return
         dist = self.speed_px * dt
@@ -74,7 +99,12 @@ class Projectile:
             self.pos += self.dir * s
             self.traveled += s
             tip = self._tip_rect()
-            if colliders_for_rect(tip):
+            hits = colliders_for_rect(tip)
+            if hits:
+                # remember WHICH block we hit (the one nearest the tip) so the arrow can be shown
+                # buried toward its centre rather than at its edge
+                self.hit_rect = min(hits, key=lambda r: (r.centerx - self.pos.x) ** 2
+                                                        + (r.centery - self.pos.y) ** 2)
                 self.pos -= self.dir * min(s, self.tile_size * 0.1)   # sit just outside the wall
                 self._stop("wall")
                 return

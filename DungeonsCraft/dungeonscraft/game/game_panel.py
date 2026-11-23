@@ -1275,6 +1275,7 @@ class GamePanel:
         for _pr in self.projectiles:
             _pr.rescale(ratio, new_tile_size)
         self._proj_img_cache = {}
+        self._stuck_img_cache = {}
 
         # ── Now swap in the new scale itself ──────────────────────
         self.display_scale = new_scale
@@ -11321,7 +11322,7 @@ class GamePanel:
         y = o.y + math.sin(angle) * ts * self.BOW_ARROW_MUZZLE_TILES
         probe = pygame.Rect(0, 0, 4, 4)
         probe.center = (int(x), int(y))
-        if self.world.colliders_for_rect(probe):         # standing against a wall: start inside the player
+        if self._projectile_colliders(probe):            # standing against a wall: start inside the player
             x, y = o.x, o.y
         if kind == "arrow":
             strength = 1.5 if "strength" in self._effects else 1.0
@@ -11358,13 +11359,30 @@ class GamePanel:
         targets = [m for m in self.monsters if not m.is_dead()]
         targets += [s for s in self.sheep if not s.is_dead()]
         for pr in self.projectiles:
-            pr.update(dt, self.world.colliders_for_rect, targets)
+            if pr.stuck:                                  # a stuck arrow: ages, may be picked up
+                pr.update(dt, self._projectile_colliders)
+                if pr.alive:
+                    self._tend_stuck_arrow(pr)
+                continue
+            pr.update(dt, self._projectile_colliders, targets)
             if not pr.alive:
                 if pr.kind == "arrow":
-                    self._arrow_landed(pr)
+                    self._arrow_landed(pr)               # may leave it stuck (alive again)
                 else:
                     self._egg_landed(pr)
         self.projectiles = [pr for pr in self.projectiles if pr.alive]
+
+    def _projectile_colliders(self, r) -> list:
+        """The rects under `r` that stop an arrow / egg: only walls, doors and trees (see
+        ranged.arrow_blocks). Chests, stations, fences, beds ... are flown over."""
+        w = self.world
+        ts = w.tile_size
+        out = []
+        for ty in range(max(0, r.top // ts), min(w.h - 1, (r.bottom - 1) // ts) + 1):
+            for tx in range(max(0, r.left // ts), min(w.w - 1, (r.right - 1) // ts) + 1):
+                if ranged.arrow_blocks(w.rows[ty][tx], w.objects.get((tx, ty))):
+                    out.append(pygame.Rect(tx * ts, ty * ts, ts, ts))
+        return out
 
     def _arrow_landed(self, pr) -> None:
         """An arrow stopped: damage what it hit (same rules as a sword blow), and maybe leave the
@@ -11387,11 +11405,59 @@ class GamePanel:
                 self.sound.play_at("hit", t.rect.centerx, t.rect.centery)
             chance = ranged.ARROW_PICKUP_CHANCE_HIT
         else:
-            if pr.end_reason == "wall":
+            # Hit something solid (wall / tree / door / fence ...) or fell at the end of its range:
+            # the arrow STAYS there, stuck, and can be picked up again (_tend_stuck_arrow).
+            in_wall = (pr.end_reason == "wall")
+            if in_wall:
                 self.sound.play_at("place", x, y)        # a dull thunk
-            chance = ranged.ARROW_PICKUP_CHANCE_WALL
-        if random.random() < chance:
+            embed = 0.0
+            if in_wall:
+                # Bury it to the CENTRE of the block it hit: the hidden-head cut sits there, so it
+                # looks stuck in the middle of the wall / tree / door and not on its edge.
+                ts = self.tile_size
+                hr = pr.hit_rect
+                if hr is not None:
+                    depth = ((hr.centerx - pr.pos.x) * pr.dir.x
+                             + (hr.centery - pr.pos.y) * pr.dir.y)     # surface point -> block centre, along the shot
+                    depth = max(0.1 * ts, min(0.7 * ts, depth))
+                else:
+                    depth = ranged.ARROW_EMBED_TILES * ts
+                # the visible end of the cut arrow sits (HIDDEN-1) art px behind the drawn tip
+                embed = depth + (ranged.ARROW_HEAD_HIDDEN_ART_PX - 1) / 16.0 * ts
+            pr.stick(ranged.ARROW_STUCK_LIFETIME_S, embed_px=embed, in_solid=in_wall)
+            stuck = [p for p in self.projectiles if p.stuck]
+            stuck.append(pr)                              # pr itself is still being processed
+            if len(stuck) > ranged.ARROW_STUCK_MAX:       # too many lying around: the oldest vanish
+                stuck.sort(key=lambda p: p.stuck_t, reverse=True)
+                for old in stuck[:len(stuck) - ranged.ARROW_STUCK_MAX]:
+                    old.alive = False
+            return
+        if random.random() < ranged.ARROW_PICKUP_CHANCE_HIT:
             self._spawn_item_drop("arrow", 1, x, y)
+
+    def _tend_stuck_arrow(self, pr) -> None:
+        """One frame of a stuck arrow's life: if the wall it was stuck in is gone it falls to the
+        ground; if the player walks up to it they pick it up -- 50 % chance to get the arrow back
+        (otherwise it breaks)."""
+        ts = self.tile_size
+        if pr.stuck_in_solid:
+            probe = pygame.Rect(0, 0, 4, 4)
+            probe.center = (int(pr.pos.x + pr.dir.x * ts * 0.2), int(pr.pos.y + pr.dir.y * ts * 0.2))
+            if not self._projectile_colliders(probe):             # the block was broken: it drops
+                pr.stuck_in_solid = False
+                pr.stuck_embed = 0.0
+        if self.player is None or self.player.dying or self.player.sleeping:
+            return
+        pc = self.player.rect.center
+        if math.hypot(pc[0] - pr.pos.x, pc[1] - pr.pos.y) > ranged.ARROW_PICKUP_RADIUS_TILES * ts:
+            return
+        if random.random() < ranged.ARROW_RECOVER_CHANCE:
+            if self._add_item(crafting.ARROW, 1) > 0:
+                return                                   # inventory full: leave it where it is
+            self.sound.play_pickup()
+        else:
+            self.particles.spawn_burst(pr.pos.x, pr.pos.y, "hit", 3)   # it snapped
+        pr.alive = False
 
     def _egg_landed(self, pr) -> None:
         """A thrown egg broke: usually nothing, 1 time in 8 a baby chick (1 in 32 of those: four)."""
@@ -11439,6 +11505,33 @@ class GamePanel:
             cache[key] = img
         return img
 
+    def _stuck_arrow_image(self, base, angle: float):
+        """The sprite of an arrow stuck in a wall / tree / door: the last pixels of the head are
+        left out (they are "inside" the thing it hit) and one thin black strip sits where the
+        head disappears, so it looks like the arrow really went in. Rotated to its angle."""
+        cache = getattr(self, "_stuck_img_cache", None)
+        if cache is None:
+            cache = self._stuck_img_cache = {}
+        deg = int(round(math.degrees(angle))) % 360
+        key = (self.tile_size, deg)
+        out = cache.get(key)
+        if out is None:
+            cut = cache.get(("cut", self.tile_size))
+            if cut is None:
+                cut = base.copy()
+                w, h = cut.get_size()
+                k = max(1, w // 16)                              # pixels per art pixel
+                tip = max((x for x in range(w) for y in range(h) if cut.get_at((x, y))[3] > 0),
+                          default=w - 1) + 1                     # right edge of the arrowhead (art points right)
+                start = tip - ranged.ARROW_HEAD_HIDDEN_ART_PX * k
+                for x in range(max(0, start), w):
+                    for y in range(h):
+                        if cut.get_at((x, y))[3] > 0:
+                            cut.set_at((x, y), (18, 14, 22, 255) if x < start + k else (0, 0, 0, 0))
+                cache[("cut", self.tile_size)] = cut
+            out = cache[key] = pygame.transform.rotate(cut, -deg)
+        return out
+
     def _draw_projectiles(self) -> None:
         if not self.projectiles:
             return
@@ -11449,9 +11542,16 @@ class GamePanel:
             if img is None:
                 continue
             if pr.kind == "arrow":
-                img = pygame.transform.rotate(img, -math.degrees(pr.angle))   # screen y points down
-                cx = pr.pos.x - pr.dir.x * ts * 0.375      # pos is the TIP; the art's centre sits behind it
-                cy = pr.pos.y - pr.dir.y * ts * 0.375
+                tip_x = pr.pos.x + pr.dir.x * pr.stuck_embed     # a stuck arrow sits a bit INSIDE the wall
+                tip_y = pr.pos.y + pr.dir.y * pr.stuck_embed
+                if pr.stuck and pr.stuck_in_solid:
+                    img = self._stuck_arrow_image(img, pr.angle)  # head goes INTO the wall (hidden tip + dark strip)
+                elif pr.stuck:
+                    img = pygame.transform.rotate(img, -math.degrees(pr.angle))   # lying on the ground
+                else:
+                    img = pygame.transform.rotate(img, -math.degrees(pr.angle))   # screen y points down
+                cx = tip_x - pr.dir.x * ts * 0.375         # pos is the TIP; the art's centre sits behind it
+                cy = tip_y - pr.dir.y * ts * 0.375
             else:
                 cx, cy = pr.pos.x, pr.pos.y
             self.screen.blit(img, img.get_rect(center=(int(cx - off.x), int(cy - off.y))))
