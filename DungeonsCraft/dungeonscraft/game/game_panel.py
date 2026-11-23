@@ -2905,7 +2905,6 @@ class GamePanel:
         if self.world is None or self.player is None:
             return
 
-        self.projectiles.clear()          # the grid is moving under them: nothing in flight survives
         r   = self._viewport_r
         IW  = self._viewport_iw
         IH  = self._viewport_ih
@@ -3055,6 +3054,13 @@ class GamePanel:
         for drop in self.item_drops.drops:
             drop.x -= px_shift
             drop.y -= py_shift
+
+        # ── ... and every arrow / egg, flying or stuck, by the same delta ─
+        # Without this a stuck arrow was lost the moment you crossed a chunk. Like the drops they
+        # keep their (now off-grid) coordinates, so they are exactly where you left them when the
+        # window slides back; a stuck arrow only goes when its 60 s are up or it is picked up.
+        for _pr in self.projectiles:
+            _pr.shift(-px_shift, -py_shift)
 
         # ── Shift every live particle by the same delta ───────────────
         # Particles are in this sliding frame too.  They were never shifted, so for the rest of
@@ -11450,10 +11456,13 @@ class GamePanel:
         ground; if the player walks up to it they pick it up -- 50 % chance to get the arrow back
         (otherwise it breaks)."""
         ts = self.tile_size
+        # (only judge the block while it is inside the loaded grid; outside it there are no tiles
+        # to look at, which must not be mistaken for "the block was broken")
         if pr.stuck_in_solid:
             probe = pygame.Rect(0, 0, 4, 4)
             probe.center = (int(pr.pos.x + pr.dir.x * ts * 0.2), int(pr.pos.y + pr.dir.y * ts * 0.2))
-            if not self._projectile_colliders(probe):             # the block was broken: it drops
+            in_grid = (0 <= probe.centerx // ts < self.world.w and 0 <= probe.centery // ts < self.world.h)
+            if in_grid and not self._projectile_colliders(probe):  # the block was broken: it drops
                 pr.stuck_in_solid = False
                 pr.stuck_embed = 0.0
         if self.player is None or self.player.dying or self.player.sleeping:

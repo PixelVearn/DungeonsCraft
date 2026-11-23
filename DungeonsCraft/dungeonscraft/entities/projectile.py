@@ -64,6 +64,17 @@ class Projectile:
         r.center = (int(self.pos.x), int(self.pos.y))
         return r
 
+    def shift(self, dx: float, dy: float) -> None:
+        """Move by (dx, dy) px. GamePanel calls this when the loaded map window slides one chunk
+        (everything -- player, drops, arrows -- moves by the same exact delta), so an arrow keeps
+        its place relative to the tiles instead of being lost or drifting."""
+        self.pos.x += dx
+        self.pos.y += dy
+        self.end_pos.x += dx
+        self.end_pos.y += dy
+        if self.hit_rect is not None:
+            self.hit_rect = self.hit_rect.move(dx, dy)
+
     def rescale(self, ratio: float, new_tile_size: int) -> None:
         self.pos *= ratio
         self.end_pos *= ratio
