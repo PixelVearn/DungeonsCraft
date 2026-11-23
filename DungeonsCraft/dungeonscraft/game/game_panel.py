@@ -93,6 +93,9 @@ FARMLAND = ("f", "w")                      # tile chars: dry farmland, farmland 
 # Markers stored in _chunk_tile_cache for water / lava poured on bare FLOOR ("open" sources).
 # They must NOT collide with a real tile char: "w" is watered farmland, and reusing it made
 # every watered farm tile turn into water when the chunk was reloaded.
+# An open WATER marker also remembers the floor it was poured onto: "<" + that tile char
+# (e.g. "<." = water over grass), so scooping the source back up restores the grass/sand/etc.
+# instead of always leaving dirt. Old saves' bare "<" still loads (falls back to dirt).
 OPEN_WATER_MARK = "<"
 OPEN_LAVA_MARK  = "a"
 FARMLAND_TICK_S = 1.0                      # how often farmland re-checks its water
@@ -1628,17 +1631,33 @@ class GamePanel:
         if self.world is not None:
             self.world.liquid_src.discard((gx, gy))     # any ordinary edit ends an "open" source
 
-    def _record_open_source(self, gx: int, gy: int, ch: str):
+    def _record_open_source(self, gx: int, gy: int, ch: str, ground: str | None = None):
         """A water ("~") / lava ("A") source the player poured on bare FLOOR.  Saved in the tile
         cache as "<" / "a" (applied back to "~" / "A" when the chunk loads) so it keeps flowing
         over floors after a save or a chunk change.  Sources poured into a dug hole are saved as
-        plain "~" / "A" and stay contained in holes, exactly as before."""
+        plain "~" / "A" and stay contained in holes, exactly as before.
+
+        For water, `ground` is the floor tile that was there before the pour; it is appended to
+        the marker ("<." for grass) so scooping the source restores that floor instead of dirt."""
         ccx, ccy, local_lx, local_ly = self._composite_to_chunk_local(gx, gy)
         key = (ccx, ccy, self.current_depth)
-        self._chunk_tile_cache.setdefault(key, {})[(local_lx, local_ly)] = OPEN_WATER_MARK if ch == "~" else OPEN_LAVA_MARK
+        if ch == "~":
+            mark = OPEN_WATER_MARK + (ground or "")
+        else:
+            mark = OPEN_LAVA_MARK
+        self._chunk_tile_cache.setdefault(key, {})[(local_lx, local_ly)] = mark
         self._open_src_version = getattr(self, "_open_src_version", 0) + 1
         if self.world is not None:
             self.world.liquid_src.add((gx, gy))
+
+    def _open_source_ground(self, gx: int, gy: int, default: str = "M") -> str:
+        """The floor tile an open water source was poured onto, read back from its saved marker
+        ("<." -> "."). Falls back to `default` for a hole-source or an old bare "<" marker."""
+        ccx, ccy, local_lx, local_ly = self._composite_to_chunk_local(gx, gy)
+        mark = self._chunk_tile_cache.get((ccx, ccy, self.current_depth), {}).get((local_lx, local_ly))
+        if isinstance(mark, str) and mark.startswith(OPEN_WATER_MARK) and len(mark) > 1:
+            return mark[1]
+        return default
 
     def _sync_open_sources(self, settle: bool = False):
         """Rebuild world.liquid_src (the sources that flow over floors) from the tile cache
@@ -1662,7 +1681,7 @@ class GamePanel:
             if not (0 <= ix <= 2 * r and 0 <= iy <= 2 * r):
                 continue
             for (lx, ly), ch in edits.items():
-                if ch in (OPEN_WATER_MARK, OPEN_LAVA_MARK):
+                if (isinstance(ch, str) and ch.startswith(OPEN_WATER_MARK)) or ch == OPEN_LAVA_MARK:
                     gx, gy = 1 + ix * IW + (lx - 1), 1 + iy * IH + (ly - 1)
                     if 0 <= gx < world.w and 0 <= gy < world.h and world.rows[gy][gx] in "~A":
                         found.add((gx, gy))
@@ -1691,7 +1710,10 @@ class GamePanel:
             row = rows[local_ly]
             if not (0 <= local_lx < len(row)):
                 continue
-            new_char = {OPEN_WATER_MARK: "~", OPEN_LAVA_MARK: "A"}.get(new_char, new_char)   # source poured on the FLOOR
+            if isinstance(new_char, str) and new_char.startswith(OPEN_WATER_MARK):
+                new_char = "~"          # source poured on the FLOOR (marker may carry its old ground)
+            elif new_char == OPEN_LAVA_MARK:
+                new_char = "A"          # lava source poured on the FLOOR
             # NB: a plain "w" is watered FARMLAND and must stay as is (never turn it into water)
             if row[local_lx] == new_char:
                 continue
@@ -5390,9 +5412,10 @@ class GamePanel:
 
     def _scoop_water(self):
         """RMB with an empty bucket on a water SOURCE: take the water. Flowing
-        water can't be scooped (Minecraft). The tile is left as a hole -- unless
-        2+ other sources touch it, in which case it refills at once (infinite
-        water: a lake never runs dry)."""
+        water can't be scooped (Minecraft). A source poured into a hole leaves a
+        hole; one poured on the floor restores the ground it covered (grass,
+        sand, ...), unless 2+ other sources touch it, in which case it refills
+        at once (infinite water: a lake never runs dry)."""
         tile = self._reachable_tile_under_mouse()
         if tile is None:
             return
@@ -5400,7 +5423,10 @@ class GamePanel:
         if not water.is_source(self.world, tx, ty):
             return
         if water.count_sources(self.world, tx, ty) < 2:
-            left = "M" if (tx, ty) in self.world.liquid_src else "H"   # floor pour -> dirt, hole -> hole
+            # A source poured on the floor remembers the ground it covered (grass, sand, ...);
+            # a source poured into a dug hole leaves a hole behind.
+            left = (self._open_source_ground(tx, ty)
+                    if (tx, ty) in self.world.liquid_src else "H")
             self.world.set_tile(tx, ty, left)
             self._record_tile_edit(tx, ty, left)
             self.world.rebuild_blocked()
@@ -5437,10 +5463,11 @@ class GamePanel:
         shown = water.is_flowing(self.world, tx, ty) and (tx, ty) not in self.water.hold
         # Bare ground was never a pit, so no "fill the hole" splash (it draws a pit for a moment)
         on_floor = water.can_pour_on_ground(self.world, tx, ty)
+        ground = self.world.rows[ty][tx] if on_floor else None   # grass/sand/... under the puddle
         shown = shown or on_floor
         self._water_convert(tx, ty)
         if on_floor:                                   # poured on the floor: it flows over floors
-            self._record_open_source(tx, ty, "~")
+            self._record_open_source(tx, ty, "~", ground)
         self.world.flow.pop((tx, ty), None)
         if not shown:     # a flooded hole already looks like water: no pit-flash
             self.water.splash(self.world, tx, ty)
