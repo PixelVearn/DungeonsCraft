@@ -5453,7 +5453,7 @@ class GamePanel:
 
     # ── Liquids wipe things away (see liquids/fragile.py) ─────────────────
     def _water_wash(self, x: int, y: int, sym: str):
-        """Flowing / poured water reached a torch, lever, rail, flower, sapling or campfire."""
+        """Flowing / poured water reached a torch, lever, rail, flower, sapling, campfire or cobweb."""
         self._liquid_destroy_object(x, y, "water")
 
     def _lava_destroy(self, x: int, y: int, sym: str):

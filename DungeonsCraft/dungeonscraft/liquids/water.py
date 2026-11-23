@@ -343,7 +343,7 @@ class WaterSim:
 
     def update(self, world, dt: float, convert, wash=None):
         """`wash(x, y, symbol)` (optional) is called for every washable object (torch, flower,
-        rail, campfire ...) that flowing water has reached: the caller removes it + drops it."""
+        rail, campfire, cobweb ...) that flowing water has reached: the caller removes it + drops it."""
         if world is None:
             return
         if wash is not None:

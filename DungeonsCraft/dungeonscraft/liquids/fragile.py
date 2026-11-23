@@ -2,7 +2,8 @@
 fragile.py -- which objects a liquid wipes away (Minecraft: "water breaks torches").
 ------------------------------------------------------------------------------------
 In Minecraft a liquid does not stop at every block.  Non-solid, "attached" things (torches,
-levers, rails, saplings, flowers, mushrooms) are simply washed away when it flows into them:
+levers, rails, saplings, flowers, mushrooms, cobwebs) are simply washed away when it flows
+into them:
 
     WATER  breaks them and they DROP as items; it also puts out a campfire (campfire "K" and
            a cauldron-on-campfire "Ck").  There is no "unlit campfire" tile in this game, so a
@@ -23,7 +24,11 @@ _sets: dict = {}
 def _build() -> dict:
     from dungeonscraft.world.object_registry import RAIL_SYMBOLS
     from dungeonscraft.world.plants import PLANTS
-    soft = frozenset({"L", "Lv", "Y", "Wh1", "Wh2", "Wh3", "Wh4"}) | frozenset(PLANTS) | frozenset(RAIL_SYMBOLS)
+    # Cobwebs (Cw0..Cw3) are non-solid too: water flows into them and washes
+    # them away (dropping the cobweb item via BREAK_DROPS); lava destroys them.
+    cobwebs = frozenset(f"Cw{i}" for i in range(4))
+    soft = (frozenset({"L", "Lv", "Y", "Wh1", "Wh2", "Wh3", "Wh4"})
+            | cobwebs | frozenset(PLANTS) | frozenset(RAIL_SYMBOLS))
     return {"water": soft | {"K", "Ck"}, "lava": soft}
 
 
