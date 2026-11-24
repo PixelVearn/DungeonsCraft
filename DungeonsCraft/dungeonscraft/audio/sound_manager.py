@@ -150,7 +150,7 @@ class SoundManager:
             return None
 
     @staticmethod
-    def _make_seamless_loop(sound, trim_s: float = 0.30, fade_s: float = 0.20):
+    def _make_seamless_loop(sound, trim_s: float = 0.20, fade_s: float = 0.35):
         """A copy of `sound` that loops with no gap, click or dip, or None if that cannot be
         built (no numpy, odd mixer format ...) -- the caller then keeps the plain sound.
 
@@ -171,6 +171,14 @@ class SoundManager:
             if b - a < 3 * xf:
                 return None
             body = arr[a:b].astype(np.float32)
+            # Flatten loud single bumps (the clack that made the loop sound like a repeating
+            # thump): soft-limit above 55 % of the body's peak, so the loop is an even rumble.
+            peak = float(np.abs(body).max()) or 1.0
+            knee = 0.55 * peak
+            over = np.abs(body) > knee
+            body = np.where(over, np.sign(body) * (knee + (np.abs(body) - knee) * 0.35), body)
+            # Remove the DC offset so the seam can not click.
+            body = body - body.mean(axis=0, keepdims=True)
             ramp = np.linspace(0.0, 1.0, xf, dtype=np.float32) * (np.pi / 2)
             fade_in, fade_out = np.sin(ramp), np.cos(ramp)
             if body.ndim == 2:
@@ -551,12 +559,21 @@ class SoundManager:
         if self.sfx_minecart_loop is None:
             return
         if nearest_distance_tiles is None or speed_ratio <= 0.0:
-            target = 0.0
+            # The cart has stopped: cut the sound at once (no fade-out tail).
+            if self._cart_playing or self._cart_volume > 0.0:
+                self.stop_minecart_ambience()
+            return
         else:
             target = self.cart_loudness(nearest_distance_tiles, speed_ratio)
             self._cart_pan += (self._pan_from_dx(dx_tiles) - self._cart_pan) * min(1.0, 10.0 * dt)
+        if target <= 0.0:
+            self.stop_minecart_ambience()               # out of earshot: silent at once
+            return
         if target != self._cart_volume:
-            self._cart_volume += (target - self._cart_volume) * min(1.0, self.CART_VOLUME_SMOOTH_RATE * dt)
+            # quick rise when the cart sets off / comes closer, but it never lingers when
+            # the target drops (the stop case above is handled instantly)
+            rate = self.CART_VOLUME_SMOOTH_RATE * (1.0 if target > self._cart_volume else 2.5)
+            self._cart_volume += (target - self._cart_volume) * min(1.0, rate * dt)
             if abs(target - self._cart_volume) < 0.003:
                 self._cart_volume = target
         if self._cart_volume > 0.0 and not self._cart_channel_alive():
