@@ -74,7 +74,7 @@ class SkinEditor:
             frames = []
             for i in range(3):
                 try:
-                    frames.append(pygame.image.load(str(folder / f"{d}{i}.png")).convert_alpha())
+                    frames.append(skin.load_image(folder / f"{d}{i}.png"))
                 except Exception:
                     frames.append(pygame.Surface((16, 16), pygame.SRCALPHA))
             raw[d] = frames

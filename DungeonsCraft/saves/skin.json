@@ -43,6 +43,13 @@
         255
       ]
     ],
+    "eyewhite": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
     "tunic": [
       [
         15,
@@ -75,6 +82,7 @@
     "skin": true,
     "hair": true,
     "eyes": true,
+    "eyewhite": true,
     "tunic": true,
     "pants": true,
     "boots": true

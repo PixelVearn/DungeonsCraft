@@ -3,7 +3,7 @@ from pathlib import Path
 import math
 import pygame
 
-from dungeonscraft.core.image_loader import load_frames, load_image
+from dungeonscraft.core.skin import load_frames, load_image   # the hero's art, eye whites marked for the skin editor
 from dungeonscraft.core import combat
 from dungeonscraft.core import skin
 from dungeonscraft.entities.entity import LivingEntity, hitbox_size, tile_px

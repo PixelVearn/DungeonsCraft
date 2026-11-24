@@ -10,7 +10,9 @@ re-coloured with it once, when they are (re)loaded (Player._apply_skin_colors). 
 disk are never touched, so the shading and the little texture of the cape stay exactly as drawn.
 
 What can be changed (PARTS below): cape / hood (4 shades), skin, hair, eyes, tunic (2 shades),
-pants, boots. The black outline, the white of the eyes and every tool / bow colour are left alone.
+pants, boots. The black outline and every tool / bow colour are left alone. The white of the eye is
+white like the iron tools, so the loader first marks the white pixels that touch a pupil with a
+private colour (EYE_MARK) and only those are re-coloured (see load_image).
 
 The choice is saved to <project>/saves/skin.json.
 """
@@ -30,11 +32,17 @@ PARTS = (
     ("skin",  "Skin",  ((213, 164, 164),), ("Skin",)),
     ("hair",  "Hair",  ((99, 16, 8),),     ("Hair",)),
     ("eyes",  "Eyes",  ((6, 118, 204),),   ("Eyes",)),
+    ("eyewhite", "Eye White", ((255, 255, 255),), ("Eyeball",)),
     ("tunic", "Tunic", ((15, 35, 6), (19, 47, 6)), ("Main", "Light")),
     ("pants", "Pants", ((34, 28, 27),),    ("Pants",)),
     ("boots", "Boots", ((68, 20, 3),),     ("Boots",)),
 )
 PART_IDS = tuple(p[0] for p in PARTS)
+
+# Private colour that the loader gives to the eye-white pixels (never used by any art file).
+EYE_MARK = (254, 253, 252)
+_PUPIL = (6, 118, 204)
+_WHITE = (255, 255, 255)
 _PART = {p[0]: p for p in PARTS}
 
 
@@ -188,9 +196,66 @@ def active_mapping() -> dict:
     mapping = {}
     for pid in PART_IDS:
         for orig, new in zip(_PART[pid][2], _colors[pid]):
-            if tuple(new) != tuple(orig):
+            if pid == "eyewhite":
+                mapping[EYE_MARK] = tuple(new)        # always: the marked pixels must turn back
+            elif tuple(new) != tuple(orig):
                 mapping[tuple(orig)] = tuple(new)
     return mapping
+
+
+# ── loading the art (marks the eye whites) ───────────────────────────────────
+
+_RAW_CACHE: dict = {}      # path -> the image with its eye whites marked (copied on every use)
+
+
+def _mark_eye_whites(surf: pygame.Surface) -> pygame.Surface:
+    """Give the white pixels that touch a blue pupil the private EYE_MARK colour. Iron tools and
+    sword swishes use the same white, but they never touch a pupil."""
+    w, h = surf.get_size()
+    pupils, whites = set(), []
+    for y in range(h):
+        for x in range(w):
+            c = surf.get_at((x, y))
+            if not c.a:
+                continue
+            rgb = (c.r, c.g, c.b)
+            if rgb == _PUPIL:
+                pupils.add((x, y))
+            elif rgb == _WHITE:
+                whites.append((x, y))
+    if not pupils or not whites:
+        return surf
+    out = surf.copy()
+    for x, y in whites:
+        if any((x + dx, y + dy) in pupils for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+            out.set_at((x, y), (EYE_MARK[0], EYE_MARK[1], EYE_MARK[2], 255))
+    return out
+
+
+def load_image(path, size=None) -> pygame.Surface:
+    """Same as core.image_loader.load_image, but the eye whites come back marked (EYE_MARK).
+    Use it for the hero's art; recolor() turns the mark into the chosen eye colour."""
+    from dungeonscraft.core import image_loader
+    key = str(path)
+    base = _RAW_CACHE.get(key)
+    if base is None:
+        base = _mark_eye_whites(image_loader.load_image(Path(path)))
+        _RAW_CACHE[key] = base
+    img = base.copy()
+    if size is not None:
+        img = pygame.transform.scale(img, size)
+    return img
+
+
+def load_frames(directory, template: str, indices, scale: int = 1) -> list:
+    """Same as core.image_loader.load_frames, with marked eye whites (a fresh list each time)."""
+    frames = []
+    for i in indices:
+        img = load_image(Path(directory) / template.format(i))
+        if scale != 1:
+            img = pygame.transform.scale(img, (img.get_width() * scale, img.get_height() * scale))
+        frames.append(img)
+    return frames
 
 
 # ── recolouring surfaces ──────────────────────────────────────────────────────
@@ -260,6 +325,9 @@ PRESETS = {
     "hair": ((25, 20, 20), (60, 35, 20), (99, 60, 30), (99, 16, 8), (170, 50, 25), (225, 190, 110),
              (240, 230, 200), (150, 150, 155), (235, 235, 240), (50, 90, 200), (230, 110, 170),
              (60, 160, 80)),
+    "eyewhite": ((255, 255, 255), (235, 235, 225), (215, 215, 220), (240, 225, 170), (255, 200, 200),
+                 (190, 255, 200), (180, 230, 255), (255, 240, 120), (255, 120, 80), (60, 60, 70),
+                 (20, 20, 20), (200, 140, 255)),
     "eyes": ((6, 118, 204), (40, 160, 70), (110, 65, 30), (150, 110, 40), (140, 150, 160),
              (140, 70, 200), (200, 40, 40), (230, 160, 30), (20, 20, 20), (20, 170, 170)),
 }
