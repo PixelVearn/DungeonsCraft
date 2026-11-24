@@ -11773,7 +11773,7 @@ class GamePanel:
         wall_clip = pygame.Rect(-20000, -20000, 40000, 20000 + front_y).clip(old)
         parts = None
         if p.attacking or p.placing or p._bow_pose_active():
-            parts = self._rider_pose_parts(pimg, px, py)
+            parts = self._rider_pose_parts(pimg, px, py, front_y - pos[1])
         if parts is None:
             self.screen.set_clip(wall_clip)                        # idle: all of him sits behind the wall
             self.screen.blit(pimg, pos)
@@ -11785,18 +11785,37 @@ class GamePanel:
             self.screen.blit(extras, pos)                          # arm, blade, bow and arrow come out in front
         self.screen.set_clip(old)
 
-    def _rider_pose_parts(self, pimg, px: int, py: int):
-        """Split a swing / bow frame into (body, extras). Everything the pose did NOT change from
-        the plain standing sprite is `body` (head, torso, legs); what differs -- the reaching arm,
-        the blade, the bow and its arrow -- is `extras`. The rider's body is cut off by the cart's
-        front wall, but extras are drawn in full, so a swing or a drawn bow is never cropped.
-        Returns None if it cannot be split (then the caller just clips the whole sprite)."""
+    # Colours that belong to the hand / weapon even though the face uses them too (skin, white).
+    _RIDER_KEEP_COLORS = ((213, 164, 164), (255, 255, 255))
+
+    def _rider_body_palette(self):
+        """Packed RGB of every colour the plain standing sprite uses (all four directions), minus
+        skin and white -- those also paint the hand and the bowstring / arrow. What is left is
+        'body': armour greys, black outline, clothes, boots. Blade, hilt and bow are NOT in it."""
+        pal = self.__dict__.get("_rider_palette_cache")
+        if pal is None:
+            import numpy as np
+            keep = {(r << 16) | (g << 8) | b for r, g, b in self._RIDER_KEEP_COLORS}
+            found = set()
+            for d in ("down", "up", "left", "right"):
+                img = self.player.frames[d][0]
+                rgb = pygame.surfarray.array3d(img).astype(np.int64)
+                al = pygame.surfarray.array_alpha(img) > 0
+                found |= set(np.unique(((rgb[..., 0] << 16) | (rgb[..., 1] << 8) | rgb[..., 2])[al]).tolist())
+            pal = self._rider_palette_cache = np.array(sorted(found - keep), dtype=np.int64)
+        return pal
+
+    def _rider_pose_parts(self, pimg, px: int, py: int, wall_local: int):
+        """Split a swing / bow frame into (body, extras) for a rider sitting behind the cart wall.
+
+        `wall_local` = row of `pimg` (screen px) where the cart's front wall starts. Above it
+        nothing is hidden. Below it only what is NOT a body colour (blade, hilt, bow, arrow, the
+        hand -- every wood / stone / iron / gold tier uses colours the body never does) is drawn
+        in front of the wall; the body itself -- back, torso, legs, outline -- stays hidden behind
+        it, whatever pose he is in.
+        Returns None if it cannot be split (the caller then simply clips the whole sprite)."""
         p = self.player
-        base = p.frames[p.attack_dir if (p.attacking or p.placing) else (p.bow_dir or p.direction)][0]
-        bw, bh = base.get_size()
-        ox = (p.rect.centerx - bw // 2) - px            # where the standing sprite sits relative to
-        oy = (p.rect.bottom - bh) - py                  # the pose image (same anchoring as get_draw_pos)
-        key = (id(pimg), id(base), ox, oy)
+        key = (id(pimg), wall_local)
         cache = self.__dict__.setdefault("_rider_split_cache", {})
         hit = cache.get(key)
         if hit is not None:
@@ -11805,24 +11824,22 @@ class GamePanel:
             import numpy as np
             if pimg.get_alpha() not in (None, 255):
                 return None
-            pw, ph = pimg.get_size()
-            pa = pygame.surfarray.array3d(pimg).astype(np.int16)
-            pal = pygame.surfarray.array_alpha(pimg)
-            ba = pygame.surfarray.array3d(base).astype(np.int16)
-            bal = pygame.surfarray.array_alpha(base)
-            same = np.zeros((pw, ph), dtype=bool)
-            x0, y0 = max(0, ox), max(0, oy)
-            x1, y1 = min(pw, ox + bw), min(ph, oy + bh)
-            if x1 <= x0 or y1 <= y0:
-                return None
-            sub_p = pa[x0:x1, y0:y1]; sub_b = ba[x0 - ox:x1 - ox, y0 - oy:y1 - oy]
-            same[x0:x1, y0:y1] = ((sub_p == sub_b).all(axis=2)
-                                  & (bal[x0 - ox:x1 - ox, y0 - oy:y1 - oy] > 0) & (pal[x0:x1, y0:y1] > 0))
-            body = pimg.copy().convert_alpha(); extras = pimg.copy().convert_alpha()
-            ba_alpha = pygame.surfarray.pixels_alpha(body); ea_alpha = pygame.surfarray.pixels_alpha(extras)
-            ba_alpha[~same] = 0
-            ea_alpha[same] = 0
-            del ba_alpha, ea_alpha
+            w, h = pimg.get_size()
+            rgb = pygame.surfarray.array3d(pimg).astype(np.int64)
+            packed = (rgb[..., 0] << 16) | (rgb[..., 1] << 8) | rgb[..., 2]
+            opaque = pygame.surfarray.array_alpha(pimg) > 0
+            yy = np.broadcast_to(np.arange(h), (w, h))
+            body_colored = np.isin(packed, self._rider_body_palette())
+            below = yy >= wall_local
+            in_front = below & opaque & ~body_colored
+            body_alpha = opaque & ~in_front
+            body = pimg.copy().convert_alpha()
+            extras = pimg.copy().convert_alpha()
+            ba = pygame.surfarray.pixels_alpha(body)
+            ea = pygame.surfarray.pixels_alpha(extras)
+            ba[~body_alpha] = 0
+            ea[~in_front] = 0
+            del ba, ea
             if len(cache) > 256:
                 cache.clear()
             cache[key] = (body, extras)
