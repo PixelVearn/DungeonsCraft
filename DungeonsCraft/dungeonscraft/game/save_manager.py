@@ -54,7 +54,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-SAVE_VERSION   = 7          # bump when format changes (6: chest / placed-torch keys are WORLD coords; 7: wheat has 4 stages, ripe = "Wh4")
+SAVE_VERSION   = 8          # bump when format changes (6: chest / placed-torch keys are WORLD coords; 7: wheat has 4 stages, ripe = "Wh4"; 8: placed minecarts are saved)
 THUMB_W        = 160        # world-list thumbnail width (px)
 THUMB_INTERVAL = 30.0       # seconds between thumbnail refreshes while playing
 AUTO_SAVE_INTERVAL  = 2.0    # seconds between full disk writes
@@ -546,6 +546,8 @@ def _serialise_game(game_panel) -> dict:
         "spawned_chunks_d2":  spawned_chunks_d2,
         "nav_stack":          nav_stack,
         "mobs":               mobs,
+        # Placed minecarts of every depth, as stable WORLD tiles + exact motion (+ "rider").
+        "minecarts":          gp._cart_save_entries() if hasattr(gp, "_cart_save_entries") else [],
         "mobs_depth":         mobs_depth,
         "playtime":    getattr(gp, "_real_playtime", getattr(gp, "_playtime", 0.0)),
         "world_time":  getattr(gp, "_playtime", 0.0),   # day/night clock (sleep skips it ahead)
@@ -903,6 +905,16 @@ def _deserialise_into(data: dict, game_panel):
     # Monsters set aside by a death respawn belong to the world being left
     # (live monsters are never saved), so they must not carry into this one.
     gp._stashed_mobs = {}
+    # Placed minecarts: parked by depth; the viewport loader of that depth puts them back
+    # (GamePanel._restore_stashed_carts), the same route the monsters take.
+    gp._cart_store = {}
+    gp.minecarts = []
+    for _e in data.get("minecarts", []) or []:
+        try:
+            gp._cart_store.setdefault(int(_e["depth"]), []).append(
+                {**_e, "wx": int(_e["wx"]), "wy": int(_e["wy"])})
+        except (KeyError, TypeError, ValueError):
+            print(f"[SaveManager] skipped a damaged minecart entry: {_e!r}")
     gp._chunk_mobs = {}          # frozen mobs of the world being replaced
 
     # Re-create the monsters/sheep that were alive when the game was saved.

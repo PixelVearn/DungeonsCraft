@@ -738,7 +738,9 @@ class GamePanel:
         self._proj_scope = None            # (world id, depth) the projectiles belong to
         # Placed minecarts (gameplay/minecart_rules.Minecart) and the level they belong to.
         self.minecarts: list = []
-        self._cart_scope = None
+        # Carts of OTHER levels (and carts set aside while the map is rebuilt), by depth, as stable
+        # WORLD tiles: {depth: [record, ...]}. Saved with the game; see _stash_carts.
+        self._cart_store: dict = {}
         self._bow = {"drawing": False, "t": 0.0, "release_t": 0.0, "cd": 0.0, "no_arrow_msg_t": 0.0}
         self._egg_throw_cd = 0.0
         self._world_monsters: dict[tuple[int,int], list] = {}
@@ -1370,7 +1372,9 @@ class GamePanel:
 
         # ── creatures, ground items, villages ────────────────────────────
         self._world_monsters.clear()
-        self._stashed_mobs.clear()   # a NEW world must not inherit the old one's monsters
+        self._stashed_mobs.clear()
+        self._cart_store.clear()
+        self.minecarts = []   # a NEW world must not inherit the old one's monsters
         self._chunk_mobs.clear()
         self._spawned_chunks.clear()
         self._spawned_chunks_d1.clear()
@@ -1879,6 +1883,7 @@ class GamePanel:
         belonging to `depth`, by world position, until the viewport for that
         depth is next built (_restore_stashed_mobs). Nothing is lost: if the
         respawn is on the same depth they are back before the next frame."""
+        self._stash_carts(depth)
         self._release_all_animal_leads()   # leads are not carried between levels: you get them back
         self.villages.retire_all()        # villagers freeze at their exact position (not in the stash)
         snapshot = self._snapshot_mob_world_positions()
@@ -1911,6 +1916,7 @@ class GamePanel:
         _cx/_cy and the player are final. A mob whose chunk is not inside the
         new window is not dropped and not left outside the grid: it is frozen
         in its own chunk (see _freeze_mob) until that chunk loads."""
+        self._restore_stashed_carts(depth)
         snapshot = self._stashed_mobs.pop(depth, None)
         if not snapshot:
             return
@@ -3285,7 +3291,7 @@ class GamePanel:
         self.monsters = safe_monsters
         self.sheep = []
         self.projectiles = []
-        self.minecarts = []
+        self._stow_minecarts()      # last resort: normal level changes stashed them already
         if self.player is not None:
             self.player.riding = False
         self._monster_drop_done = set()
@@ -6378,6 +6384,9 @@ class GamePanel:
             for m in lst:
                 if not m.is_dying() and cell.colliderect(m.rect):
                     return True
+        for c in self.minecarts:
+            if not c.rider and cell.colliderect(self._cart_hit_rect(c)):
+                return True
         return False
 
     def _entity_blocks_placement(self, tx: int, ty: int, item_name: str) -> bool:
@@ -11408,7 +11417,9 @@ class GamePanel:
         return sym if sym in RAIL_SYMBOLS else None
 
     def _cart_in_grid(self, c) -> bool:
-        return 0 <= c.tx < self.world.w and 0 <= c.ty < self.world.h
+        # Only the INTERIOR is real map: the outer ring of the window belongs to chunks that are
+        # not loaded, so a cart there waits (it must not be judged 'rail gone' and break).
+        return 1 <= c.tx < self.world.w - 1 and 1 <= c.ty < self.world.h - 1
 
     def _cart_center_px(self, c) -> tuple[float, float]:
         x, y = c.center_tiles()
@@ -11444,6 +11455,7 @@ class GamePanel:
         if any(c.nearest_cell() == (tx, ty) for c in self.minecarts):
             return
         self.minecarts.append(minecart_rules.Minecart(tx, ty))
+        self._refresh_cart_solids()
         self._remove_item_from_slot(self._selected_slot, 1)
         self.sound.play_place()
         self.player.start_placing()
@@ -11480,13 +11492,34 @@ class GamePanel:
         c.rider = True
         self.player.riding = True
         self._sync_rider(c)
+        self._refresh_cart_solids()
         self.villages._push_toast("Right-click to get out", (235, 235, 235), key="cart_out")
 
     def _dismount_minecart(self) -> None:
+        riding = self._riding_cart()
         for c in self.minecarts:
             c.rider = False
         if self.player is not None:
             self.player.riding = False
+            if riding is not None and self.world is not None:
+                self._place_player_beside_cart(riding)      # the cart is solid now: step out beside it
+        self._refresh_cart_solids()
+
+    def _place_player_beside_cart(self, c) -> None:
+        p, ts = self.player, self.tile_size
+        cx, cy = self._cart_center_px(c)
+        flat = (c.dir or c.last_dir) in ("E", "W")
+        sides = [(0, -1), (0, 1), (-1, 0), (1, 0)] if flat else [(-1, 0), (1, 0), (0, -1), (0, 1)]
+        sides += [(-1, -1), (1, -1), (-1, 1), (1, 1)]
+        body = self._cart_hit_rect(c)
+        for ox, oy in sides:
+            r = p.rect.copy()
+            r.center = (int(cx + ox * ts * 0.9), int(cy + oy * ts * 0.9))
+            if r.colliderect(body) or self.world.colliders_for_rect(r):
+                continue
+            p.rect.center = r.center
+            p.pos.update(p.rect.topleft)
+            return
 
     def _sync_rider(self, c) -> None:
         """Keep the rider sitting in the middle of the cart."""
@@ -11516,12 +11549,12 @@ class GamePanel:
     def _update_minecarts(self, dt: float) -> None:
         if self.world is None:
             return
-        scope = (id(self.world), self.current_depth)
-        if scope != self._cart_scope:                       # another level: carts do not follow you
-            if self._cart_scope is not None:
-                self._stow_minecarts()
-            self._cart_scope = scope
-            return
+        try:
+            self._step_minecarts(dt)
+        finally:
+            self._refresh_cart_solids()                     # entities see the cart where it is NOW
+
+    def _step_minecarts(self, dt: float) -> None:
         if not self.minecarts:
             if self.player is not None:
                 self.player.riding = False
@@ -11533,6 +11566,7 @@ class GamePanel:
             dx, dy, _run = self.input_manager.movement()
             if dx or dy:
                 push = (("E" if dx > 0 else "W") if abs(dx) >= abs(dy) else ("S" if dy > 0 else "N"))
+        bodies = [m.rect for lst in (self.monsters, self.sheep) for m in lst if not m.is_dying()]
         for c in list(self.minecarts):
             if not self._cart_in_grid(c):
                 continue                                    # outside the loaded map: it waits
@@ -11540,12 +11574,53 @@ class GamePanel:
                 self._dismount_minecart()
             if c.rider and push is not None:
                 c.push(push, self._rail_at)                 # a rider's gentle push along the rail
+            before, before_rect = c.snapshot(), self._cart_hit_rect(c)
             c.step(dt, self._rail_at, self._cart_power(c))
+            if c.snapshot() != before:
+                after = self._cart_hit_rect(c)
+                blockers = bodies + ([p.rect] if p is not None and not c.rider else [])
+                if any(after.colliderect(b) and not before_rect.colliderect(b) for b in blockers):
+                    c.restore(before)                       # solid body in the way: the cart stops
+                    c.speed = 0.0
             if c.dir is None and c.t == 0.0 and self._rail_at(c.tx, c.ty) is None:
                 self._break_minecart(c)                     # the rail it sat on is gone
                 continue
             if c.rider:
                 self._sync_rider(c)
+
+    def _cart_solid_rects(self) -> list:
+        return [self._cart_hit_rect(c) for c in self.minecarts
+                if not c.rider and self._cart_in_grid(c)]
+
+    def _refresh_cart_solids(self) -> None:
+        """Publish the carts' bodies to the world: that makes them solid for the player, monsters,
+        villagers and animals alike (they all move through world.colliders_for_rect)."""
+        if self.world is not None:
+            self.world.dynamic_solids = self._cart_solid_rects()
+
+    def _tick_minecart_ambience(self, dt: float) -> None:
+        """Drive the rolling loop (minecart1.wav): the cart that sounds loudest to the player."""
+        best = None
+        if self.player is not None:
+            ts = self.tile_size
+            px, py = self.player.rect.center
+            for c in self.minecarts:
+                if c.dir is None or c.speed <= 0.3 or not self._cart_in_grid(c):
+                    continue
+                ratio = c.speed / minecart_rules.MAX_SPEED
+                if c.rider:
+                    dist, dx = 0.0, 0.0
+                else:
+                    cx, cy = self._cart_center_px(c)
+                    dx = (cx - px) / ts
+                    dist = math.hypot(dx, (cy - py) / ts)
+                loud = self.sound.cart_loudness(dist, ratio)
+                if best is None or loud > best[0]:
+                    best = (loud, dist, dx, ratio)
+        if best is None:
+            self.sound.update_minecart_ambience(dt, None)
+        else:
+            self.sound.update_minecart_ambience(dt, best[1], best[2], best[3])
 
     def _break_minecart(self, c) -> None:
         """Hit / left without track: the cart breaks and drops the minecart item."""
@@ -11554,19 +11629,73 @@ class GamePanel:
         cx, cy = self._cart_center_px(c)
         if c in self.minecarts:
             self.minecarts.remove(c)
+        self._refresh_cart_solids()
         self._spawn_item_drop("minecart", 1, cx, cy)
         self.particles.spawn_burst(cx, cy, "rail", 6)
-        self.sound.play_at("hit", cx, cy)
+        self.sound.play_at("break", cx, cy)                 # the break sound, not the mob-hit one
 
     def _stow_minecarts(self) -> None:
-        """Carts are not saved with the world yet, so before they would be lost (leaving the level,
-        quitting) every placed cart goes back into the bag (or drops at your feet if it is full)."""
+        """LAST RESORT only (carts are saved and kept per level now): if a cart is ever still
+        around when its map is thrown away, it goes back into the bag instead of vanishing."""
         if self.minecarts and self.player is not None:
             self._dismount_minecart()
             for _c in self.minecarts:
                 if self._add_item("minecart", 1) > 0:
                     self._spawn_item_drop("minecart", 1, self.player.rect.centerx, self.player.rect.centery)
         self.minecarts = []
+
+    # -- keeping carts across levels and saves -----------------------------------------------
+    def _cart_world_entry(self, c, keep_rider: bool = False) -> dict:
+        """A cart as a stable record: its cell as a WORLD tile (local tile numbers change whenever
+        the map window slides, world tiles never do) plus its exact motion."""
+        wx, wy = self._local_to_world(c.tx, c.ty)
+        entry = {"wx": int(wx), "wy": int(wy), "rider": bool(c.rider and keep_rider)}
+        entry.update(c.to_dict())
+        return entry
+
+    def _stash_carts(self, depth: int) -> None:
+        """Leaving `depth` (stairs, death ...): set its carts aside where they stand. Called from
+        _stash_mobs, i.e. BEFORE the viewport origin changes, exactly like the monsters."""
+        if self.world is None:
+            return
+        entries = [self._cart_world_entry(c) for c in self.minecarts]
+        if self.player is not None:
+            self.player.riding = False
+        self.minecarts = []
+        if entries:
+            self._cart_store.setdefault(depth, []).extend(entries)
+
+    def _restore_stashed_carts(self, depth: int) -> None:
+        """The viewport of `depth` is built: put its carts back where they were left / saved."""
+        entries = self._cart_store.pop(depth, None)
+        if not entries or self.world is None:
+            return
+        mounted = False
+        for e in entries:
+            try:
+                tx, ty = self._world_to_local(int(e["wx"]), int(e["wy"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            c = minecart_rules.Minecart(tx, ty)
+            c.apply_dict(e)
+            self.minecarts.append(c)
+            if (e.get("rider") and not mounted and self.player is not None
+                    and not self.player.dying):
+                mounted = True
+                c.rider = True
+                self.player.riding = True
+                self._sync_rider(c)
+        if mounted:
+            self._sync_player_world_pos()
+        self._refresh_cart_solids()
+
+    def _cart_save_entries(self) -> list:
+        """Every placed cart of every level, for the save file."""
+        out = [dict(e, depth=int(d)) for d, es in self._cart_store.items() for e in es]
+        if self.world is not None:
+            out += [dict(self._cart_world_entry(c, keep_rider=True), depth=int(self.current_depth))
+                    for c in self.minecarts]
+        return out
 
     def _minecart_frames(self) -> list:
         """The 4 frames of assets/objects/minecart_sheet_16x16.png at the current tile size:
@@ -12447,6 +12576,8 @@ class GamePanel:
                         self._selected_slot = slot_idx
 
             self.sound.update(dt)
+            if self.paused or self.game_over:
+                self.sound.stop_minecart_ambience()
             if self.player is not None:
                 # Where "the ears" are, for every positional sound this frame.
                 self.sound.set_listener(self.player.rect.centerx,
@@ -12576,6 +12707,7 @@ class GamePanel:
 
                 self._update_projectiles(dt)        # arrows / thrown eggs in flight
                 self._update_minecarts(dt)          # carts on the rails (levers, riders)
+                self._tick_minecart_ambience(dt)    # minecart1.wav rolling loop
 
                 # Breeding: in-love pairs that met make a baby (and hearts drift off the lovers).
                 for parent_a, parent_b in animal_breeding.resolve(
@@ -12912,6 +13044,7 @@ class GamePanel:
         # after the loop has actually finished.
         self.sound.stop_fire_ambience()
         self.sound.stop_lava_ambience()
+        self.sound.stop_minecart_ambience()
         pygame.mixer.stop()   # leftover sfx channels (does not touch mixer.music)
 
         # ── Autosave on exit — always, every time ─────────────────────
@@ -12920,8 +13053,7 @@ class GamePanel:
         # closing the window can't eat it.
         if self.anvil_open:
             self._close_anvil()
-        self._stow_minecarts()           # placed carts are not saved yet: they go back into the bag
-        self._save_chunk_objects()
+        self._save_chunk_objects()          # placed carts are saved with the game now (not stowed)
         self.save_manager.autosave(self, reason="game exit")
         return loop_result
 
@@ -12950,6 +13082,7 @@ class GamePanel:
             self.sound.stop_music()
             self.sound.stop_fire_ambience()
             self.sound.stop_lava_ambience()
+            self.sound.stop_minecart_ambience()
             return False, "main_menu"
 
         elif action == "save":

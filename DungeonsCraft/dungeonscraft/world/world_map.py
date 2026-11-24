@@ -108,6 +108,11 @@ class WorldMap:
         # them (see pathfinding.has_line_of_sight / SEE_THROUGH); walking is still blocked.
         self.see_through_objects = {"F"}
         self.see_through: frozenset = frozenset()
+        # Solid BODIES that are not tiles (right now: parked / rolling minecarts), as pixel rects in
+        # the same space as the tiles. game_panel refreshes the list every frame. Because every
+        # mover (player, monsters, villagers, animals, knockback, swimming) already asks
+        # colliders_for_rect, one list here makes the cart solid for all of them.
+        self.dynamic_solids: list = []
         self.rebuild_blocked()
 
     def set_tile(self, tx: int, ty: int, new_char: str):
@@ -348,6 +353,10 @@ class WorldMap:
                     cols.append(pygame.Rect(
                         tx * self.tile_size, ty * self.tile_size,
                         self.tile_size, self.tile_size))
+        if self.dynamic_solids:
+            for body in self.dynamic_solids:
+                if body.colliderect(r):
+                    cols.append(body)
         return cols
 
     def raw_colliders_for_rect(self, r: pygame.Rect) -> list[pygame.Rect]:

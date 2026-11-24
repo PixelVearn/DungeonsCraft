@@ -91,6 +91,25 @@ class SoundManager:
         self._fire_volume    = 0.0   # current smoothed 0.0-1.0 volume
         self._fire_pan       = 0.0   # current smoothed -1 (left) .. +1 (right)
 
+        # ── Minecart rolling loop (see update_minecart_ambience) ──────────────
+        # minecart1.wav is a ~1.7 s recording of a cart rattling along the rails. It fades in
+        # and out at its ends (it is a one-shot), so a plain loop would dip to silence every
+        # 1.7 s -- _make_seamless_loop cuts its steady middle and cross-fades it into itself.
+        # Like the fire it owns one looping channel; unlike the fire the channel is not
+        # fixed: the loop is simply restarted if anything ever takes it over.
+        try:
+            # more voices than the default 8, so the fire + cart loops never starve one-shots
+            if pygame.mixer.get_init() and pygame.mixer.get_num_channels() < 16:
+                pygame.mixer.set_num_channels(16)
+        except Exception:
+            pass
+        self.sfx_minecart = self._load_sound("minecart1.wav")
+        self.sfx_minecart_loop = self._make_seamless_loop(self.sfx_minecart) or self.sfx_minecart
+        self._cart_channel = None
+        self._cart_playing = False
+        self._cart_volume  = 0.0     # current smoothed 0.0-1.0 volume
+        self._cart_pan     = 0.0     # current smoothed -1 (left) .. +1 (right)
+
         # ── Lava (see lava.py) ────────────────────────────────────────
         # Lava has no ambient loop any more: it sounds alive through random bubble pops near a
         # pool (lava_bubble_1 / lava_bubble_4 / lava_pop, one chosen at random each time) plus the one-shots made
@@ -127,6 +146,41 @@ class SoundManager:
         path = self.sound_dir / name
         try:
             return pygame.mixer.Sound(path)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _make_seamless_loop(sound, trim_s: float = 0.30, fade_s: float = 0.20):
+        """A copy of `sound` that loops with no gap, click or dip, or None if that cannot be
+        built (no numpy, odd mixer format ...) -- the caller then keeps the plain sound.
+
+        The recording fades in and out. Drop `trim_s` at each end (the fades), then cross-fade
+        the last `fade_s` of what is left into its own first `fade_s` (equal-power), so the
+        last sample flows straight into the first one of the next round."""
+        if sound is None:
+            return None
+        try:
+            import numpy as np
+            init = pygame.mixer.get_init()
+            if not init:
+                return None
+            rate = init[0]
+            arr = pygame.sndarray.array(sound)
+            n, xf = len(arr), int(fade_s * rate)
+            a, b = int(trim_s * rate), n - int(trim_s * rate)
+            if b - a < 3 * xf:
+                return None
+            body = arr[a:b].astype(np.float32)
+            ramp = np.linspace(0.0, 1.0, xf, dtype=np.float32) * (np.pi / 2)
+            fade_in, fade_out = np.sin(ramp), np.cos(ramp)
+            if body.ndim == 2:
+                fade_in, fade_out = fade_in[:, None], fade_out[:, None]
+            loop = body[xf:].copy()
+            loop[-xf:] = body[-xf:] * fade_out + body[:xf] * fade_in
+            info = np.iinfo(arr.dtype) if np.issubdtype(arr.dtype, np.integer) else None
+            if info is not None:
+                loop = np.clip(loop, info.min, info.max)
+            return pygame.sndarray.make_sound(np.ascontiguousarray(loop.astype(arr.dtype)))
         except Exception:
             return None
 
@@ -457,6 +511,80 @@ class SoundManager:
             except Exception:
                 pass
         self._fire_playing = False
+
+    # ------------------------------------------------------------------
+    # Minecart ambience -- the rolling rattle (assets/sound/minecart1.wav), looped while a cart
+    # moves. Minecraft-style: loudness follows how fast the cart goes AND how far away it is,
+    # it is panned toward its side, fades in as the cart sets off and out as it stops. Like the
+    # fire, many carts share one loop: the one that is loudest to the player's ears wins.
+    # ------------------------------------------------------------------
+    CART_FULL_VOLUME_TILES  = 2.0     # this close or closer = full loudness
+    CART_MAX_RANGE_TILES    = 14.0    # silent beyond this
+    CART_SLOWEST_LEVEL      = 0.30    # share of the volume a cart that has just started has
+    CART_VOLUME_SMOOTH_RATE = 6.0     # how fast the volume chases its target (per second)
+
+    @classmethod
+    def cart_loudness(cls, distance_tiles: float, speed_ratio: float) -> float:
+        """0..1 loudness of a cart `distance_tiles` away rolling at `speed_ratio` (0..1) of its
+        top speed -- a cart that has just set off is quiet, one at full speed is loud."""
+        if speed_ratio <= 0.0:
+            return 0.0
+        level = cls.CART_SLOWEST_LEVEL + (1.0 - cls.CART_SLOWEST_LEVEL) * min(1.0, speed_ratio)
+        return level * cls._distance_falloff(distance_tiles, cls.CART_FULL_VOLUME_TILES,
+                                             cls.CART_MAX_RANGE_TILES)
+
+    def _cart_channel_alive(self) -> bool:
+        ch = self._cart_channel
+        if ch is None:
+            return False
+        try:
+            return bool(ch.get_busy()) and ch.get_sound() is self.sfx_minecart_loop
+        except Exception:
+            return False
+
+    def update_minecart_ambience(self, dt: float, nearest_distance_tiles: float | None,
+                                 dx_tiles: float = 0.0, speed_ratio: float = 0.0):
+        """Call once per frame. `nearest_distance_tiles`: distance to the cart that sounds loudest
+        (None = no cart is rolling). `speed_ratio`: that cart's speed, 0..1 of its top speed.
+        Starts the loop when needed, keeps its volume / pan following the cart and stops the
+        channel once it has faded out (no silent loop left running in the background)."""
+        if self.sfx_minecart_loop is None:
+            return
+        if nearest_distance_tiles is None or speed_ratio <= 0.0:
+            target = 0.0
+        else:
+            target = self.cart_loudness(nearest_distance_tiles, speed_ratio)
+            self._cart_pan += (self._pan_from_dx(dx_tiles) - self._cart_pan) * min(1.0, 10.0 * dt)
+        if target != self._cart_volume:
+            self._cart_volume += (target - self._cart_volume) * min(1.0, self.CART_VOLUME_SMOOTH_RATE * dt)
+            if abs(target - self._cart_volume) < 0.003:
+                self._cart_volume = target
+        if self._cart_volume > 0.0 and not self._cart_channel_alive():
+            try:
+                self._cart_channel = self.sfx_minecart_loop.play(loops=-1)
+            except Exception:
+                self._cart_channel = None
+            self._cart_playing = self._cart_channel is not None
+        if self._cart_channel is not None and self._cart_playing:
+            try:
+                v = self._cart_volume * self._sfx_volume
+                l, r = self._pan_gains(self._cart_pan)
+                self._cart_channel.set_volume(min(1.0, v * l), min(1.0, v * r))
+            except Exception:
+                pass
+        if self._cart_volume <= 0.0 and self._cart_playing:
+            self.stop_minecart_ambience()
+
+    def stop_minecart_ambience(self):
+        """Silence the rolling loop at once (pause, game over, menu)."""
+        self._cart_volume = 0.0
+        if self._cart_channel is not None and self._cart_playing:
+            try:
+                self._cart_channel.stop()
+            except Exception:
+                pass
+        self._cart_channel = None
+        self._cart_playing = False
 
     # ------------------------------------------------------------------
     # Lava sounds: random bubble pops (see play_at("lava_pop")), no ambient loop.

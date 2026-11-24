@@ -95,6 +95,37 @@ class Minecart:
         self.tx -= dx_tiles
         self.ty -= dy_tiles
 
+    # -- remembering it ---------------------------------------------------------------
+    def snapshot(self) -> tuple:
+        """Everything that says where the cart is and how it moves (to undo a blocked step)."""
+        return (self.tx, self.ty, self.dir, self.last_dir, self.t, self.speed)
+
+    def restore(self, snap: tuple) -> None:
+        self.tx, self.ty, self.dir, self.last_dir, self.t, self.speed = snap
+
+    def to_dict(self) -> dict:
+        """The MOTION of the cart for a save file. Its cell is saved by the caller as a stable
+        world tile (local tile numbers change whenever the map window slides). A cart that
+        stopped part-way between two rails keeps that exact spot (dir + t)."""
+        return {"dir": self.dir, "last_dir": self.last_dir,
+                "t": round(self.t, 4), "speed": round(self.speed, 3)}
+
+    def apply_dict(self, d: dict) -> None:
+        """Inverse of to_dict. Tolerates a damaged or hand-edited save: anything odd becomes
+        'at rest in the middle of its cell'."""
+        def _dir(v):
+            return v if v in VECTOR else None
+        try:
+            direction = _dir(d.get("dir"))
+            t = min(0.9999, max(0.0, float(d.get("t", 0.0))))
+            speed = min(MAX_SPEED, max(0.0, float(d.get("speed", 0.0))))
+        except (TypeError, ValueError, AttributeError):
+            direction, t, speed = None, 0.0, 0.0
+        self.last_dir = _dir(d.get("last_dir")) if isinstance(d, dict) else None
+        self.dir = direction
+        self.t = t if direction is not None else 0.0
+        self.speed = speed if direction is not None else 0.0
+
     # -- the track ahead ---------------------------------------------------------
     def _accepts(self, tx: int, ty: int, d: str, rail_at) -> bool:
         """Does the cell reached from (tx, ty) by going `d` have a rail open toward us?"""
