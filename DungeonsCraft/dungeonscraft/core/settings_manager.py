@@ -20,7 +20,21 @@ _DEFAULTS: dict = {
     "show_aim_arrow":   True,     # the arrow around the player that points at the mouse cursor
     "show_villager_icons": True,  # the profession badge (guard, farmer...) floating above a villager's head
     "fps_limit":        60,       # in-game frame cap; 0 = unlimited (see FPS_LIMITS)
+    # On-screen notifications (Settings > Notifications). notify_all is the master switch.
+    "notify_all":       True,     # every notification below
+    "notify_village":   True,     # village toasts + the village-name banner
+    "notify_hints":     True,     # gameplay hints: minecart, bow "No arrows!", leash...
+    "notify_recipes":   True,     # "new recipe unlocked" popup
+    "notify_status":    True,     # status messages: inventory full, bed, spawn point, game saved
 }
+
+# (setting key, label shown in Settings > Notifications)
+NOTIFY_OPTIONS = (
+    ("notify_village", "Village Notifications"),
+    ("notify_hints",   "Hints (Minecart, Bow, Lead)"),
+    ("notify_recipes", "Recipe Unlocked"),
+    ("notify_status",  "Status (Bag Full, Bed, Saved)"),
+)
 
 # Frame caps offered in Settings, in cycling order. 0 = no cap at all.
 FPS_LIMITS = (30, 60, 120, 144, 240, 0)
@@ -100,6 +114,25 @@ class SettingsManager:
     @show_villager_icons.setter
     def show_villager_icons(self, v: bool):
         self._data["show_villager_icons"] = bool(v)
+
+    @property
+    def notify_all(self) -> bool:
+        return bool(self._data.get("notify_all", True))
+
+    @notify_all.setter
+    def notify_all(self, v: bool):
+        self._data["notify_all"] = bool(v)
+
+    def notify_enabled(self, category: str) -> bool:
+        """True if notifications of `category` (village / hints / recipes / status) may be shown."""
+        if not self.notify_all:
+            return False
+        return bool(self._data.get("notify_" + category, True))
+
+    def toggle_notify(self, key: str) -> bool:
+        """Flip one notify_* setting by its key; returns the new value."""
+        self._data[key] = not bool(self._data.get(key, True))
+        return bool(self._data[key])
 
     @property
     def fps_limit(self) -> int:

@@ -2044,13 +2044,14 @@ class VillageManager:
         v.panic_t = 0.0
         v._leave_bed()
         v.say("Hey! Where are we going?", 2.2)
-        self._push_toast(f"{v.record.name} is on a lead. Right-click to let go.", (235, 220, 160))
+        self._push_toast(f"{v.record.name} is on a lead. Right-click to let go.", (235, 220, 160),
+                         category="hints")
         return "leash"
 
     def break_leash(self, v) -> None:
         """He got further away than the lead allows."""
         if getattr(v, "leashed", False):
-            self._push_toast("The lead snapped!", (240, 150, 130))
+            self._push_toast("The lead snapped!", (240, 150, 130), category="hints")
             self.release_leash(v)
 
     def release_leash(self, v) -> None:
@@ -2505,8 +2506,10 @@ class VillageManager:
                 if nearby is not None:
                     fb = self.free_bed_count(nearby)
                     beds = f"  -  {fb} free bed{'s' if fb != 1 else ''}"
-                self.banner = [inside.name, f"{trading.reputation_label(rep)}  -  Elf Village  -  {n} residents{beds}",
-                               4.0, col]
+                if self._notify_ok("village"):
+                    self.banner = [inside.name,
+                                   f"{trading.reputation_label(rep)}  -  Elf Village  -  {n} residents{beds}",
+                                   4.0, col]
 
     def village_at_tile(self, gx: int, gy: int, margin: int | None = None):
         """The village whose grounds contain composite tile (gx, gy), else None."""
@@ -3163,9 +3166,17 @@ class VillageManager:
 
     # ── feedback: toasts + banner ───────────────────────────────────────
 
-    def _push_toast(self, text: str, color=(255, 240, 200), key: str | None = None) -> None:
-        """Show a toast. A toast with a `key` replaces any earlier one with the same key, so a run of
+    def _notify_ok(self, category: str) -> bool:
+        """Settings > Notifications: may toasts of this category be shown?"""
+        st = getattr(getattr(self, "gp", None), "settings", None)
+        return True if st is None else st.notify_enabled(category)
+
+    def _push_toast(self, text: str, color=(255, 240, 200), key: str | None = None,
+                    category: str = "village") -> None:
+        """Show a toast (unless the player switched that category off in Settings). A toast with a `key` replaces any earlier one with the same key, so a run of
         similar events (ten trades in a row) shows ONE refreshed toast instead of filling the screen."""
+        if not self._notify_ok(category):
+            return
         if key is not None:
             self.toasts = [t for t in self.toasts if len(t) < 4 or t[3] != key]
         self.toasts.append([text, 4.5, color, key])

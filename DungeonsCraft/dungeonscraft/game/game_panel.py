@@ -6184,7 +6184,7 @@ class GamePanel:
             a.lead_snapped = False
             a._flee_t = 0.0
             self.player.start_placing()
-            self.villages._push_toast("Leashed! Right-click it to let go.", (235, 220, 160))
+            self.villages._push_toast("Leashed! Right-click it to let go.", (235, 220, 160), category="hints")
             return True
         return False
 
@@ -6197,7 +6197,7 @@ class GamePanel:
         a.leashed = False
         a.lead_snapped = False
         if snapped:
-            self.villages._push_toast("The lead snapped!", (240, 150, 130))
+            self.villages._push_toast("The lead snapped!", (240, 150, 130), category="hints")
         try:
             left = self._add_item(nomads.LEAD, 1)
         except Exception:
@@ -7991,6 +7991,10 @@ class GamePanel:
         something that already happened shouldn't freeze mid-display
         just because the player opened a menu a moment later.
         """
+        if not self.settings.notify_enabled("recipes"):
+            self._recipe_toast_queue = []                   # switched off in Settings > Notifications
+            self._recipe_toast_timer = 0.0
+            return
         if self._recipe_toast_timer <= 0 or not self._recipe_toast_queue:
             return
         _tdt = self._toast_dt("recipe")
@@ -11325,7 +11329,7 @@ class GamePanel:
                     self._bow_set_pose(aim, 0)
                 elif b["no_arrow_msg_t"] <= 0.0:
                     b["no_arrow_msg_t"] = 1.5
-                    self.villages._push_toast("No arrows!", (235, 200, 140), key="no_arrows")
+                    self.villages._push_toast("No arrows!", (235, 200, 140), key="no_arrows", category="hints")
             return True
 
         b["t"] += dt
@@ -11455,7 +11459,7 @@ class GamePanel:
         if max(abs(tx - player_tile[0]), abs(ty - player_tile[1])) > 2:
             return
         if self._rail_at(tx, ty) is None:
-            self.villages._push_toast("A minecart goes on a rail", (235, 200, 140), key="cart_rail")
+            self.villages._push_toast("A minecart goes on a rail", (235, 200, 140), key="cart_rail", category="hints")
             return
         if any(c.nearest_cell() == (tx, ty) for c in self.minecarts):
             return
@@ -11499,7 +11503,7 @@ class GamePanel:
         self._sync_rider(c)
         self._refresh_cart_solids()
         key = self.input_manager.get_key_name("dismount")
-        self.villages._push_toast(f"Press {key} to get out", (235, 235, 235), key="cart_out")
+        self.villages._push_toast(f"Press {key} to get out", (235, 235, 235), key="cart_out", category="hints")
 
     def _dismount_minecart(self) -> None:
         riding = self._riding_cart()
@@ -13438,6 +13442,8 @@ class GamePanel:
         self._draw_recipe_toast(sw, sh)
 
         # ── Save confirmation toast (from pause-menu "Save Game") ──────
+        if not self.settings.notify_enabled("status"):
+            self._save_toast_timer = 0.0                    # switched off in Settings > Notifications
         if self._save_toast_timer > 0 and self._save_toast_text:
             self._save_toast_timer = max(0.0, self._save_toast_timer - self._toast_dt("save"))
             font = self.ui.font_small

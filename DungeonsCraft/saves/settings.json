@@ -15,10 +15,17 @@
     "inventory": 101,
     "use_potion": 102,
     "pause": 112,
-    "drop_item": 97
+    "drop_item": 97,
+    "village_standing": 118,
+    "dismount": 1073742048
   },
   "placement_highlight": true,
   "show_aim_arrow": true,
   "show_villager_icons": true,
-  "fps_limit": 0
+  "fps_limit": 0,
+  "notify_all": true,
+  "notify_village": true,
+  "notify_hints": true,
+  "notify_recipes": true,
+  "notify_status": true
 }

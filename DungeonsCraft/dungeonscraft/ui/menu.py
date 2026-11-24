@@ -19,7 +19,7 @@ import pygame
 from dungeonscraft.core.fonts          import legacy_font
 from dungeonscraft.game.save_manager   import SaveManager
 from dungeonscraft.ui.world_select      import WorldSelect
-from dungeonscraft.core.settings_manager import SettingsManager, FPS_LIMITS
+from dungeonscraft.core.settings_manager import SettingsManager, FPS_LIMITS, NOTIFY_OPTIONS
 
 # ── colours ───────────────────────────────────────────────────────────────────
 C_BG        = (10,  10,  20)
@@ -464,6 +464,10 @@ class Menu:
             r_ly   = self._btn(ly_lbl, self.font_mid, self.sw // 2, y + 14)
             y += row_h
 
+            # ── Notifications ── (opens the on/off list for toasts and hints)
+            r_notif = self._btn("Notifications  >", self.font_mid, self.sw // 2, y + 14)
+            y += row_h
+
             # ── Controls ──
             r_ctrl = self._btn("Controls / Rebind Keys", self.font_mid, self.sw // 2, y + 14)
             y += row_h
@@ -569,6 +573,11 @@ class Menu:
                 self.settings.keyboard_layout = nxt
                 self.settings.save()
 
+            # Notifications
+            elif r_notif.collidepoint(mp):
+                self._play(self._snd_confirm)
+                self._run_notification_settings(overlay=overlay)
+
             # Controls
             elif r_ctrl.collidepoint(mp):
                 self._play(self._snd_confirm)
@@ -576,6 +585,80 @@ class Menu:
 
             # Back
             elif r_back.collidepoint(mp):
+                self._play(self._snd_back)
+                self.settings.save()
+                return
+
+    # ═════════════════════════════════════════════════════════════════════════
+    # NOTIFICATIONS  (Settings > Notifications)
+    # ═════════════════════════════════════════════════════════════════════════
+
+    def _run_notification_settings(self, overlay=False):
+        """On/Off list for the on-screen notifications. The first switch turns them ALL off;
+        the others pick which kinds you still want (village, hints, recipes, status)."""
+        bg_snap = self.screen.copy() if overlay else None
+        while True:
+            self.clock.tick(60)
+            clicked, click_pos = False, None
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    self.settings.save(); return
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    clicked, click_pos = True, event.pos
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    self._play(self._snd_back)
+                    self.settings.save(); return
+
+            if bg_snap is not None:
+                self.screen.blit(bg_snap, (0, 0))
+                ov = pygame.Surface((self.sw, self.sh), pygame.SRCALPHA)
+                ov.fill(C_OVERLAY)
+                self.screen.blit(ov, (0, 0))
+            else:
+                self.screen.fill(C_BG)
+
+            title = self._r("Notifications", self.font_big, C_TITLE)
+            self._cx(title, 18)
+            row_h = max(56, self.font_mid.get_linesize() + 18)
+            y = 18 + title.get_height() + 30
+
+            master_on = self.settings.notify_all
+            r_all = self._btn("All Notifications:  " + ("ON" if master_on else "OFF"),
+                              self.font_mid, self.sw // 2, y + 14)
+            y += row_h + 8
+
+            rects = []
+            for key, label in NOTIFY_OPTIONS:
+                on = bool(self.settings.raw().get(key, True))
+                txt = f"{label}:  " + ("ON" if on else "OFF")
+                # greyed out while the master switch is off (they have no effect then)
+                rects.append((key, self._btn(txt, self.font_mid, self.sw // 2, y + 14,
+                                             disabled=not master_on)))
+                y += row_h
+            y += 8
+            r_back = self._btn("<< Back", self.font_mid, self.sw // 2, y + 14)
+
+            self._cursor()
+            pygame.display.flip()
+
+            if not clicked or click_pos is None:
+                continue
+            if r_all.collidepoint(click_pos):
+                self._play(self._snd_confirm)
+                self.settings.notify_all = not self.settings.notify_all
+                self.settings.save()
+                continue
+            hit = False
+            for key, rect in rects:
+                if rect.collidepoint(click_pos):
+                    self._play(self._snd_confirm)
+                    self.settings.toggle_notify(key)
+                    self.settings.save()
+                    hit = True
+                    break
+            if hit:
+                continue
+            if r_back.collidepoint(click_pos):
                 self._play(self._snd_back)
                 self.settings.save()
                 return
