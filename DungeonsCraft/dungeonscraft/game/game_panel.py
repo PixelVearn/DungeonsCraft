@@ -13203,12 +13203,20 @@ class GamePanel:
         except Exception:
             pass
         try:
-            return menu.run_pause_menu()
+            result = menu.run_pause_menu()
         finally:
             try:
                 pygame.mixer.unpause()
             except Exception:
                 pass
+        # The Player Skin screen (pause menu) saved new colours: rebuild the player's sprites now.
+        try:
+            from dungeonscraft.core import skin as _skin
+            if _skin.consume_changed() and self.player is not None:
+                self.player.apply_skin()
+        except Exception:
+            pass
+        return result
 
     def _handle_pause_result(self, pause_result: dict):
         """

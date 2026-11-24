@@ -5,6 +5,7 @@ import pygame
 
 from dungeonscraft.core.image_loader import load_frames, load_image
 from dungeonscraft.core import combat
+from dungeonscraft.core import skin
 from dungeonscraft.entities.entity import LivingEntity, hitbox_size, tile_px
 from dungeonscraft.entities import hurt_anim
 
@@ -498,6 +499,34 @@ class Player(LivingEntity):
             }
             for kind in ("ready", "loaded")
         }
+
+        # The player's own colours (Player Skin screen): applied last, to the finished frames.
+        self._apply_skin_colors()
+
+    # Every attribute of _load_sprites that holds player art.
+    _SKIN_SPRITE_ATTRS = ("frames", "attack_frames", "axe_attack_frames", "pickaxe_attack_frames",
+                          "empty_attack_frames", "_tier_attack_frames", "death_frames",
+                          "bow_frames", "bow_walk_frames")
+
+    def _apply_skin_colors(self) -> None:
+        """Re-colour all the sprites with the saved skin (core/skin.py). Done AFTER the tool tiers
+        are built, because those look for the original eye / sword-guard colours. Never lets a
+        problem here break the game: the original colours are used instead."""
+        try:
+            skin.ensure_loaded(self.assets_dir.parent.parent / "saves" / "skin.json")
+            mapping = skin.active_mapping()
+            if not mapping:
+                return
+            for name in self._SKIN_SPRITE_ATTRS:
+                if hasattr(self, name):
+                    setattr(self, name, skin.map_surfaces(
+                        getattr(self, name), lambda surf: skin.recolor(surf, mapping)))
+        except Exception:
+            pass
+
+    def apply_skin(self) -> None:
+        """Rebuild every sprite with the skin colours that are saved right now (live, in place)."""
+        self._load_sprites()
 
     def _on_rescale(self, new_tile_size: int, new_scale: int, ratio: float) -> None:
         hb_w, hb_h = hitbox_size((0.45, 0.30), new_tile_size, new_scale)   # same physical size at every scale

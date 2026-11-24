@@ -13,12 +13,14 @@ Screens:
   - Pause Menu
 """
 from __future__ import annotations
+from pathlib import Path
 from typing import Optional
 import pygame
 
 from dungeonscraft.core.fonts          import legacy_font
 from dungeonscraft.game.save_manager   import SaveManager
 from dungeonscraft.ui.world_select      import WorldSelect
+from dungeonscraft.ui.skin_editor       import SkinEditor
 from dungeonscraft.core.settings_manager import SettingsManager, FPS_LIMITS, NOTIFY_OPTIONS
 
 # ── colours ───────────────────────────────────────────────────────────────────
@@ -55,6 +57,7 @@ class Menu:
         self.sw = screen.get_width()
         self.sh = screen.get_height()
         self._sound_manager = sound_manager
+        self._assets_dir = Path(sound_dir).parent      # <project>/assets (the skin editor reads the hero art)
         self._input_manager = input_manager
 
         pygame.font.init()
@@ -64,6 +67,7 @@ class Menu:
         self._snd_confirm = self._load_sfx(sound_dir / "cursor2.wav")
         self._snd_back    = self._load_sfx(sound_dir / "cursor3.wav")
         self._apply_sfx_volume()
+        self._skin_editor = SkinEditor(self)    # Player Skin screen (colour editor)
         self._worlds = WorldSelect(self)      # the Minecraft-style world list + its dialogs
 
     # ── font / sound helpers ──────────────────────────────────────────────────
@@ -304,7 +308,7 @@ class Menu:
             show_hint = self.sh >= 300
             head_h = title.get_height() + 2 + sub.get_height() + m * 2    # title + tagline + breathing room
             bot  = self.sh - m - (hint.get_height() if show_hint else 0)
-            n = 5
+            n = 6
             gap = max(self.font_big.get_linesize() + 4,
                       min(self.font_big.get_linesize() + 22, (bot - (m + head_h)) // n))
             # Centre the WHOLE block (title + buttons) in the window instead of hugging the top.
@@ -319,8 +323,9 @@ class Menu:
             r_new   = self._btn("New Game",  self.font_big, cx, y0)
             r_cont  = self._btn(cont_lbl,    self.font_big, cx, y0 + gap,   disabled=not has_save)
             r_world = self._btn("Worlds",    self.font_big, cx, y0 + gap*2, disabled=not has_slot_save)
-            r_sett  = self._btn("Settings",  self.font_big, cx, y0 + gap*3)
-            r_quit  = self._btn("Quit",      self.font_big, cx, y0 + gap*4)
+            r_skin  = self._btn("Player Skin", self.font_big, cx, y0 + gap*3)
+            r_sett  = self._btn("Settings",  self.font_big, cx, y0 + gap*4)
+            r_quit  = self._btn("Quit",      self.font_big, cx, y0 + gap*5)
 
             if show_hint:
                 self._cx(hint, self.sh - hint.get_height() - 4)
@@ -342,6 +347,9 @@ class Menu:
                     self._play(self._snd_confirm)
                     result = self._worlds.run()
                     if result: return result
+                elif r_skin.collidepoint(click_pos):
+                    self._play(self._snd_confirm)
+                    self._skin_editor.run()
                 elif r_sett.collidepoint(click_pos):
                     self._play(self._snd_confirm)
                     self._run_settings()
@@ -783,7 +791,7 @@ class Menu:
             clicked   = False
             click_pos = None
 
-            items = ["Resume", "Settings", "Main Menu", "Quit"]
+            items = ["Resume", "Player Skin", "Settings", "Main Menu", "Quit"]
             note_txt = "Progress is saved automatically"
 
             for event in pygame.event.get():
@@ -826,9 +834,10 @@ class Menu:
             by    = py + pm + title.get_height() + pm + gap // 2
 
             r_res  = self._btn(items[0], self.font_mid, cx_p, by)
-            r_set  = self._btn(items[1], self.font_mid, cx_p, by + gap)
-            r_menu = self._btn(items[2], self.font_mid, cx_p, by + gap*2)
-            r_quit = self._btn(items[3], self.font_mid, cx_p, by + gap*3, warn=True)
+            r_skin = self._btn(items[1], self.font_mid, cx_p, by + gap)
+            r_set  = self._btn(items[2], self.font_mid, cx_p, by + gap*2)
+            r_menu = self._btn(items[3], self.font_mid, cx_p, by + gap*3)
+            r_quit = self._btn(items[4], self.font_mid, cx_p, by + gap*4, warn=True)
 
             note = self._r(note_txt, self.font_small, C_DIM)
             self._cx(note, py + ph - pm - note.get_height())
@@ -841,6 +850,10 @@ class Menu:
                 if r_res.collidepoint(mp):
                     self._play(self._snd_confirm)
                     return {"action": "resume"}
+                elif r_skin.collidepoint(mp):
+                    self._play(self._snd_confirm)
+                    self.screen.blit(bg_snap, (0, 0))
+                    self._skin_editor.run(overlay=True)
                 elif r_set.collidepoint(mp):
                     self._play(self._snd_confirm)
                     self.screen.blit(bg_snap, (0, 0))
