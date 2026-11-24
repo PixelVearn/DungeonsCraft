@@ -11461,14 +11461,14 @@ class GamePanel:
         self.player.start_placing()
 
     def _try_minecart_click(self) -> bool:
-        """RMB: while riding it gets you out; otherwise it gets you into the cart under the cursor
-        (if you are close enough). True when the click was used."""
+        """RMB: gets you into the cart under the cursor (if you are close enough). While riding it
+        does nothing here, so the click goes on to levers / doors / held items; the dismount key
+        (Ctrl) gets you out. True when the click was used."""
         p = self.player
         if p is None or not self.camera:
             return False
         if self._riding_cart() is not None:
-            self._dismount_minecart()
-            return True
+            return False        # RMB is free while riding (lever, door, item ...): Ctrl gets you out
         if not self.minecarts:
             return False
         mx, my = self.input_manager.mouse_pos()
@@ -11493,7 +11493,8 @@ class GamePanel:
         self.player.riding = True
         self._sync_rider(c)
         self._refresh_cart_solids()
-        self.villages._push_toast("Right-click to get out", (235, 235, 235), key="cart_out")
+        key = self.input_manager.get_key_name("dismount")
+        self.villages._push_toast(f"Press {key} to get out", (235, 235, 235), key="cart_out")
 
     def _dismount_minecart(self) -> None:
         riding = self._riding_cart()
@@ -11504,6 +11505,16 @@ class GamePanel:
             if riding is not None and self.world is not None:
                 self._place_player_beside_cart(riding)      # the cart is solid now: step out beside it
         self._refresh_cart_solids()
+
+    def _handle_dismount_key(self) -> None:
+        """Ctrl: get out of the minecart you ride or out of the bed you sleep in."""
+        p = self.player
+        if p is None or p.dying or self.game_over:
+            return
+        if p.sleeping:
+            self._handle_sleep_click()          # same two steps as the RMB-on-bed route
+        elif self._riding_cart() is not None:
+            self._dismount_minecart()
 
     def _place_player_beside_cart(self, c) -> None:
         p, ts = self.player, self.tile_size
@@ -11729,24 +11740,41 @@ class GamePanel:
             cx, cy = self._cart_center_px(c)
             self.screen.blit(img, img.get_rect(center=(int(cx - off.x), int(cy - off.y))))
 
+    # Row (in the 16-px cart art) where the FRONT wall starts, per frame of minecart_sheet: above
+    # it is the open mouth of the cart, below it planks and wheels. The rider is only drawn above.
+    _CART_FRONT_WALL_ROW = {0: 5, 1: 4, 2: 5, 3: 5}
+    _RIDER_POSE_REACH = 3      # extra art px of the sprite shown over the wall while swinging / aiming
+    _RIDER_RISE = 5            # art px the standing sprite is lifted so head + chest fill the mouth
+
     def _draw_rider(self, c) -> None:
-        """The player sitting in the cart: only the upper body shows above the cart's rim (the
-        sprite is cut off there, like a swimmer at the waterline) and the cart is drawn over the
-        rest, so he looks like he is inside it."""
+        """The player sitting IN the cart: the cart is drawn first, then the player's real sprite
+        (so swings, the bow pose, held tools and armour all show while riding) sunk into its
+        mouth and cut off at the cart's front wall -- head and chest above the rim, legs hidden
+        inside. Blinking after a hit / invisibility are honoured like for a walking player."""
         ts = self.tile_size
         s = max(1, ts // 16)                                       # one art pixel in screen pixels
         off = self.camera.offset
         cx, cy = self._cart_center_px(c)
         sx, sy = int(cx - off.x), int(cy - off.y)
-        cart_top = sy - ts // 2
-        body = self.player.frames[self.player.direction][0]        # the standing frame
-        clip_line = cart_top + 6 * s                               # nothing of him below this line
+        frame = c.frame_index(self._rail_at)
+        cart_img = self._minecart_frames()[frame]
+        cart_rect = cart_img.get_rect(center=(sx, sy))
+        self.screen.blit(cart_img, cart_rect)
+
+        p = self.player
+        pimg = p.get_draw_image()
+        if pimg is None:
+            return                                                 # blinking / invisible: cart only
+        px, py = p.get_draw_pos()
+        standing_top = p.rect.bottom - 16 * s - int(off.y)         # where a standing sprite's top is (screen px)
+        lift = standing_top - (cart_rect.top - self._RIDER_RISE * s)
+        front_y = cart_rect.top + self._CART_FRONT_WALL_ROW.get(frame, 5) * s
+        if p.attacking or p.placing or p._bow_pose_active():
+            front_y += self._RIDER_POSE_REACH * s       # arms, tool and bow reach out over the rim
         old = self.screen.get_clip()
-        self.screen.set_clip(pygame.Rect(0, -10000, 20000, clip_line + 10000).clip(old))
-        self.screen.blit(body, (sx - body.get_width() // 2, cart_top - 4 * s))
+        self.screen.set_clip(pygame.Rect(-20000, -20000, 40000, 20000 + front_y).clip(old))
+        self.screen.blit(pimg, (int(px - off.x), int(py - off.y) - lift))
         self.screen.set_clip(old)
-        img = self._minecart_frames()[c.frame_index(self._rail_at)]
-        self.screen.blit(img, img.get_rect(center=(sx, sy)))
 
     def _projectile_colliders(self, r) -> list:
         """The rects under `r` that stop an arrow / egg: only walls, doors and trees (see
@@ -12331,6 +12359,11 @@ class GamePanel:
                         self._close_standing()
                     else:
                         self._open_standing()
+
+                # Dismount key (Ctrl): climb out of a minecart / get out of bed, like Minecraft's
+                # sneak. Keeps RMB free for levers, doors, items ... while riding.
+                if self.input_manager.consume_dismount():
+                    self._handle_dismount_key()
 
                 # Drop-item key: the WHOLE stack drops ONLY when the mouse
                 # is actually hovering an item slot (any screen: inventory,

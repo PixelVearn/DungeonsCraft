@@ -600,6 +600,7 @@ class Menu:
             ("use_potion", "Quick-Use Potion"),
             ("drop_item",  "Drop Held Item"),
             ("village_standing", "Village Standing"),
+            ("dismount",   "Get Out of Minecart / Bed"),
             ("pause",      "Pause"),
         ]
         waiting_for = None   # action_id being rebound, or None

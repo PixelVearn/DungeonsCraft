@@ -64,6 +64,7 @@ DEFAULT_BINDINGS_QWERTY: dict[str, int] = {
     "pause":      pygame.K_p,
     "drop_item":  pygame.K_q,   # drop the currently held/selected item — Q is Minecraft's real default
     "village_standing": pygame.K_v,   # open the village-standing page (how each village sees you)
+    "dismount":   pygame.K_LCTRL,    # get out of a minecart / bed (Minecraft's sneak-to-exit); RMB stays free
 }
 
 DEFAULT_BINDINGS_AZERTY: dict[str, int] = {
@@ -232,6 +233,7 @@ class InputManager:
         self._use_potion        = False
         self._pause_pressed     = False
         self._standing_toggle   = False
+        self._dismount_pressed  = False
         self._drop_item_pressed = False
         self._drop_item_held    = False  # true for as long as the key is down (for repeat-while-held)
         self._scroll_delta      = 0      # mouse wheel: +1 scroll down, -1 scroll up
@@ -261,6 +263,7 @@ class InputManager:
                     elif action == "use_potion":self._use_potion      = True
                     elif action == "pause":    self._pause_pressed    = True
                     elif action == "village_standing": self._standing_toggle = True
+                    elif action == "dismount": self._dismount_pressed = True
                     elif action == "drop_item":
                         self._drop_item_pressed = True
                         self._drop_item_held    = True
@@ -286,6 +289,7 @@ class InputManager:
                     elif action == "use_potion":self._use_potion      = True
                     elif action == "pause":    self._pause_pressed    = True
                     elif action == "village_standing": self._standing_toggle = True
+                    elif action == "dismount": self._dismount_pressed = True
                     elif action == "drop_item":
                         self._drop_item_pressed = True
                         self._drop_item_held    = True
@@ -371,6 +375,11 @@ class InputManager:
     def consume_standing_toggle(self) -> bool:
         v = self._standing_toggle
         self._standing_toggle = False
+        return v
+
+    def consume_dismount(self) -> bool:
+        v = self._dismount_pressed
+        self._dismount_pressed = False
         return v
 
     def consume_inventory_toggle(self) -> bool:
