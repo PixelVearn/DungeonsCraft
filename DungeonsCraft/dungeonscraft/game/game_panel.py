@@ -39,6 +39,7 @@ from dungeonscraft.rendering.shadow import draw_shadow
 from dungeonscraft.rendering import shadow as _shadow_mod
 from dungeonscraft.rendering import combat_fx            # aim arrow + swing arcs (free-aim combat)
 from dungeonscraft.core import combat                    # 360 degree aim / swing geometry
+from dungeonscraft.core import skin as _skin_mod              # player skin colours (Player Skin screen)
 from dungeonscraft.audio.sound_manager import SoundManager
 from dungeonscraft.rendering.tileset import TileSet
 from dungeonscraft.ui.ui import UI, CRAFT_TABLE_SIZE, CRAFT_ANVIL_SIZE, ITEM_NAMES, CHEST_ROWS, CHEST_COLS
@@ -12181,6 +12182,9 @@ class GamePanel:
         loop_result = "quit"
 
         while running:
+            # A skin saved on the main menu (or anywhere) is applied to the hero at once.
+            if _skin_mod.consume_changed() and self.player is not None:
+                self.player.apply_skin()
             # Frame cap comes from Settings (0 = unlimited). The 1 ms floor keeps dt from
             # ever being exactly 0 when the cap is off and a frame finishes in < 1 ms.
             dt = max(0.001, min(self.clock.tick(self.settings.fps_limit) / 1000.0, 1/30))
