@@ -11743,7 +11743,6 @@ class GamePanel:
     # Row (in the 16-px cart art) where the FRONT wall starts, per frame of minecart_sheet: above
     # it is the open mouth of the cart, below it planks and wheels. The rider is only drawn above.
     _CART_FRONT_WALL_ROW = {0: 5, 1: 4, 2: 5, 3: 5}
-    _RIDER_POSE_REACH = 3      # extra art px of the sprite shown over the wall while swinging / aiming
     _RIDER_RISE = 5            # art px the standing sprite is lifted so head + chest fill the mouth
 
     def _draw_rider(self, c) -> None:
@@ -11769,12 +11768,67 @@ class GamePanel:
         standing_top = p.rect.bottom - 16 * s - int(off.y)         # where a standing sprite's top is (screen px)
         lift = standing_top - (cart_rect.top - self._RIDER_RISE * s)
         front_y = cart_rect.top + self._CART_FRONT_WALL_ROW.get(frame, 5) * s
-        if p.attacking or p.placing or p._bow_pose_active():
-            front_y += self._RIDER_POSE_REACH * s       # arms, tool and bow reach out over the rim
+        pos = (int(px - off.x), int(py - off.y) - lift)
         old = self.screen.get_clip()
-        self.screen.set_clip(pygame.Rect(-20000, -20000, 40000, 20000 + front_y).clip(old))
-        self.screen.blit(pimg, (int(px - off.x), int(py - off.y) - lift))
+        wall_clip = pygame.Rect(-20000, -20000, 40000, 20000 + front_y).clip(old)
+        parts = None
+        if p.attacking or p.placing or p._bow_pose_active():
+            parts = self._rider_pose_parts(pimg, px, py)
+        if parts is None:
+            self.screen.set_clip(wall_clip)                        # idle: all of him sits behind the wall
+            self.screen.blit(pimg, pos)
+        else:
+            body, extras = parts                                   # swinging / aiming:
+            self.screen.set_clip(wall_clip)
+            self.screen.blit(body, pos)                            # the body (legs!) stays behind the wall,
+            self.screen.set_clip(old)
+            self.screen.blit(extras, pos)                          # arm, blade, bow and arrow come out in front
         self.screen.set_clip(old)
+
+    def _rider_pose_parts(self, pimg, px: int, py: int):
+        """Split a swing / bow frame into (body, extras). Everything the pose did NOT change from
+        the plain standing sprite is `body` (head, torso, legs); what differs -- the reaching arm,
+        the blade, the bow and its arrow -- is `extras`. The rider's body is cut off by the cart's
+        front wall, but extras are drawn in full, so a swing or a drawn bow is never cropped.
+        Returns None if it cannot be split (then the caller just clips the whole sprite)."""
+        p = self.player
+        base = p.frames[p.attack_dir if (p.attacking or p.placing) else (p.bow_dir or p.direction)][0]
+        bw, bh = base.get_size()
+        ox = (p.rect.centerx - bw // 2) - px            # where the standing sprite sits relative to
+        oy = (p.rect.bottom - bh) - py                  # the pose image (same anchoring as get_draw_pos)
+        key = (id(pimg), id(base), ox, oy)
+        cache = self.__dict__.setdefault("_rider_split_cache", {})
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+        try:
+            import numpy as np
+            if pimg.get_alpha() not in (None, 255):
+                return None
+            pw, ph = pimg.get_size()
+            pa = pygame.surfarray.array3d(pimg).astype(np.int16)
+            pal = pygame.surfarray.array_alpha(pimg)
+            ba = pygame.surfarray.array3d(base).astype(np.int16)
+            bal = pygame.surfarray.array_alpha(base)
+            same = np.zeros((pw, ph), dtype=bool)
+            x0, y0 = max(0, ox), max(0, oy)
+            x1, y1 = min(pw, ox + bw), min(ph, oy + bh)
+            if x1 <= x0 or y1 <= y0:
+                return None
+            sub_p = pa[x0:x1, y0:y1]; sub_b = ba[x0 - ox:x1 - ox, y0 - oy:y1 - oy]
+            same[x0:x1, y0:y1] = ((sub_p == sub_b).all(axis=2)
+                                  & (bal[x0 - ox:x1 - ox, y0 - oy:y1 - oy] > 0) & (pal[x0:x1, y0:y1] > 0))
+            body = pimg.copy().convert_alpha(); extras = pimg.copy().convert_alpha()
+            ba_alpha = pygame.surfarray.pixels_alpha(body); ea_alpha = pygame.surfarray.pixels_alpha(extras)
+            ba_alpha[~same] = 0
+            ea_alpha[same] = 0
+            del ba_alpha, ea_alpha
+            if len(cache) > 256:
+                cache.clear()
+            cache[key] = (body, extras)
+            return cache[key]
+        except Exception:
+            return None
 
     def _projectile_colliders(self, r) -> list:
         """The rects under `r` that stop an arrow / egg: only walls, doors and trees (see
