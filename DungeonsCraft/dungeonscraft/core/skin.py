@@ -14,7 +14,9 @@ pants, boots. The black outline and every tool / bow colour are left alone. The 
 white like the iron tools, so the loader first marks the white pixels that touch a pupil with a
 private colour (EYE_MARK) and only those are re-coloured (see load_image).
 
-The choice is saved to <project>/saves/skin.json.
+The skin you are wearing is saved to <project>/saves/skin.json. Your named skins ("My Skins" in the
+editor) are kept separately in <project>/saves/skin_library.json, so you can save a look, load it
+later and keep changing it.
 """
 from __future__ import annotations
 
@@ -118,6 +120,7 @@ def ensure_loaded(path) -> None:
             _linked[pid] = bool(raw.get("linked", {}).get(pid, True))
     except Exception:
         pass                                   # no file yet / damaged: the original look
+    _load_library()
 
 
 def save() -> None:
@@ -143,6 +146,109 @@ def consume_changed() -> bool:
     global _changed
     was, _changed = _changed, False
     return was
+
+
+# ── the library of named skins ────────────────────────────────────────────────
+
+MAX_SKINS = 30
+MAX_NAME = 18
+_library: dict = {}      # name -> {"colors": {part id: [rgb ...]}, "linked": {part id: bool}}
+
+
+def _lib_file() -> Path | None:
+    return None if _path is None else _path.with_name("skin_library.json")
+
+
+def _load_library() -> None:
+    _library.clear()
+    f = _lib_file()
+    if f is None:
+        return
+    try:
+        raw = json.loads(f.read_text(encoding="utf-8"))
+        for name, snap in raw.get("skins", {}).items():
+            _library[str(name)[:MAX_NAME]] = _clean_snapshot(snap)
+    except Exception:
+        pass
+
+
+def _write_library() -> None:
+    f = _lib_file()
+    if f is None:
+        return
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        data = {"skins": {n: {"colors": {p: [list(c) for c in s["colors"][p]] for p in PART_IDS},
+                              "linked": dict(s["linked"])} for n, s in _library.items()}}
+        f.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _clean_snapshot(snap: dict) -> dict:
+    """A snapshot with every part present (a skin saved before a part existed gets its original)."""
+    colors, linked = {}, {}
+    for pid in PART_IDS:
+        saved = snap.get("colors", {}).get(pid)
+        want = len(_PART[pid][2])
+        colors[pid] = ([_rgb(c) for c in saved] if isinstance(saved, list) and len(saved) == want
+                       else default_colors(pid))
+        linked[pid] = bool(snap.get("linked", {}).get(pid, True))
+    return {"colors": colors, "linked": linked}
+
+
+def library_names() -> list:
+    return list(_library.keys())
+
+
+def library_colors(name: str) -> dict:
+    return _library[name]["colors"]
+
+
+def clean_name(name: str) -> str:
+    return " ".join(str(name).split())[:MAX_NAME]
+
+
+def unique_name(name: str) -> str:
+    name = clean_name(name) or "Skin"
+    if name not in _library:
+        return name
+    i = 2
+    while True:
+        cand = clean_name(f"{name[:MAX_NAME - 4]} {i}")
+        if cand not in _library:
+            return cand
+        i += 1
+
+
+def library_save(name: str) -> bool:
+    """Store the skin being edited under `name` (overwrites that name). False if the library is full."""
+    name = clean_name(name)
+    if not name or (name not in _library and len(_library) >= MAX_SKINS):
+        return False
+    _library[name] = _clean_snapshot(snapshot())
+    _write_library()
+    return True
+
+
+def library_load(name: str) -> None:
+    """Put a stored skin into the skin being edited. (It is worn once it is saved in the editor.)"""
+    if name in _library:
+        restore(_clean_snapshot(_library[name]))
+
+
+def library_delete(name: str) -> None:
+    if _library.pop(name, None) is not None:
+        _write_library()
+
+
+def library_rename(old: str, new: str) -> bool:
+    new = clean_name(new)
+    if old not in _library or not new or (new != old and new in _library):
+        return False
+    _library[new] = _library.pop(old) if new != old else _library[old]
+    _write_library()
+    return True
 
 
 # ── reading / editing ─────────────────────────────────────────────────────────
@@ -192,10 +298,16 @@ def restore(snap: dict) -> None:
 
 
 def active_mapping() -> dict:
-    """{original rgb: new rgb} for every colour that differs from the original art."""
+    """{original rgb: new rgb} of the skin being worn / edited right now."""
+    return mapping_for(_colors)
+
+
+def mapping_for(colors: dict) -> dict:
+    """{original rgb: new rgb} for a colour table {part id: [rgb per shade]} (only the colours that
+    differ from the original art, plus the eye-white mark which must always turn back)."""
     mapping = {}
     for pid in PART_IDS:
-        for orig, new in zip(_PART[pid][2], _colors[pid]):
+        for orig, new in zip(_PART[pid][2], colors[pid]):
             if pid == "eyewhite":
                 mapping[EYE_MARK] = tuple(new)        # always: the marked pixels must turn back
             elif tuple(new) != tuple(orig):

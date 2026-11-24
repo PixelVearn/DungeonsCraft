@@ -11,6 +11,8 @@ Right  : the colour of the selected part -- pick on the square + hue bar, drag t
          sliders, type a hex code, or click a ready-made colour. A part with several shades
          (the cape has 4) lets you edit each shade; "Link shades" keeps them in step with the
          main one so the cloth keeps its shading.
+Left, under the parts: "My Skins" -- keep as many named skins as you like, load one later and
+         keep changing it (see _run_library).
 Bottom : Reset Part / Reset All / Random / Save / Cancel  (Esc = Cancel).
 """
 from __future__ import annotations
@@ -31,6 +33,7 @@ C_SELECT    = (255, 255, 255)
 C_ACCENT    = (100, 200, 255)
 C_HOVER     = (30, 30, 55)
 C_OVERLAY   = (0, 0, 0, 200)
+C_WARN      = (255, 100, 80)
 
 DIRS = ("down", "left", "up", "right")
 SV_N = 24                     # resolution of the saturation / value square before it is stretched
@@ -120,6 +123,263 @@ class SkinEditor:
         self._hue_cache = (key, surf)
         return surf
 
+    # ── small button helpers (compact, so the labels always fit) ────────────
+
+    def _button(self, rect, text, hot=False, warn=False, disabled=False):
+        m = self.m
+        hov = rect.collidepoint(pygame.mouse.get_pos()) and not disabled
+        col = C_WARN if warn else (C_DIM if disabled else (C_SELECT if (hov or hot) else C_TEXT))
+        if (hov or hot) and not disabled:
+            pygame.draw.rect(m.screen, C_HOVER, rect, border_radius=6)
+            pygame.draw.rect(m.screen, col, rect, 2, border_radius=6)
+        t = m._r(text, m.font_small, col)
+        m.screen.blit(t, (rect.centerx - t.get_width() // 2, rect.centery - t.get_height() // 2))
+
+    def _bar(self, labels, y, h, warn=(), disabled=()):
+        """A centred row of buttons that shrinks its padding until it fits the window."""
+        m = self.m
+        fs = m.font_small
+        widths = [fs.size(t)[0] for t in labels]
+        gap, padx = 6, 14
+        room = m.sw - 2 * max(6, m.sh // 60)
+        while padx > 3 and sum(widths) + 2 * padx * len(labels) + gap * (len(labels) - 1) > room:
+            padx -= 1
+        total = sum(widths) + 2 * padx * len(labels) + gap * (len(labels) - 1)
+        x = (m.sw - total) // 2
+        rects = []
+        for t, w in zip(labels, widths):
+            r = pygame.Rect(x, y, w + 2 * padx, h)
+            self._button(r, t, warn=(t in warn), disabled=(t in disabled))
+            rects.append(r)
+            x += r.w + gap
+        return rects
+
+    # ── My Skins: save / load named skins ────────────────────────────────────
+
+    def _run_library(self, bg_snap) -> bool:
+        """Lists the saved skins. Returns True if one was LOADED into the editor."""
+        m = self.m
+        sel, scroll = 0, 0
+        typing = None                  # None | ["new" | "rename", text]
+        msg, msg_t = "", 0.0
+        confirm = None                 # name asked "really delete?"
+        loaded = False
+        blink = 0.0
+        ts = max(2, min(5, m.sh // 140))             # thumbnail scale
+        thumbs, thumbs_for = {}, None
+
+        def say(text):
+            nonlocal msg, msg_t
+            msg, msg_t = text, 3.0
+
+        while True:
+            m.clock.tick(60)
+            dt = 1.0 / 60.0
+            blink += dt
+            msg_t = max(0.0, msg_t - dt)
+            sw, sh = m.sw, m.sh
+            fs, fb = m.font_small, m.font_big
+            lh = fs.get_linesize()
+            pad = max(6, sh // 60)
+            names = skin.library_names()
+            sel = max(0, min(sel, len(names) - 1)) if names else 0
+
+            bar_h = lh + pad * 2
+            bar_y = sh - pad - bar_h
+            top = pad + fb.get_height() + pad
+            list_bottom = bar_y - pad - lh - pad
+            row_h = max(16 * ts + 8, lh + 14)
+            panel_w = min(sw - 2 * pad, int(sw * 0.70))
+            panel = pygame.Rect(sw // 2 - panel_w // 2, top, panel_w, max(row_h, list_bottom - top))
+            visible = max(1, panel.h // row_h)
+            scroll = max(0, min(scroll, max(0, len(names) - visible)))
+            if sel < scroll:
+                scroll = sel
+            if sel >= scroll + visible:
+                scroll = sel - visible + 1
+
+            clicked, click_pos = False, (0, 0)
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    return loaded
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    clicked, click_pos = True, event.pos
+                if event.type == getattr(pygame, "MOUSEWHEEL", -1) and typing is None:
+                    scroll -= event.y
+                if event.type == pygame.KEYDOWN:
+                    if typing is not None:
+                        if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                            kind, text = typing
+                            typing = None
+                            if kind == "new":
+                                name = skin.unique_name(text)
+                                if skin.library_save(name):
+                                    sel = skin.library_names().index(name)
+                                    say(f"Saved as {name}")
+                                else:
+                                    say("The list is full - delete a skin first")
+                            elif kind == "rename" and names:
+                                new = skin.clean_name(text)
+                                if new == names[sel]:
+                                    pass
+                                elif skin.library_rename(names[sel], new):
+                                    sel = skin.library_names().index(new)
+                                    say(f"Renamed to {new}")
+                                else:
+                                    say("That name is empty or already used")
+                        elif event.key == pygame.K_ESCAPE:
+                            typing = None
+                        elif event.key == pygame.K_BACKSPACE:
+                            typing[1] = typing[1][:-1]
+                        elif event.unicode and event.unicode.isprintable() and len(typing[1]) < skin.MAX_NAME:
+                            typing[1] += event.unicode
+                    elif event.key == pygame.K_ESCAPE:
+                        m._play(m._snd_back)
+                        return loaded
+                    elif event.key == pygame.K_UP and names:
+                        sel = max(0, sel - 1)
+                        confirm = None
+                    elif event.key == pygame.K_DOWN and names:
+                        sel = min(len(names) - 1, sel + 1)
+                        confirm = None
+
+            # the list may have changed in the events above (save / rename): read it again
+            names = skin.library_names()
+            sel = max(0, min(sel, len(names) - 1)) if names else 0
+            if thumbs_for != names:                  # (re)build the little previews
+                thumbs = {}
+                for n in names:
+                    rec = skin.recolor(self._raw["down"][0], skin.mapping_for(skin.library_colors(n)))
+                    thumbs[n] = pygame.transform.scale(rec, (rec.get_width() * ts, rec.get_height() * ts))
+                thumbs_for = list(names)
+            scroll = max(0, min(scroll, max(0, len(names) - visible)))
+
+            # ── draw ──
+            if bg_snap is not None:
+                m.screen.blit(bg_snap, (0, 0))
+                ov = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                ov.fill(C_OVERLAY)
+                m.screen.blit(ov, (0, 0))
+            else:
+                m.screen.fill(C_BG)
+            scr = m.screen
+            title = m._r("My Skins", fb, C_TITLE)
+            scr.blit(title, (sw // 2 - title.get_width() // 2, pad))
+            pygame.draw.rect(scr, C_PANEL, panel, border_radius=8)
+            pygame.draw.rect(scr, C_LINE, panel, 2, border_radius=8)
+
+            mp = pygame.mouse.get_pos()
+            row_rects = []
+            if not names:
+                t = m._r("No saved skins yet.  Press 'Save New' to keep the look you are editing.", fs, C_DIM)
+                scr.blit(t, (panel.centerx - t.get_width() // 2, panel.centery - t.get_height() // 2))
+            for k in range(visible):
+                idx = scroll + k
+                if idx >= len(names):
+                    break
+                n = names[idx]
+                r = pygame.Rect(panel.x + 4, panel.y + k * row_h, panel.w - 8, row_h - 2)
+                row_rects.append((idx, r))
+                hov = r.collidepoint(mp)
+                if idx == sel or hov:
+                    pygame.draw.rect(scr, C_HOVER, r, border_radius=6)
+                    pygame.draw.rect(scr, C_ACCENT if idx == sel else C_LINE, r, 2, border_radius=6)
+                img = thumbs.get(n)
+                if img is not None:
+                    scr.blit(img, img.get_rect(midleft=(r.x + 8, r.centery)))
+                    tx = r.x + 8 + img.get_width() + 10
+                else:
+                    tx = r.x + 10
+                nt = m._r(n, fs, C_SELECT if idx == sel else C_TEXT)
+                scr.blit(nt, (tx, r.centery - nt.get_height() // 2))
+                # a strip of the colours of this skin
+                cols = skin.library_colors(n)
+                sq = max(8, min(r.h - 12, 20))
+                x = r.right - 8 - len(skin.PART_IDS) * (sq + 2)
+                if x > tx + nt.get_width() + 12:
+                    for pid in skin.PART_IDS:
+                        pygame.draw.rect(scr, cols[pid][0], (x, r.centery - sq // 2, sq, sq), border_radius=3)
+                        x += sq + 2
+            if len(names) > visible:
+                hint = m._r(f"{scroll + 1}-{min(len(names), scroll + visible)} of {len(names)}  (mouse wheel)", fs, C_DIM)
+                scr.blit(hint, (panel.right - hint.get_width() - 6, panel.bottom + 2))
+
+            if msg_t > 0 and msg:
+                mt = m._r(msg, fs, C_ACCENT)
+                scr.blit(mt, (sw // 2 - mt.get_width() // 2, bar_y - pad - lh))
+
+            have = bool(names)
+            labels = ["Load", "Save Over", "Save New", "Rename",
+                      "Really delete?" if (confirm is not None and have and confirm == names[sel]) else "Delete",
+                      "Back"]
+            rects = self._bar(labels, bar_y, bar_h,
+                              warn=("Really delete?",),
+                              disabled=() if have else ("Load", "Save Over", "Rename", "Delete"))
+
+            if typing is not None:                      # name box on top of everything
+                bw, bh = min(sw - 2 * pad, int(sw * 0.6)), lh * 3 + pad * 4
+                box = pygame.Rect(sw // 2 - bw // 2, sh // 2 - bh // 2, bw, bh)
+                pygame.draw.rect(scr, (14, 14, 26), box, border_radius=8)
+                pygame.draw.rect(scr, C_ACCENT, box, 2, border_radius=8)
+                prompt = m._r("Name this skin:" if typing[0] == "new" else "New name:", fs, C_TEXT)
+                scr.blit(prompt, (box.x + pad, box.y + pad))
+                caret = "_" if int(blink * 2) % 2 == 0 and len(typing[1]) < skin.MAX_NAME else ""
+                tt = m._r(typing[1] + caret, fs, C_SELECT)
+                scr.blit(tt, (box.x + pad, box.y + pad * 2 + lh))
+                tip = m._r("Enter = OK     Esc = cancel", fs, C_DIM)
+                scr.blit(tip, (box.x + pad, box.bottom - pad - lh))
+
+            m._cursor()
+            pygame.display.flip()
+
+            if not clicked:
+                continue
+            if typing is not None:
+                continue
+            for idx, r in row_rects:
+                if r.collidepoint(click_pos):
+                    m._play(m._snd_move)
+                    sel = idx
+                    confirm = None
+            for lab, r in zip(labels, rects):
+                if not r.collidepoint(click_pos):
+                    continue
+                if lab == "Back":
+                    m._play(m._snd_back)
+                    return loaded
+                if lab == "Save New":
+                    m._play(m._snd_confirm)
+                    if len(names) >= skin.MAX_SKINS:
+                        say("The list is full - delete a skin first")
+                    else:
+                        typing = ["new", skin.unique_name(f"Skin {len(names) + 1}")]
+                    confirm = None
+                elif not have:
+                    pass
+                elif lab == "Load":
+                    m._play(m._snd_confirm)
+                    skin.library_load(names[sel])
+                    return True
+                elif lab == "Save Over":
+                    m._play(m._snd_confirm)
+                    if skin.library_save(names[sel]):
+                        thumbs_for = None
+                        say(f"Saved over {names[sel]}")
+                    confirm = None
+                elif lab == "Rename":
+                    m._play(m._snd_confirm)
+                    typing = ["rename", names[sel]]
+                    confirm = None
+                elif lab in ("Delete", "Really delete?"):
+                    m._play(m._snd_confirm)
+                    if confirm == names[sel]:
+                        gone = names[sel]
+                        skin.library_delete(gone)
+                        confirm = None
+                        say(f"Deleted {gone}")
+                    else:
+                        confirm = names[sel]
+
     # ── the screen ────────────────────────────────────────────────────────────
 
     def run(self, overlay: bool = False) -> None:
@@ -206,6 +466,10 @@ class SkinEditor:
             row_h = min(content_h // len(skin.PARTS), lh + pad * 2)
             part_rects = [pygame.Rect(left.x, left.y + i * (row_h + 2), left.w, row_h)
                           for i in range(len(skin.PARTS))]
+
+            lib_h = lh + pad * 2
+            lib_rect = pygame.Rect(left.x + 6, max(part_rects[-1].bottom + 6, left.bottom - lib_h - 6),
+                                   left.w - 12, lib_h)
 
             # right: controls, flowing top to bottom
             ix = right.x + pad
@@ -317,6 +581,13 @@ class SkinEditor:
                                 shade_i = i
                                 hex_edit = False
                                 sync_hsv()
+                        if lib_rect.collidepoint(click_pos):
+                            m._play(m._snd_confirm)
+                            if self._run_library(bg_snap):          # a saved skin was loaded
+                                shade_i = 0
+                                dirty = True
+                                hex_edit = False
+                                sync_hsv()
                         if link_rect is not None and link_rect.collidepoint(click_pos):
                             m._play(m._snd_confirm)
                             skin.set_linked(pid, not skin.is_linked(pid))
@@ -396,6 +667,9 @@ class SkinEditor:
                 pygame.draw.rect(scr, C_LINE, sw_r, 1, border_radius=3)
                 lab = m._r(skin.PARTS[i][1], fs, C_SELECT if (sel or hov) else C_TEXT)
                 scr.blit(lab, (sw_r.right + 8, r.y + (r.h - lab.get_height()) // 2))
+
+            self._button(lib_rect, "My Skins")
+            pygame.draw.rect(scr, C_LINE, lib_rect, 1, border_radius=6)
 
             # middle: preview
             bigs, _sm = preview[DIRS[dir_i]]
@@ -486,9 +760,7 @@ class SkinEditor:
 
             # bottom buttons
             labels = ("Reset Part", "Reset All", "Random", "Save", "Cancel")
-            slot = sw // len(labels)
-            rects = [m._btn(lab, fs, slot * i + slot // 2, by, warn=(lab == "Cancel"))
-                     for i, lab in enumerate(labels)]
+            rects = self._bar(labels, sh - pad - (lh + pad * 2), lh + pad * 2, warn=("Cancel",))
 
             m._cursor()
             pygame.display.flip()
