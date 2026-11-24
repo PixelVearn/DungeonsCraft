@@ -2319,6 +2319,11 @@ class GamePanel:
         # ── Keep ALL existing live monsters — pos is already valid ──────
         self.monsters = [m for m in monsters_before_build] + new_monsters
 
+        # Carts parked on this level (see _stash_carts) are put back where they were left. This
+        # loader is the one every staircase uses, and it used to skip the restore -- the cart
+        # only reappeared after a save + reload.
+        self._restore_stashed_carts(depth)
+
     def _load_dungeon(self, spawn_stair: str = "u", depth: int | None = None,
                       target_local: tuple[int, int] | None = None):
         """
@@ -11566,6 +11571,10 @@ class GamePanel:
             self._refresh_cart_solids()                     # entities see the cart where it is NOW
 
     def _step_minecarts(self, dt: float) -> None:
+        if self._cart_store.get(self.current_depth):
+            # Safety net: carts are parked for the level we are standing in (a loader did not
+            # restore them, e.g. a new kind of teleport). Put them back -- never leave them lost.
+            self._restore_stashed_carts(self.current_depth)
         if not self.minecarts:
             if self.player is not None:
                 self.player.riding = False
