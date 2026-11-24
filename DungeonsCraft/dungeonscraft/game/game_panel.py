@@ -12422,7 +12422,7 @@ class GamePanel:
                             elif result == "pause" and menu is not None:
                                 self._draw_frame()
                                 pygame.display.flip()
-                                pause_result = menu.run_pause_menu()
+                                pause_result = self._run_pause_menu(menu)
                                 running, new_loop_result = self._handle_pause_result(pause_result)
                                 if new_loop_result is not None:
                                     loop_result = new_loop_result
@@ -12488,7 +12488,7 @@ class GamePanel:
                     if menu is not None:
                         self._draw_frame()
                         pygame.display.flip()
-                        pause_result = menu.run_pause_menu()
+                        pause_result = self._run_pause_menu(menu)
                         running, new_loop_result = self._handle_pause_result(pause_result)
                         if new_loop_result is not None:
                             loop_result = new_loop_result
@@ -13176,6 +13176,26 @@ class GamePanel:
         self._save_chunk_objects()          # placed carts are saved with the game now (not stowed)
         self.save_manager.autosave(self, reason="game exit")
         return loop_result
+
+    def _run_pause_menu(self, menu) -> dict:
+        """Open the ESC pause menu with every sound effect frozen.
+
+        The menu runs its own blocking loop, so without this the minecart / fire loops and any
+        one-shot still playing would keep sounding behind the menu. pygame.mixer.pause() freezes
+        every channel that is playing right now (music is separate and untouched; the menu's own
+        click sounds use new channels, so they still work). Resume continues them."""
+        try:
+            self.sound.stop_minecart_ambience()      # cart rumble: gone for good, restarts if it still rolls
+            pygame.mixer.pause()
+        except Exception:
+            pass
+        try:
+            return menu.run_pause_menu()
+        finally:
+            try:
+                pygame.mixer.unpause()
+            except Exception:
+                pass
 
     def _handle_pause_result(self, pause_result: dict):
         """
