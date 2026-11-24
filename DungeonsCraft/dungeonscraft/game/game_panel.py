@@ -6372,7 +6372,10 @@ class GamePanel:
         if self.world is None:
             return
         colliders = self.world.colliders_for_rect
-        if self.player is not None and not self.player.dying:
+        # A rider is carried by the cart (_sync_rider), so it is never "stuck": without this skip,
+        # driving into another cart made the rider fight the other cart's solid body every frame
+        # (pushed out, snapped back, pushed out ...) until the two carts had passed each other.
+        if self.player is not None and not self.player.dying and not self.player.riding:
             self.player.eject_from_solids(colliders)
         for lst in (self.monsters, self.sheep):
             for m in lst:
@@ -10803,6 +10806,12 @@ class GamePanel:
         alone, and it never runs while sleeping in a bed or dying."""
         p = self.player
         if p is None or p.dying or p.sleeping:
+            self._player_safe_topleft = None
+            return
+        if p.riding:
+            # A rider is carried by the cart (_sync_rider), so it can't "walk into" a wall. Another
+            # cart counts as a solid body: without this skip the guard pulled the rider back to its
+            # last clear spot every frame while two carts overlapped (the crossing glitch).
             self._player_safe_topleft = None
             return
         r = p.rect
