@@ -11743,6 +11743,7 @@ class GamePanel:
     # Row (in the 16-px cart art) where the FRONT wall starts, per frame of minecart_sheet: above
     # it is the open mouth of the cart, below it planks and wheels. The rider is only drawn above.
     _CART_FRONT_WALL_ROW = {0: 5, 1: 4, 2: 5, 3: 5}
+    _RIDER_SIDE_EXTRA = 2      # art px lower the body-hiding line sits for left / right poses
     _RIDER_RISE = 5            # art px the standing sprite is lifted so head + chest fill the mouth
 
     def _draw_rider(self, c) -> None:
@@ -11769,6 +11770,12 @@ class GamePanel:
         lift = standing_top - (cart_rect.top - self._RIDER_RISE * s)
         front_y = cart_rect.top + self._CART_FRONT_WALL_ROW.get(frame, 5) * s
         pos = (int(px - off.x), int(py - off.y) - lift)
+        if p.attacking or p.placing or p._bow_pose_active():
+            facing = p.attack_dir if (p.attacking or p.placing) else (p.bow_dir or p.direction)
+            if facing in ("left", "right"):
+                # side poses sit a little lower than the idle one: keep the whole face (eyes!) above
+                # the line that hides his body, and hide only what is below the chin
+                front_y += self._RIDER_SIDE_EXTRA * s
         old = self.screen.get_clip()
         wall_clip = pygame.Rect(-20000, -20000, 40000, 20000 + front_y).clip(old)
         parts = None
