@@ -397,6 +397,7 @@ class SkinEditor:
         drag = None                    # None | "sv" | "hue" | "r" | "g" | "b"
         hex_edit = False
         hex_text = ""
+        hex_fresh = False              # just opened: the first key typed replaces the old code
         anim_t = 0.0
         preview = None
         preview_key = None
@@ -546,9 +547,19 @@ class SkinEditor:
                         elif event.key == pygame.K_ESCAPE:
                             hex_edit = False
                         elif event.key == pygame.K_BACKSPACE:
-                            hex_text = hex_text[:-1]
-                        elif event.unicode and event.unicode in HEX_DIGITS and len(hex_text) < 6:
-                            hex_text += event.unicode.upper()
+                            hex_text = "" if hex_fresh else hex_text[:-1]
+                            hex_fresh = False
+                        elif event.unicode and event.unicode in HEX_DIGITS:
+                            if hex_fresh:
+                                hex_text = ""
+                                hex_fresh = False
+                            if len(hex_text) < 6:
+                                hex_text += event.unicode.upper()
+                            if len(hex_text) == 6:         # complete code: show it at once
+                                rgb_typed = _parse_hex(hex_text)
+                                if rgb_typed is not None:
+                                    set_rgb(rgb_typed)
+                                    hex_fresh = True       # the next key starts a new code
                     elif event.key == pygame.K_ESCAPE:
                         m._play(m._snd_back)
                         skin.restore(backup)
@@ -595,9 +606,11 @@ class SkinEditor:
                                 skin.set_shade(pid, 0, skin.get_colors(pid)[0])   # re-derive the shades
                                 dirty = True
                                 sync_hsv()
-                        if hex_rect.collidepoint(click_pos) and not hex_edit:
+                        if hex_rect.collidepoint(click_pos):
+                            if not hex_edit:
+                                hex_text = _to_hex(cur_rgb())[1:]
                             hex_edit = True
-                            hex_text = _to_hex(cur_rgb())[1:]
+                            hex_fresh = True               # the next key replaces what is shown
                         for i, r in enumerate(preset_rects):
                             if r.collidepoint(click_pos):
                                 m._play(m._snd_move)
@@ -747,8 +760,8 @@ class SkinEditor:
                 if hex_edit else _to_hex(rgb)
             hs = m._r(ht, fs, C_SELECT)
             scr.blit(hs, (hex_rect.x + 8, hex_rect.y + (hex_rect.h - hs.get_height()) // 2))
-            if not hex_edit:
-                tip = m._r("click to type", fs, C_DIM)
+            if not hex_edit or hex_fresh:
+                tip = m._r("type a code" if hex_edit else "click to type", fs, C_DIM)
                 if hex_rect.w > hs.get_width() + tip.get_width() + 24:
                     scr.blit(tip, (hex_rect.right - tip.get_width() - 8,
                                    hex_rect.y + (hex_rect.h - tip.get_height()) // 2))
