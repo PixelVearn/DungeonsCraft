@@ -108,7 +108,7 @@ def _tint_tool(surf: pygame.Surface, tier: str, rule=None, ref: pygame.Surface |
         for y in range(h):
             for x in range(w):
                 c = surf.get_at((x, y))
-                if c.a and (c.r, c.g, c.b) == _SWORD_GUARD_ORIG and any(
+                if c.a and (c.r, c.g, c.b) in (_SWORD_GUARD_ORIG, skin.GUARD_MARK) and any(
                         (x + dx, y + dy) in tool_px for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
                     out.set_at((x, y), (*guard, c.a))
     return out

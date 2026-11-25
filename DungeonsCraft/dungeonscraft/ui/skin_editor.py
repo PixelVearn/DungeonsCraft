@@ -81,17 +81,30 @@ class SkinEditor:
                 except Exception:
                     frames.append(pygame.Surface((16, 16), pygame.SRCALPHA))
             raw[d] = frames
+        # the bare-hand poses (the hands are only visible in these and in the tool / bow poses)
+        self._raw_hands = {}
+        for d in DIRS:
+            frames = []
+            for i in (1, 2, 3):
+                try:
+                    frames.append(skin.load_image(folder / f"main_{d}_hand{i}.png"))
+                except Exception:
+                    pass
+            self._raw_hands[d] = frames or list(raw[d])
         return raw
 
     def _build_preview(self, big: int, small: int) -> dict:
-        """{dir: ([big frames], small idle frame)} recoloured with the colours being edited."""
+        """{dir: ([big frames], small idle frame, [big frames with the hands showing])},
+        recoloured with the colours being edited."""
         mapping = skin.active_mapping()
         out = {}
         for d, frames in self._raw.items():
             rec = [skin.recolor(f, mapping) for f in frames]
             bigs = [pygame.transform.scale(f, (f.get_width() * big, f.get_height() * big)) for f in rec]
             sm = pygame.transform.scale(rec[0], (rec[0].get_width() * small, rec[0].get_height() * small))
-            out[d] = (bigs, sm)
+            hrec = [skin.recolor(f, mapping) for f in self._raw_hands.get(d, frames)]
+            hbigs = [pygame.transform.scale(f, (f.get_width() * big, f.get_height() * big)) for f in hrec]
+            out[d] = (bigs, sm, hbigs)
         return out
 
     # ── colour pickers (cached gradients) ─────────────────────────────────────
@@ -249,7 +262,7 @@ class SkinEditor:
             if thumbs_for != names:                  # (re)build the little previews
                 thumbs = {}
                 for n in names:
-                    rec = skin.recolor(self._raw["down"][0], skin.mapping_for(skin.library_colors(n)))
+                    rec = skin.recolor(self._raw["down"][0], skin.mapping_for(skin.library_colors(n), skin.library_linked(n)))
                     thumbs[n] = pygame.transform.scale(rec, (rec.get_width() * ts, rec.get_height() * ts))
                 thumbs_for = list(names)
             scroll = max(0, min(scroll, max(0, len(names) - visible)))
@@ -482,6 +495,7 @@ class SkinEditor:
                 cw = iw // n_shades
                 chip_rects = [pygame.Rect(ix + i * cw, y, cw - 2, lh + 8) for i in range(n_shades)]
                 y += lh + 8 + pad // 2
+            if n_shades > 1 or pid == "hands":
                 link_rect = pygame.Rect(ix, y, iw, lh + 4)
                 y += lh + 4 + pad // 2
             presets = skin.presets_for(pid)
@@ -602,10 +616,10 @@ class SkinEditor:
                         if link_rect is not None and link_rect.collidepoint(click_pos):
                             m._play(m._snd_confirm)
                             skin.set_linked(pid, not skin.is_linked(pid))
-                            if skin.is_linked(pid):
+                            if pid != "hands" and skin.is_linked(pid):
                                 skin.set_shade(pid, 0, skin.get_colors(pid)[0])   # re-derive the shades
-                                dirty = True
-                                sync_hsv()
+                            dirty = True
+                            sync_hsv()
                         if hex_rect.collidepoint(click_pos):
                             if not hex_edit:
                                 hex_text = _to_hex(cur_rgb())[1:]
@@ -685,7 +699,9 @@ class SkinEditor:
             pygame.draw.rect(scr, C_LINE, lib_rect, 1, border_radius=6)
 
             # middle: preview
-            bigs, _sm = preview[DIRS[dir_i]]
+            bigs, _sm, hbigs = preview[DIRS[dir_i]]
+            if pid == "hands" and hbigs:            # the hands only show in these poses
+                bigs = hbigs
             frame = bigs[int(anim_t / 0.16) % len(bigs)]
             ground = pygame.Rect(0, 0, int(frame.get_width() * 0.9), max(4, frame.get_height() // 7))
             ground.center = (big_area.centerx, big_area.centery + frame.get_height() // 2 - ground.h // 2 + lh // 2)
@@ -714,7 +730,8 @@ class SkinEditor:
                 pygame.draw.rect(scr, C_LINE if not link_rect.collidepoint(mp) else C_SELECT, box, 2, border_radius=3)
                 if skin.is_linked(pid):
                     pygame.draw.rect(scr, C_ACCENT, box.inflate(-6, -6), border_radius=2)
-                lt = m._r("Link shades (keeps the shading)", fs, C_TEXT)
+                lt = m._r("Same color as face" if pid == "hands" else "Link shades (keeps the shading)",
+                          fs, C_TEXT)
                 scr.blit(lt, (box.right + 6, link_rect.y + 2))
 
             sv = self._sv_surface(hsv[0] % 1.0, sv_rect.w, sv_rect.h)
