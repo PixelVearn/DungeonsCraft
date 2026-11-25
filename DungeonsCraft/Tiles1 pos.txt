@@ -226,6 +226,10 @@
 	Leather = c8,r1
 
 	Bread = c9,r1
+	
+	Raw Chicken = c10,r1
+
+	Cooked Chicken = c11,r1	
 
 	Bone = c0,r2
 

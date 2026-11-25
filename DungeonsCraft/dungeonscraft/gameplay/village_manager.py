@@ -118,7 +118,8 @@ BELL_WALL = "Bl"                   # the bell is a wall-mounted block (see villa
 FOOD_NEEDED = 6
 FOOD_CAP = 12
 SUS_SOUP = "suspicious_soup"       # a villager that eats this DIES (see eat_drop)
-FOOD_VALUES = {"apple": 2, "raw_mutton": 1, "cooked_mutton": 3, "raw_beef": 1, "cooked_beef": 3,   # apple x3 = willing (like 4 bread in Minecraft)
+FOOD_VALUES = {"apple": 2, "raw_mutton": 1, "cooked_mutton": 3, "raw_beef": 1, "cooked_beef": 3,
+               "raw_chicken": 1, "cooked_chicken": 3,   # apple x3 = willing (like 4 bread in Minecraft)
                "mushroom_soup": 4, "bread": 3,
                SUS_SOUP: 0}                                      # never feeds anybody: it kills
 FARM_YIELD = 1                     # food a working farmer harvests per half-day: villagers only rarely

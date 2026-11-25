@@ -5280,7 +5280,8 @@ class GamePanel:
             self._pour_lava()
         elif name == "milk_bucket":
             self._drink_milk()
-        elif name in ("raw_mutton", "cooked_mutton", "raw_beef", "cooked_beef", "apple", "bread"):
+        elif name in ("raw_mutton", "cooked_mutton", "raw_beef", "cooked_beef",
+                      "raw_chicken", "cooked_chicken", "apple", "bread"):
             self._eat_food(name)
         elif name in crafting.SOUP_ITEMS:
             self._eat_soup(name)
@@ -5416,6 +5417,7 @@ class GamePanel:
             nm = slot[0]
             if (nm != "potion" and nm not in crafting.POTION_EFFECTS
                     and nm not in ("raw_mutton", "cooked_mutton", "raw_beef", "cooked_beef",
+                                   "raw_chicken", "cooked_chicken",
                                    "apple", "bread", "milk_bucket")
                     and nm not in crafting.SOUP_ITEMS):
                 continue
@@ -6069,6 +6071,10 @@ class GamePanel:
             restore = 8
         elif name == "raw_beef":
             restore = 3
+        elif name == "cooked_chicken":
+            restore = 6                     # Minecraft: cooked chicken = 6 points / 3 icons
+        elif name == "raw_chicken":
+            restore = 2                     # Minecraft: raw chicken = 2 points / 1 icon
         elif name == "apple":
             restore = 4
         elif name == "bread":
@@ -12096,8 +12102,10 @@ class GamePanel:
                 continue
             cx, cy = s.rect.center
             if getattr(s, "SOUND_KIND", "sheep") == "chicken":
-                # Feathers only (there is no chicken meat item). Minecraft drops 0-2; here always
-                # at least one, so a chicken is never killed for nothing.
+                # Like Minecraft: 1 raw chicken and feathers (Minecraft drops 0-2; here always at
+                # least one, so a chicken is never killed for nothing). Cook the meat in a
+                # furnace or on a campfire.
+                self._spawn_item_drop("raw_chicken", 1, cx, cy)
                 self._spawn_item_drop("feather", random.randint(1, 2), cx, cy)
             elif getattr(s, "SOUND_KIND", "sheep") == "cow":
                 self._spawn_item_drop("raw_beef", random.randint(1, 3), cx, cy)   # Minecraft: 1-3 beef

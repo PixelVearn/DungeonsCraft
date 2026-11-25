@@ -150,6 +150,8 @@ _ITEM_TILES1_CELL = {
     "cooked_mutton": (1, 1),
     "raw_beef":      (6, 1),
     "cooked_beef":   (7, 1),
+    "raw_chicken":   (10, 1),    # Raw Chicken (c10,r1)
+    "cooked_chicken": (11, 1),   # Cooked Chicken (c11,r1)
     "leather":       (8, 1),
     "bread":         (9, 1),    # Bread - 3 wheat in a row (crafting table), RMB: eat
     "wool":          (2, 1),
@@ -347,6 +349,8 @@ ITEM_NAMES = {
     "cooked_mutton": "Cooked Mutton",
     "raw_beef":      "Raw Beef",
     "cooked_beef":   "Cooked Beef",
+    "raw_chicken":   "Raw Chicken",
+    "cooked_chicken": "Cooked Chicken",
     "leather":       "Leather",
     "bread":         "Bread",
     "wool":          "Wool",
@@ -405,6 +409,8 @@ _ITEM_USE_HINT = {
     "cooked_mutton":  "RMB: Eat",
     "raw_beef":       "RMB: Eat",
     "cooked_beef":    "RMB: Eat",
+    "raw_chicken":    "RMB: Eat",
+    "cooked_chicken": "RMB: Eat",
     "apple":          "RMB: Eat",
     "bread":          "RMB: Eat",
     "mushroom_soup":  "RMB: Eat",

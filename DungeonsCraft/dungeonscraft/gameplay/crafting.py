@@ -342,6 +342,7 @@ SMELT_RECIPES: dict[str, tuple[str, int, float]] = {
     "wood":       ("charcoal",      1, 3.0),   # wood can also be smelted into charcoal (fuel)
     "raw_mutton": ("cooked_mutton", 1, 4.0),
     "raw_beef":   ("cooked_beef",   1, 4.0),
+    "raw_chicken": ("cooked_chicken", 1, 4.0),
     "sand":       ("glass",         1, 3.0),   # burn sand -> glass (for empty bottles)
     "rock":       ("smooth_stone",  1, 4.0),   # burn rock -> smooth stone (placeable wall)
 }

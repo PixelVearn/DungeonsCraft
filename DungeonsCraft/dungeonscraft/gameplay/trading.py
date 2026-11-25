@@ -99,7 +99,7 @@ class Profession:
 
 PROFESSIONS: dict[str, Profession] = {
     # Each trader has ONE job in the economy, so they are worth visiting for different things:
-    #   farmer      food, plants and farm goods (buys mushrooms, apples, wool, mutton, beef, leather)
+    #   farmer      food, plants and farm goods (buys mushrooms, apples, wool, mutton, beef, chicken, leather)
     #   smith       smelted metal in, weapons and armour out (buys INGOTS, never raw ore)
     #   alchemist   the cauldron's trade: buys flowers, glass, bones + slime balls; sells bottles, potions, campfire, cauldron
     #   builder     blocks and furniture; convenience crafts are sold CHEAP (near their material value)
@@ -125,6 +125,8 @@ PROFESSIONS: dict[str, Profession] = {
         _o(("raw_beef", 4), (C, 1), 12, 3, 2),          # like the mutton (a cow gives more meat)
         _o(("leather", 3), (C, 1), 10, 3, 2),
         _o((C, 1), ("cooked_beef", 2), 10, 2, 2),
+        _o(("raw_chicken", 4), (C, 1), 12, 3, 2),         # a chicken gives 1 meat (+ feathers): same price as beef
+        _o((C, 1), ("cooked_chicken", 2), 10, 2, 2),
         _o((C, 1), ("bone_meal", 6), 10, 2, 2),         # a convenience: crafting it from bones is cheaper
         _o((C, 1), ("apple", 3), 12, 2, 3),
         _o((C, 2), ("composter", 1), 2, 6, 3),          # his own job block
