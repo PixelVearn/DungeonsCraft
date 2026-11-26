@@ -867,7 +867,9 @@ class Player(LivingEntity):
         """A swing steps the player forward along the swing angle (the arena fighters' attack
         move): PLAYER_LUNGE_TILES spread over the wind-up + strike frames, stopped by walls and
         bodies like any other move. Not while swimming."""
-        if self.swimming:
+        # Shovels are for digging, not lunging: a shovel swing stays planted so lining up a dig
+        # (or filling a hole next to you) can't shove you off the tile you're aiming at.
+        if self.swimming or self.attack_weapon == "shovel":
             return
         span = self.attack_frame_time * 2
         inside = min(self._attack_t, span) - max(self._attack_t - dt, 0.0)

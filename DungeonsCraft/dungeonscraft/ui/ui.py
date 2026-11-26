@@ -174,6 +174,22 @@ _ITEM_TILES1_CELL = {
     "sign": (15, 6),
 }
 
+# Tile-shaped items (dug-up ground: dirt / grass / sand, plus "road" for when a
+# road item exists — today a road is tilled in place and can't be carried, so it
+# never matches) store a plain 16x16 texture as their icon. Without a frame they
+# read as loose coloured swatches next to the hand-drawn item art, so those names
+# get a 1px black outline drawn on the 16x16 cell BEFORE scaling — the frame then
+# grows with the icon and stays crisp instead of being a thin hairline in big slots.
+_TILE_ITEM_OUTLINE = frozenset({"dirt", "road", "grass", "sand"})
+
+
+def _outline_tile_item(raw: pygame.Surface, name: str) -> pygame.Surface:
+    """Draw the black frame from _TILE_ITEM_OUTLINE onto a 16x16 texture cell."""
+    if name in _TILE_ITEM_OUTLINE:
+        pygame.draw.rect(raw, (0, 0, 0), raw.get_rect(), 1)
+    return raw
+
+
 # Liquid recolors for the potion family. The red potion sprite uses exactly two
 # liquid colours; each entry swaps them for a (main, shade) pair.
 _POTION_LIQUID = ((172, 50, 50), (156, 45, 45))
@@ -565,7 +581,7 @@ class UI:
         try:
             raw = pygame.Surface((16, 16), pygame.SRCALPHA)
             raw.blit(sheet, (0, 0), pygame.Rect(col * 16, row * 16, 16, 16))
-            raw = _tint_item_surface(raw, name)
+            raw = _outline_tile_item(_tint_item_surface(raw, name), name)
             img = pygame.transform.scale(raw, icon_size)
             self._item_images[name] = img
         except Exception:
@@ -704,7 +720,7 @@ class UI:
         try:
             raw = pygame.Surface((16, 16), pygame.SRCALPHA)
             raw.blit(sheet, (0, 0), pygame.Rect(col * 16, row * 16, 16, 16))
-            raw = _tint_item_surface(raw, name)
+            raw = _outline_tile_item(_tint_item_surface(raw, name), name)
             img = pygame.transform.scale(raw, (out_px, out_px))
             cache[key] = img
         except Exception:

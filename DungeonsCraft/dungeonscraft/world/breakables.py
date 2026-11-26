@@ -601,7 +601,12 @@ BREAKABLE_HP: dict[str, int] = {
     "floor_sand": 4,
     "floor_road": 1,
     "floor_farmland": 1,
-    "floor_dirt": 4,
+    # Dirt is deliberately tougher than the other surface floors: with the
+    # iron shovel's 6x mining multiplier, 8 HP takes exactly two swings
+    # (ceil(8 / 6) = 2) instead of the single swing that 4 HP gave. It still
+    # breaks in one hit for anything that skips the multiplier, and the
+    # 2s BREAK_PROGRESS_RESET_MS heal window is long enough to land both.
+    "floor_dirt": 8,
 }
 
 # ── Cobweb -> string ────────────────────────────────────────────────────────
