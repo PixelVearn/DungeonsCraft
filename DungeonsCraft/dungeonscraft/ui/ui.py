@@ -174,13 +174,15 @@ _ITEM_TILES1_CELL = {
     "sign": (15, 6),
 }
 
-# Tile-shaped items (dug-up ground: dirt / grass / sand, plus "road" for when a
-# road item exists — today a road is tilled in place and can't be carried, so it
-# never matches) store a plain 16x16 texture as their icon. Without a frame they
-# read as loose coloured swatches next to the hand-drawn item art, so those names
-# get a 1px black outline drawn on the 16x16 cell BEFORE scaling — the frame then
-# grows with the icon and stays crisp instead of being a thin hairline in big slots.
-_TILE_ITEM_OUTLINE = frozenset({"dirt", "road", "grass", "sand"})
+# Tile-shaped items (dug-up ground: dirt / grass / sand / wood / stone floors,
+# plus "road" for when a road item exists — today a road is tilled in place and
+# can't be carried, so it never matches) store a plain 16x16 texture as their
+# icon. Without a frame they read as loose coloured swatches next to the
+# hand-drawn item art, so those names get a 1px black outline drawn on the 16x16
+# cell BEFORE scaling — the frame then grows with the icon and stays crisp
+# instead of being a thin hairline in big slots.
+_TILE_ITEM_OUTLINE = frozenset({"dirt", "road", "grass", "sand",
+                                "wood_floor", "stone_floor"})
 
 
 def _outline_tile_item(raw: pygame.Surface, name: str) -> pygame.Surface:
