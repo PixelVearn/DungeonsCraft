@@ -123,10 +123,10 @@ _DECOR_KIND = {"Lv": "lever", "F": "fence", "K": "campfire", "Bd": "bed",
                "Ck": "cauldron",
                # Composter: plain solid furniture (farmer job block).
                **{s: "composter" for s in COMPOSTER_SYMBOLS},   # every fill level (see composting.py)
-               # "t": the plain lectern elf-village houses are furnished with.
+               # "Le": the plain lectern elf-village houses are furnished with.
                # Simple furniture -- NOT a crafting station (no UI, no craft
                # grid). Breakable so it isn't an immovable prop.
-               "t": "lectern",
+               "Le": "lectern",
                # Bell: wall-mounted only (stored in wall_torches, like a
                # torch/lever). Hitting it RINGS it; it only breaks when
                # hit with a pickaxe (see game_panel._hit_breakable_objects).

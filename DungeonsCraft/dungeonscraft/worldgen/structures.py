@@ -51,7 +51,7 @@ DIRS4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
 # Object symbols that block walking (doors are NOT here: they can be opened).
 SOLID_OBJECTS = frozenset({
     "F", "Bk", "Wm", "Wr", "Ws", "Ww", "Wo", "c", "cm", "cs", "C", "K", "Tc",
-    "Fu", "An", "t", "Bd", "Co", "Sg", "Ck",
+    "Fu", "An", "Le", "Bd", "Co", "Sg", "Ck",
 })
 
 
@@ -840,7 +840,7 @@ def _build_plan(rng, cols, rows, sw, sh):
                         objs[(x, y)] = "Bk"
             tbl = (cx, room.cy)
             if free(tbl, res):
-                objs[tbl] = "t"
+                objs[tbl] = "Le"
             for tip in ((rx, room.cy), (rx + rw - 1, room.cy)):
                 if STRUCTURE_TORCHES and free(tip, res):
                     objs[tip] = "L"

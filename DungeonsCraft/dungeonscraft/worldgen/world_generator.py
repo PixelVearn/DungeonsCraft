@@ -66,7 +66,7 @@ def generate_world_layout(
 
     # Objects already on the map (e.g. trees) — monsters must not overlap these
     existing_objects = existing_objects or {}
-    BLOCKING = {"h", "t", "T", "|", "c", "C"}
+    BLOCKING = {"h", "Le", "T", "|", "c", "C"}
 
     monster_rng = rng.branch("monsters")
     stair_rng   = rng.branch("wilderness_stairs")

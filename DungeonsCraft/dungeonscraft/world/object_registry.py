@@ -4,7 +4,7 @@ object_registry.py
 Manages all game object images.
 
 All non-rail objects (doors, chests, coins, potions, walls, tree, house,
-table) are now cropped directly from tiles/DungeonsCraft_Tiles1.png —
+lectern) are now cropped directly from tiles/DungeonsCraft_Tiles1.png —
 there is no more standalone objects/ directory full of individual PNGs.
 Coordinates verified against Tiles1_pos.txt against the actual artwork.
 
@@ -181,7 +181,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "t", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS)
+        self.blocking_objects = {"h", "Le", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS)
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / "DungeonsCraft_Tiles1.png"
@@ -199,7 +199,7 @@ class ObjectRegistry:
 
         house = from_tiles1(12, 6)
         tree  = from_tiles1(13, 6)
-        table = from_tiles1(10, 6)
+        lectern = from_tiles1(10, 6)
 
         # ── Wall objects (sandbox-ready) ──
         # Wr = rock wall (c7r6), Ws = dungeon wall (c8r6), Ww = wood wall (c8r7)
@@ -216,7 +216,7 @@ class ObjectRegistry:
             "p": from_tiles1(16, 10),   # red potion (pickup)
             "h": house,
             "T": tree,
-            "t": table,
+            "Le": lectern,
             "c": from_tiles1(7, 11),    # chest (closed) — house loot
             "C": from_tiles1(8, 11),    # chest (open) — universal open sprite for all chest kinds
             "cm": from_tiles1(7, 11),   # chest (closed) — mineshaft loot (same sprite as "c")
@@ -277,7 +277,7 @@ class ObjectRegistry:
             from dungeonscraft.world.structure_art import build_structure_images
             self.images.update(build_structure_images(tile_px, tiles1))
         except Exception:   # never let decor art stop the game from starting
-            self.images["Bk"] = self.images["t"]
+            self.images["Bk"] = self.images["Le"]
             for _c in range(4):
                 self.images[f"Cw{_c}"] = pygame.Surface((tile_px, tile_px), pygame.SRCALPHA)
 

@@ -54,7 +54,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-SAVE_VERSION   = 9          # bump when format changes (6: chest / placed-torch keys are WORLD coords; 7: wheat has 4 stages, ripe = "Wh4"; 8: placed minecarts are saved; 9: furniture item "table" renamed to "lectern")
+SAVE_VERSION   = 10         # bump when format changes (6: chest / placed-torch keys are WORLD coords; 7: wheat has 4 stages, ripe = "Wh4"; 8: placed minecarts are saved; 9: furniture item "table" renamed to "lectern"; 10: placed lectern object symbol "t" -> "Le")
 THUMB_W        = 160        # world-list thumbnail width (px)
 THUMB_INTERVAL = 30.0       # seconds between thumbnail refreshes while playing
 AUTO_SAVE_INTERVAL  = 2.0    # seconds between full disk writes
@@ -627,8 +627,7 @@ def _migrate_table_to_lectern(data: dict) -> None:
     Rename it everywhere a save can hold an ITEM NAME — inventory slots, the legacy
     inventory dict, equipped slots, chest / bookshelf contents, furnace + cauldron
     slots, ground drops, per-slot tool/torch wear, and unlocked recipe-book entries.
-    The PLACED object keeps its "t" symbol (and its position-keyed HP/lever/sign
-    state), so world blocks need no migration — only the item they drop.
+    The placed object's own symbol is handled separately by _migrate_lectern_symbol.
     """
     if int(data.get("version", 1) or 1) >= 9:
         return
@@ -694,12 +693,30 @@ def _migrate_table_to_lectern(data: dict) -> None:
         data["unlocked_recipes"] = [item_name(n) for n in recipes]
 
 
+def _migrate_lectern_symbol(data: dict) -> None:
+    """Saves older than v10 placed the lectern as object symbol "t"; it is now "Le".
+
+    Only chunk_obj_cache stores object SYMBOLS; everything else about a placed object
+    (partial-break HP, lever/sign state, container contents) is keyed by position, so
+    nothing else needs rewriting. Old worlds keep their lecterns in place.
+    """
+    if int(data.get("version", 1) or 1) >= 10:
+        return
+    for objs in (data.get("chunk_obj_cache", {}) or {}).values():
+        if not isinstance(objs, dict):
+            continue
+        for pos, sym in objs.items():
+            if sym == "t":
+                objs[pos] = "Le"
+
+
 def _deserialise_into(data: dict, game_panel):
     """Apply a save-dict back onto a (just-restarted) game_panel."""
     gp = game_panel
     _migrate_local_keys(data)
     _migrate_wheat_stages(data)
     _migrate_table_to_lectern(data)
+    _migrate_lectern_symbol(data)
 
     # chunk_obj_cache
     raw = data.get("chunk_obj_cache", {})

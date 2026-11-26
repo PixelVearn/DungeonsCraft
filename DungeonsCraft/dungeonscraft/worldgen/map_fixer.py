@@ -45,7 +45,7 @@ SAND_TILES   = {"x"}
 ROAD_TILES_S = {"9"}
 SOLID_TILES  = {"#", "V", "g", "i", "b"} | WATER_TILES | HOLE_TILES
 FLOOR_TILES  = {".", "M", "N"} | SAND_TILES | ROAD_TILES_S
-OBJECT_TILES = {"u", "d", "h", "t", "T", "c", "C", "$", "p", "|", "D", "Tc", "Fu", "L"}
+OBJECT_TILES = {"u", "d", "h", "Le", "T", "c", "C", "$", "p", "|", "D", "Tc", "Fu", "L"}
 ALL_KNOWN    = SOLID_TILES | FLOOR_TILES | OBJECT_TILES
 
 

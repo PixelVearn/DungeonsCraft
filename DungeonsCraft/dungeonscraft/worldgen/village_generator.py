@@ -76,11 +76,11 @@ _KIND_PROFESSION = {
 }
 
 # Wood-wall object / door / bed / etc. -- see object_registry.py
-WALL, DOOR, BED, CHEST, TABLE, TORCH = "Ww", "|", "Bd", "c", "t", "L"
+WALL, DOOR, BED, CHEST, LECTERN, TORCH = "Ww", "|", "Bd", "c", "Le", "L"
 BELL = "Bl"       # wall-mounted bell (see object_registry.py)
 BARRACKS_SIGN = ["Barracks"]     # the only building sign a village has
 # (doors are deliberately NOT here: villagers open them, so for reachability they are floor)
-SOLID_OBJECTS = {"Ww", "Bd", "c", "t", "T", "F", "K", "An", "Fu", "Tc", "Sg", "h", "C", "cm", "cs", "Ck", "Co"}
+SOLID_OBJECTS = {"Ww", "Bd", "c", "Le", "T", "F", "K", "An", "Fu", "Tc", "Sg", "h", "C", "cm", "cs", "Ck", "Co"}
 
 _VILLAGE_PRE = ["Silver", "Moon", "Star", "Oak", "Willow", "Dawn", "Amber", "Frost", "Ember",
                 "Sun", "Mist", "Thorn", "Ever", "Glimmer", "Bright", "Fern", "Dusk", "Wren"]
@@ -349,7 +349,7 @@ def _make_building(kind: str, door_dx: int):
         put(1, 1, BED); beds.append((1, 1))
         if kind == "home":
             put(last, 1, CHEST)
-            put(last, 2, TABLE)
+            put(last, 2, LECTERN)
         elif kind == "forge":
             put(last, 1, "An")
             meta.update(jobsite=(last, 1), job_stand=(last, 2), jobsite_symbol="An")
@@ -370,12 +370,12 @@ def _make_building(kind: str, door_dx: int):
         put(1, 1, BED); beds.append((1, 1))
         put(last, 1, BED); beds.append((last, 1))
         put(3, 1, CHEST)
-        put(4, 1, TABLE)          # NOT on row 3: that row holds the entry tile
+        put(4, 1, LECTERN)          # NOT on row 3: that row holds the entry tile
     elif kind == "barracks":
         put(1, 1, BED); beds.append((1, 1))
         put(2, 1, BED); beds.append((2, 1))
         put(last, 1, CHEST)
-        put(last, 3, TABLE)
+        put(last, 3, LECTERN)
     meta["wall_torches"] = house_torch_spots(w, h)       # 4 torches, spread round the walls
     return t, meta
 

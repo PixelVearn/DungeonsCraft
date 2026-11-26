@@ -6366,7 +6366,7 @@ class GamePanel:
     _PLACED_SYMBOL = {
         "rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww", "crafting_table": "Tc", "furnace": "Fu",
         "anvil": "An", "chest": "c", "torch": "L", "fence": "F", "lever": "Lv", "campfire": "K",
-        "composter": "Co", "lectern": "t", "door": "|", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
+        "composter": "Co", "lectern": "Le", "door": "|", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
         "bookshelf": "Bk", "cobweb": "Cw0",     # (cobweb is not solid, so it never blocks placement)
     }
 
@@ -6836,8 +6836,8 @@ class GamePanel:
         elif item_name == "composter":
             self.world.objects[(tx, ty)] = "Co"
         elif item_name == "lectern":
-            # Plain furniture lectern ("t") -- solid decor, not a crafting station.
-            self.world.objects[(tx, ty)] = "t"
+            # Plain furniture lectern ("Le") -- solid decor, not a crafting station.
+            self.world.objects[(tx, ty)] = "Le"
         elif item_name == "door":
             # Placed closed — RMB on it afterward toggles it exactly like
             # a dungeon-generated door (same "|"/"D" symbols, same
