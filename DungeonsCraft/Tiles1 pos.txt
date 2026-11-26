@@ -18,7 +18,7 @@
 
 	Furnace = c9,r6
 
-	Table = c10,r6
+	Lectern = c10,r6
 
 	Wood floor = c11,r6
 

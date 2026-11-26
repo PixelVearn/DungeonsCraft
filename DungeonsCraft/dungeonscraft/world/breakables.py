@@ -123,10 +123,10 @@ _DECOR_KIND = {"Lv": "lever", "F": "fence", "K": "campfire", "Bd": "bed",
                "Ck": "cauldron",
                # Composter: plain solid furniture (farmer job block).
                **{s: "composter" for s in COMPOSTER_SYMBOLS},   # every fill level (see composting.py)
-               # "t": the plain table elf-village houses are furnished with.
+               # "t": the plain lectern elf-village houses are furnished with.
                # Simple furniture -- NOT a crafting station (no UI, no craft
                # grid). Breakable so it isn't an immovable prop.
-               "t": "table",
+               "t": "lectern",
                # Bell: wall-mounted only (stored in wall_torches, like a
                # torch/lever). Hitting it RINGS it; it only breaks when
                # hit with a pickaxe (see game_panel._hit_breakable_objects).
@@ -373,7 +373,7 @@ MINING_TOOL_CATEGORY: dict[str, str] = {
     "tree": "axe", "wall_wood": "axe",
     # Wooden furniture is axe territory too (like Minecraft).
     "station_table": "axe", "chest": "axe", "door": "axe",
-    "fence": "axe", "table": "axe", "composter": "axe",
+    "fence": "axe", "lectern": "axe", "composter": "axe",
     "bookshelf": "axe",
     # Floors / dirt-type blocks are shovel territory.
     "floor_wood": "shovel", "floor_stone": "shovel",
@@ -590,7 +590,7 @@ BREAKABLE_HP: dict[str, int] = {
     "cauldron": 3,
     "composter": 6,
     "bed": 1,
-    "table": 6,   # plain village furniture table
+    "lectern": 6,   # plain village furniture lectern
     "sign": 1,   # single hit, same as torch/lever — a thin wooden board
     "cobweb": 2,   # two swings; not tool-gated. Drops STRING; only an iron sword keeps the web intact
     "door": 6,
@@ -661,7 +661,7 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "cauldron": ("cauldron", 1),
     "composter": ("composter", 1),
     "bed": ("bed", 1),
-    "table": ("table", 1),   # furniture: drops itself so it can be re-placed (NOT a crafting table)
+    "lectern": ("lectern", 1),   # furniture: drops itself so it can be re-placed (NOT a crafting table)
     "sign": ("sign", 1),
     "cobweb": ("string", STRING_PER_COBWEB),   # default; an iron sword keeps the web (cobweb_drop)
     "door": ("door", 1),

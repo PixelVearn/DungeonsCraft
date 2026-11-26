@@ -54,7 +54,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-SAVE_VERSION   = 8          # bump when format changes (6: chest / placed-torch keys are WORLD coords; 7: wheat has 4 stages, ripe = "Wh4"; 8: placed minecarts are saved)
+SAVE_VERSION   = 9          # bump when format changes (6: chest / placed-torch keys are WORLD coords; 7: wheat has 4 stages, ripe = "Wh4"; 8: placed minecarts are saved; 9: furniture item "table" renamed to "lectern")
 THUMB_W        = 160        # world-list thumbnail width (px)
 THUMB_INTERVAL = 30.0       # seconds between thumbnail refreshes while playing
 AUTO_SAVE_INTERVAL  = 2.0    # seconds between full disk writes
@@ -621,11 +621,85 @@ def _migrate_wheat_stages(data: dict) -> None:
                 objs[pos] = "Wh4"
 
 
+def _migrate_table_to_lectern(data: dict) -> None:
+    """Saves older than v9 called the furniture item "table"; it is now "lectern".
+
+    Rename it everywhere a save can hold an ITEM NAME — inventory slots, the legacy
+    inventory dict, equipped slots, chest / bookshelf contents, furnace + cauldron
+    slots, ground drops, per-slot tool/torch wear, and unlocked recipe-book entries.
+    The PLACED object keeps its "t" symbol (and its position-keyed HP/lever/sign
+    state), so world blocks need no migration — only the item they drop.
+    """
+    if int(data.get("version", 1) or 1) >= 9:
+        return
+    rename = {"table": "lectern"}
+
+    def item_name(name):
+        return rename.get(name, name) if isinstance(name, str) else name
+
+    def fix_stack(stack):
+        """Change the name of an in-place [name, count, ...] stack (JSON list)."""
+        if isinstance(stack, list) and stack:
+            stack[0] = item_name(stack[0])
+
+    def fix_slot_list(slots):
+        if isinstance(slots, list):
+            for stack in slots:
+                fix_stack(stack)
+
+    # Hotbar + inventory slots, and container contents (chests / bookshelves).
+    fix_slot_list(data.get("slots"))
+    for key in ("chest_inv_cache", "bookshelf_inv_cache"):
+        for slots in (data.get(key) or {}).values():
+            fix_slot_list(slots)
+
+    # Legacy inventory dict — merge counts in case both names are present.
+    inv = data.get("inventory")
+    if isinstance(inv, dict):
+        merged: dict = {}
+        for name, count in inv.items():
+            new_name = item_name(name)
+            merged[new_name] = merged.get(new_name, 0) + count
+        data["inventory"] = merged
+
+    equipped = data.get("equipped")
+    if isinstance(equipped, dict):
+        data["equipped"] = {slot: item_name(name) for slot, name in equipped.items()}
+
+    # Furnace / cauldron slots (input, fuel, output, water bottles) + the
+    # in-progress smelt's item name.
+    for state in (data.get("furnace_state") or {}).values():
+        if not isinstance(state, dict):
+            continue
+        for key in ("input", "fuel", "output", "bottles"):
+            fix_stack(state.get(key))
+        if isinstance(state.get("smelt_item"), str):
+            state["smelt_item"] = item_name(state["smelt_item"])
+
+    for entry in (data.get("item_drops") or []):
+        if isinstance(entry, dict) and isinstance(entry.get("item_name"), str):
+            entry["item_name"] = item_name(entry["item_name"])
+
+    # Per-slot wear bookkeeping: {slot: [item_name, remaining]}.
+    for key in ("tool_uses_remaining", "armor_equipped_uses_remaining",
+                "torch_seconds_remaining"):
+        mapping = data.get(key)
+        if isinstance(mapping, dict):
+            for stack in mapping.values():
+                fix_stack(stack)
+
+    # Recipe-book progress is stored by OUTPUT item name.
+    recipes = data.get("unlocked_recipes")
+    if isinstance(recipes, list):
+        data["unlocked_recipes"] = [item_name(n) for n in recipes]
+
+
 def _deserialise_into(data: dict, game_panel):
     """Apply a save-dict back onto a (just-restarted) game_panel."""
     gp = game_panel
     _migrate_local_keys(data)
     _migrate_wheat_stages(data)
+    _migrate_table_to_lectern(data)
 
     # chunk_obj_cache
     raw = data.get("chunk_obj_cache", {})

@@ -620,9 +620,9 @@ CRAFTING_RECIPES_TABLE: list[Recipe] = [
         [None,         "iron_ingot", None],
         ["iron_ingot", "iron_ingot", "iron_ingot"],
     )),
-    # Table — plain decor furniture (NOT the Crafting Table station): a
+    # Lectern — plain decor furniture (NOT the Crafting Table station): a
     # plank top with two stick legs. Needs the 3-wide grid.
-    Recipe("table", 1, _r(
+    Recipe("lectern", 1, _r(
         ["wood_plank", "wood_plank", "wood_plank"],
         ["stick",      None,         "stick"],
     )),
@@ -1039,7 +1039,7 @@ RECIPE_CATEGORY: dict[str, str] = {
     "torch": "furniture", "crafting_table": "furniture",
     "furnace": "furniture", "chest": "furniture", "lever": "furniture",
     "campfire": "furniture", "anvil": "furniture", "bed": "furniture",
-    "cauldron": "furniture", "composter": "furniture", "table": "furniture",
+    "cauldron": "furniture", "composter": "furniture", "lectern": "furniture",
     "empty_bottle": "building",
     "bucket": "tools",
     "bow": "tools", "arrow": "tools", "minecart": "tools",

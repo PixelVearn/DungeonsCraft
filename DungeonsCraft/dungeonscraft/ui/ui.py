@@ -80,7 +80,7 @@ _ITEM_TILES1_CELL = {
     "obsidian":     (7, 5),     # Obsidian (c7,r5) in Tiles1
     "cauldron":     (16, 11),
     "composter":    (17, 11),
-    "table":        (10, 6),     # plain furniture table (NOT the Crafting Table at 9,7)
+    "lectern":      (10, 6),     # lectern (furniture). NOT the Crafting Table at 9,7
     # Filled bottles reuse the red-potion art, recolored at load time by
     # _ITEM_TINT below (one sprite, one liquid colour per potion).
     "water_bottle":    (16, 10),
@@ -311,7 +311,7 @@ ITEM_NAMES = {
     "water_bottle": "Water Bottle",
     "cauldron":     "Cauldron",
     "composter":    "Composter",
-    "table":        "Table",
+    "lectern":      "Lectern",
     "potion_speed":    "Potion of Swiftness",
     "potion_strength": "Potion of Strength",
     "potion_night":    "Potion of Night Vision",
@@ -404,7 +404,7 @@ _ITEM_USE_HINT = {
     "cauldron":       "RMB: Place on Campfire",
     "composter":      "RMB: Place",
     "bone_meal":      "RMB: Fertilize",
-    "table":          "RMB: Place",
+    "lectern":        "RMB: Place",
     "empty_bottle":   "RMB: Fill at Water",
     "bucket":         "RMB: Scoop Up Water / Lava / Milk a Cow",
     "water_bucket":   "RMB: Pour into a Hole",

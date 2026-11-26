@@ -186,7 +186,7 @@ PROFESSIONS: dict[str, Profession] = {
         _o((C, 1), ("stone_floor", 8), 10, 3, 3),
         _o((C, 2), ("furnace", 1), 4, 6, 3),
         _o((C, 1), ("sign", 3), 8, 3, 4),
-        _o((C, 1), ("table", 1), 6, 4, 4),
+        _o((C, 1), ("lectern", 1), 6, 4, 4),
         _o((C, 16), ("dungeon_door", 2), 2, 12, 5),
     )),
     "prospector": Profession("prospector", "Prospector", "Fu", "iron_pickaxe", (

@@ -135,7 +135,7 @@ class GamePanel:
         "crafting_table", "furnace", "anvil", "chest", "torch",
         "door", "dungeon_door", "wood_floor", "stone_floor",
         "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "lever", "campfire", "bed",
-        "sign", "cauldron", "composter", "table", "bell",
+        "sign", "cauldron", "composter", "lectern", "bell",
         "bookshelf", "sugar_cane", "cobweb",
         # mushrooms + flowers (see plants.py)
         "mushroom_brown", "mushroom_red", "flower_dandelion",
@@ -6366,7 +6366,7 @@ class GamePanel:
     _PLACED_SYMBOL = {
         "rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww", "crafting_table": "Tc", "furnace": "Fu",
         "anvil": "An", "chest": "c", "torch": "L", "fence": "F", "lever": "Lv", "campfire": "K",
-        "composter": "Co", "table": "t", "door": "|", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
+        "composter": "Co", "lectern": "t", "door": "|", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
         "bookshelf": "Bk", "cobweb": "Cw0",     # (cobweb is not solid, so it never blocks placement)
     }
 
@@ -6835,8 +6835,8 @@ class GamePanel:
             self.world.objects[(tx, ty)] = "K"
         elif item_name == "composter":
             self.world.objects[(tx, ty)] = "Co"
-        elif item_name == "table":
-            # Plain furniture table ("t") -- solid decor, not a crafting station.
+        elif item_name == "lectern":
+            # Plain furniture lectern ("t") -- solid decor, not a crafting station.
             self.world.objects[(tx, ty)] = "t"
         elif item_name == "door":
             # Placed closed — RMB on it afterward toggles it exactly like
