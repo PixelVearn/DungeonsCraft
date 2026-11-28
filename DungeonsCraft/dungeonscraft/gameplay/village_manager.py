@@ -36,12 +36,12 @@ import pygame
 from dungeonscraft.gameplay import nomads
 from dungeonscraft.world.composting import COMPOSTER_SYMBOLS
 from dungeonscraft.gameplay import trading
-from dungeonscraft.entities.villager_elf import Elf
 from dungeonscraft.rendering.lighting import DayNightClock
 from dungeonscraft.entities.monster import PLAYER
 from dungeonscraft.gameplay.trading import TradeState
 from dungeonscraft.worldgen.village_generator import (
     WALL, BARRACKS_SIGN, house_torch_tiles, farm_tiles, legacy_farm_tiles, _NAME_A, _NAME_B)
+from dungeonscraft.entities.villager import Villager
 from dungeonscraft.entities.villager_elf import VillagerElf
 from dungeonscraft.entities.villager_human import VillagerHuman
 from dungeonscraft.worldgen.village_generator import human_name
@@ -371,7 +371,7 @@ class VillageManager:
         self._inside_vid: str | None = None
         self._told_used: set = set()              # (pid, vid, source): "nothing more to thank you for" already said
         self._icon_cache: dict = {}
-        self.hovered: VillagerElf | None = None
+        self.hovered: Villager | None = None
         self._upset_cd = 0.0
         # vid -> {"until", "bell_w", "heard", "serial"}: villages currently
         # on bell alert (runtime only; see ring_bell / bell_alarm_for).
@@ -1371,7 +1371,7 @@ class VillageManager:
         if gp.world is None or gp.current_depth != DEPTH_OVERWORLD:
             return
         ws = gp.world_state
-        present: dict[str, VillagerElf] = {}
+        present: dict[str, Villager] = {}
         for m in gp.monsters:
             if getattr(m, "is_villager", False) and not m.is_dead():
                 present[m.vid] = m
@@ -1845,7 +1845,7 @@ class VillageManager:
         m.bind(self, rec, spec)
         gp.monsters.append(m)
 
-    def _save_entity(self, m: VillagerElf) -> None:
+    def _save_entity(self, m: Villager) -> None:
         """Copy the live entity's volatile state back into its record."""
         rec = m.record
         if rec is None or m.dying:
@@ -3025,7 +3025,7 @@ class VillageManager:
             penalty = self.GUARD_HIT_REP_PENALTY if v.is_guard else self.HIT_REP_PENALTY
         after = self.add_rep(vid, -penalty)
         if v.is_guard:
-            Elf.provoke(v, False)      # a guard fights back; the others (below) panic
+            v.provoke(alert_allies=False)      # a guard fights back; the others (below) panic
         else:
             v.panic(7.0)
         self._raise_alarm(v, 0)

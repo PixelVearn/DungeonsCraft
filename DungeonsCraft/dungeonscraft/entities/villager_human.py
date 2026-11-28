@@ -1,7 +1,7 @@
 """
 villager_human.py
 -----------------
-VillagerHuman: a villager of a HUMAN village or city.  It is a VillagerElf in every way that
+VillagerHuman: a villager of a HUMAN village or city.  It is a Villager in every way that
 matters to the game (schedule, beds, doors, bell, trading, panic, standing...) with:
 
 * its own art: assets/npc/human_<kind>[_f]/ -- one sprite set per profession and gender instead of
@@ -25,7 +25,7 @@ import pygame
 from dungeonscraft.core import combat
 from dungeonscraft.core.image_loader import load_frames
 from dungeonscraft.entities.monster import MOVE_DIRECTION_ORDER
-from dungeonscraft.entities.villager_elf import VillagerElf
+from dungeonscraft.entities.villager import Villager
 
 # profession -> art folder suffix  (assets/npc/human_<suffix>)
 _ART = {"smith": "blacksmith", "commoner": "commoner", "farmer": "farmer", "builder": "builder",
@@ -43,23 +43,25 @@ def _art_folder(profession: str, female: bool) -> str:
     return base + ("_f" if female else "")
 
 
-class VillagerHuman(VillagerElf):
+class VillagerHuman(Villager):
     # ── Guards: the player's own swing, 4 damage, full armour that also works against the player ──
     ATTACK_REACH_TILES = combat.PLAYER_ATTACK_REACH_TILES      # 1.4 tiles from the body centre
     ATTACK_ARC_DEGREES = combat.PLAYER_ATTACK_ARC_DEGREES      # 80 degrees
     GUARD_DAMAGE = 4
-    GUARD_ARMOR_VS_PLAYER = True                               # (see VillagerElf.take_damage)
+    GUARD_ARMOR_VS_PLAYER = True                               # (see Villager.take_damage)
 
     # ── The rest of the cast ──
     ROYAL_HP = 20
     NOBLE_HP = 8
-    ELDER_SPEED = 21                   # px/s at scale 1 (an ordinary villager: VillagerElf.SPEED = 38)
+    ELDER_SPEED = 21                   # px/s at scale 1 (an ordinary villager: Villager.SPEED = 38)
     ELDER_FLEE_SPEED_MUL = 1.15        # ...and an elder "runs" only a little faster than it walks
     ELDER_BELL_RUN_MUL = 1.1
     ELDER_NAP_PHASES = ("wake", "gather")      # lies down in the morning and at midday (plus the night)
     ROYAL_DAY_PHASES = ("wake", "work", "gather")
 
     vid = ""                           # read by _apply_palette while the base class is still constructing
+
+    # (no SPRITE_NAME: the elf's monster/ sprite loader is never used, see _load_sprites)
 
     # ── Who am I? ───────────────────────────────────────────────────────
     @property
@@ -73,12 +75,12 @@ class VillagerHuman(VillagerElf):
         return self.profession == "elder"
 
     @property
-    def FLEE_SPEED_MUL(self):          # noqa: N802 -- overrides the class constant of the elf
-        return self.ELDER_FLEE_SPEED_MUL if self.profession == "elder" else VillagerElf.FLEE_SPEED_MUL
+    def FLEE_SPEED_MUL(self):          # noqa: N802 -- overrides the class constant of Villager
+        return self.ELDER_FLEE_SPEED_MUL if self.profession == "elder" else Villager.FLEE_SPEED_MUL
 
     @property
     def BELL_RUN_SPEED_MUL(self):      # noqa: N802
-        return self.ELDER_BELL_RUN_MUL if self.profession == "elder" else VillagerElf.BELL_RUN_SPEED_MUL
+        return self.ELDER_BELL_RUN_MUL if self.profession == "elder" else Villager.BELL_RUN_SPEED_MUL
 
     # ── Art ─────────────────────────────────────────────────────────────
     def _load_sprites(self) -> None:
