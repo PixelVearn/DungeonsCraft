@@ -865,6 +865,15 @@ for _flower in PLANT_CAULDRON_RECIPES:
         [_flower,          "bowl"],
     ]))
 
+# ── Furniture (see world/furniture.py) ─────────────────────────────────────────
+# Carpets and their recolours fit the 2x2 inventory grid; the table, chair, tablecloth table and
+# the two thrones need a crafting table's 3x3 grid (the king's and queen's thrones are gold).
+from dungeonscraft.world import furniture as _furniture
+for _out, _n, _shape in _furniture.recipes():
+    _rc = Recipe(_out, _n, _shape)
+    (CRAFTING_RECIPES_BASIC if max(_rc.grid_size) <= 2 and _out != _furniture.ITEM_CHAIR
+     else CRAFTING_RECIPES_TABLE).append(_rc)
+
 CRAFTING_RECIPES_TABLE_FULL: list[Recipe] = CRAFTING_RECIPES_BASIC + CRAFTING_RECIPES_TABLE
 
 
@@ -1052,6 +1061,8 @@ RECIPE_CATEGORY: dict[str, str] = {
     "bowl": "furniture", "mushroom_soup": "furniture", "suspicious_soup": "furniture",
     "bread": "furniture",
 }
+
+RECIPE_CATEGORY.update({_it: "furniture" for _it in _furniture.ALL_ITEMS})
 
 # Display order and labels for the book's tab strip. "all" is
 # synthesized by the UI (every recipe matches it) rather than listed as

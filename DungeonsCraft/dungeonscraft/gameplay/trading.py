@@ -207,6 +207,11 @@ PROFESSIONS: dict[str, Profession] = {
     # No trades: a guard keeps the peace, a commoner just lives here.
     "guard": Profession("guard", "Guard", None, "iron_sword", ()),
     "commoner": Profession("commoner", "Villager", None, None, ()),
+    # Human-only roles (no trades): the royal couple, the nobles, and the elders.
+    "king": Profession("king", "King", None, None, ()),
+    "queen": Profession("queen", "Queen", None, None, ()),
+    "noble": Profession("noble", "Noble", None, None, ()),
+    "elder": Profession("elder", "Elder", None, None, ()),
     # A young elf: no job and no trades until it grows up and takes over its home's role
     # (see VillageManager._grow_up). Small sprite, plays about the plaza.
     "child": Profession("child", "Child", None, None, ()),

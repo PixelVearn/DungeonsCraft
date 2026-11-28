@@ -54,6 +54,12 @@ PARTICLE_COLORS: dict[str, list[tuple[int, int, int]]] = {
     "lever": [(120, 120, 125), (90, 60, 40)],           # stone base, wood handle
     "fence": [(150, 105, 60), (110, 75, 45)],           # plank brown, darker post
     "lectern": [(150, 105, 60), (110, 75, 45)],         # lectern: wood chips
+    "table": [(165, 120, 70), (120, 80, 45)],           # furniture (world/furniture.py): wood chips
+    "tablecloth_table": [(180, 60, 70), (165, 120, 70)],
+    "chair": [(150, 100, 60), (105, 70, 40)],
+    "throne_king": [(225, 175, 40), (190, 60, 70)],     # gold + red velvet
+    "throne_queen": [(225, 175, 40), (130, 70, 170)],   # gold + purple velvet
+    "carpet": [(180, 55, 70), (225, 175, 40)],          # carpet fluff
     "campfire": [(255, 140, 40), (90, 60, 30)],
     "cauldron": [(120, 110, 125), (70, 60, 80)],      # iron-pot chips         # flame orange, charred wood
     "sapling_planted": [(80, 160, 60), (60, 140, 60)],  # young leaf green

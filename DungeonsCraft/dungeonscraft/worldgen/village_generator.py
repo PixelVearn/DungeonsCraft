@@ -36,6 +36,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from dungeonscraft.worldgen.seed_generator import SeededRNG
+from dungeonscraft.world import furniture as fu
 
 # ── Geometry ────────────────────────────────────────────────────────────
 IX0, IX1 = 1, 38           # walkable interior of a 40x30 chunk
@@ -80,7 +81,22 @@ WALL, DOOR, BED, CHEST, LECTERN, TORCH = "Ww", "|", "Bd", "c", "Le", "L"
 BELL = "Bl"       # wall-mounted bell (see object_registry.py)
 BARRACKS_SIGN = ["Barracks"]     # the only building sign a village has
 # (doors are deliberately NOT here: villagers open them, so for reachability they are floor)
-SOLID_OBJECTS = {"Ww", "Bd", "c", "Le", "T", "F", "K", "An", "Fu", "Tc", "Sg", "h", "C", "cm", "cs", "Ck", "Co"}
+SOLID_OBJECTS = {"Ww", "Bd", "c", "Le", "T", "F", "K", "An", "Fu", "Tc", "Sg", "h", "C", "cm", "cs", "Ck", "Co",
+                 "Ws", "Wm", "Bk"} | set(fu.BLOCKING_FURNITURE)
+
+# Human villages share of all villages (the rest are elf villages). See VillagePlanner.race_of.
+HUMAN_VILLAGE_SHARE = 0.5
+
+_HUMAN_VILLAGE_PRE = ["Oak", "Mill", "Brook", "Green", "Hay", "Wheat", "Fair", "Elm", "Ash", "Cold", "Red",
+                      "Long", "Stone", "Bright", "Wood", "Clover", "Hazel", "Marsh", "Rose", "Thatch"]
+_HUMAN_VILLAGE_SUF = ["ton", "ham", "wick", "field", "bury", "dale", "stead", "by", "worth", "ley", "combe",
+                      "ridge", "mouth", "hurst"]
+_HUMAN_FIRST = ["Aldric", "Bram", "Cedric", "Dorian", "Edmund", "Fenn", "Gareth", "Hale", "Ivor", "Jory",
+                "Kenric", "Lothar", "Merrick", "Osric", "Percy", "Roland", "Stefan", "Tobias", "Ulric",
+                "Walter", "Adela", "Brienne", "Clara", "Edith", "Elara", "Freya", "Gwen", "Hilda", "Isolde",
+                "Joan", "Kate", "Lyra", "Maud", "Nora", "Orla", "Petra", "Rosalind", "Sybil", "Tilda", "Wynne"]
+_HUMAN_LAST = ["Smith", "Baker", "Fisher", "Fletcher", "Cooper", "Mason", "Thatcher", "Weaver", "Tanner", "Archer",
+               "Miller", "Carter", "Wright", "Hunter", "Shepherd", "Brewer", "Turner", "Glover"]
 
 _VILLAGE_PRE = ["Silver", "Moon", "Star", "Oak", "Willow", "Dawn", "Amber", "Frost", "Ember",
                 "Sun", "Mist", "Thorn", "Ever", "Glimmer", "Bright", "Fern", "Dusk", "Wren"]
@@ -137,10 +153,31 @@ class VillageData:
     # carries it (the bell itself is a wall-mounted "Bl" in wall_torches, the
     # same slot a pillar torch uses). Ringing it alarms the whole village.
     bell_tile: tuple[int, int] | None = None
+    # ── Humans ──
+    # "elf" | "human": who lives here (decides the villagers' art, names and the banner).
+    race: str = "elf"
+    # "village" | "city".  A city is a 3 x 3 block of chunks; EACH chunk of it is one VillageData (a
+    # "district") so every per-chunk village mechanism (beds, bell, doors, guards...) works unchanged.
+    kind: str = "village"
+    # Cities only: id ("cx,cy") of the city's CENTRE chunk, shared by all 9 districts.  The player's
+    # standing is kept per city (rep_vid), not per district.
+    city_id: str | None = None
+    district: str = ""                   # cities only: castle / noble / craft / market / farm / military / residential
 
     @property
     def vid(self) -> str:
         return f"{self.cx},{self.cy}"
+
+    @property
+    def rep_vid(self) -> str:
+        """The id the player's standing is filed under: the city's, or this village's own."""
+        return self.city_id or self.vid
+
+    @property
+    def kind_label(self) -> str:
+        if self.kind == "city":
+            return "Human City"
+        return "Human Village" if self.race == "human" else "Elf Village"
 
 
 # ── Where do villages go? ───────────────────────────────────────────────
@@ -148,11 +185,22 @@ class VillageData:
 class VillagePlanner:
     """Decides, deterministically, which chunks hold a village."""
 
-    def __init__(self, root_rng: SeededRNG, biome_fn):
+    def __init__(self, root_rng: SeededRNG, biome_fn, exclude_fn=None):
         self.root_rng = root_rng
         self._biome_fn = biome_fn
+        # exclude_fn(cx, cy) -> True for chunks that must stay village-free (in / next to a city)
+        self._exclude_fn = exclude_fn
         self._starter = "unset"
         self._cache: dict[tuple[int, int], bool] = {}
+
+    def _excluded(self, cx: int, cy: int) -> bool:
+        return bool(self._exclude_fn and self._exclude_fn(cx, cy))
+
+    def race_of(self, cx: int, cy: int) -> str:
+        """Who lives in the village of chunk (cx, cy): "human" or "elf" (own RNG branch, so it
+        never shifts anything else)."""
+        roll = self.root_rng.branch(f"village_race_{cx}_{cy}").random()
+        return "human" if roll < HUMAN_VILLAGE_SHARE else "elf"
 
     def _is_grass(self, cx: int, cy: int) -> bool:
         return self._biome_fn(cx, cy) == "grass"
@@ -161,7 +209,8 @@ class VillagePlanner:
         return self.root_rng.branch(f"village_roll_{cx}_{cy}").random()
 
     def _raw_candidate(self, cx: int, cy: int) -> bool:
-        return (cx, cy) != (0, 0) and self._is_grass(cx, cy) and self._score(cx, cy) < VILLAGE_CHANCE
+        return ((cx, cy) != (0, 0) and self._is_grass(cx, cy) and self._score(cx, cy) < VILLAGE_CHANCE
+                and not self._excluded(cx, cy))
 
     def starter_chunk(self):
         """A village is guaranteed close to the spawn chunk."""
@@ -173,7 +222,7 @@ class VillagePlanner:
                     if max(abs(dx), abs(dy)) == r]
             self.root_rng.branch(f"village_starter_{r}").shuffle(ring)
             for c in ring:
-                if self._is_grass(*c):
+                if self._is_grass(*c) and not self._excluded(*c):
                     self._starter = c
                     return c
         return None
@@ -380,9 +429,19 @@ def _make_building(kind: str, door_dx: int):
     return t, meta
 
 
+_FLIP_FACING = {"up": "down", "down": "up", "left": "left", "right": "right"}
+
+
+def _flip_object(obj):
+    """A chair keeps looking at the same piece of furniture when its room is mirrored."""
+    if obj in fu.CHAIR_SYMBOLS:
+        return fu.CHAIR_BY_FACING[_FLIP_FACING[fu.FACING_BY_CHAIR[obj]]]
+    return obj
+
+
 def _flip(tiles, meta, h):
     """Mirror a template vertically (door ends up on the TOP wall)."""
-    ft = {(dx, h - 1 - dy): v for (dx, dy), v in tiles.items()}
+    ft = {(dx, h - 1 - dy): (v[0], _flip_object(v[1])) for (dx, dy), v in tiles.items()}
 
     def fp(p):
         return None if p is None else (p[0], h - 1 - p[1])
@@ -418,8 +477,53 @@ def _reachable(grid, objs, start, targets) -> set:
     return {t for t in targets if t in seen}
 
 
-def _village_name(rng: SeededRNG) -> str:
+def _village_name(rng: SeededRNG, race: str = "elf") -> str:
+    if race == "human":
+        return rng.choice(_HUMAN_VILLAGE_PRE) + rng.choice(_HUMAN_VILLAGE_SUF)
     return rng.choice(_VILLAGE_PRE) + rng.choice(_VILLAGE_SUF)
+
+
+def human_name(rng: SeededRNG, used: set) -> str:
+    """A first name (+ a trade surname if the first name is taken)."""
+    for _ in range(30):
+        n = rng.choice(_HUMAN_FIRST)
+        if n not in used:
+            used.add(n)
+            return n
+    n = rng.choice(_HUMAN_FIRST) + " " + rng.choice(_HUMAN_LAST)
+    used.add(n)
+    return n
+
+
+def person_name(race: str, rng: SeededRNG, used: set) -> str:
+    return human_name(rng, used) if race == "human" else _elf_name(rng, used)
+
+
+# ── Human homes: a table, chairs and a rug (template space: door on the bottom wall) ─────────
+
+_RUG_COLORS = ("red", "blue", "green", "brown", "purple")
+
+
+def decorate_template(kind: str, w: int, tiles: dict, rug_color: str) -> None:
+    """Furnish a building template in place: a rug, a table and chair(s).  Only fills free floor
+    tiles of the middle row and never touches a bed, chest, job block or the entry row, so every
+    bed stand and work stand stays reachable (stamp_village still validates that)."""
+    if kind == "farm":
+        return
+    if w >= 8:
+        table_x, chairs, rug_x = 4, ((3, "right"), (5, "left")), (3, 4, 5)
+    else:
+        table_x, chairs, rug_x = 3, ((2, "right"),), (2, 3)
+    if any(tiles.get((x, 2)) != ("N", None) for x in {table_x, *[c for c, _ in chairs]}):
+        return
+    for x in rug_x:
+        for y in (2, 3):
+            g, o = tiles.get((x, y), (None, None))
+            if g == "N" and o is None:
+                tiles[(x, y)] = (fu.carpet_char(rug_color, "N"), None)
+    tiles[(table_x, 2)] = (tiles[(table_x, 2)][0], fu.TABLE)
+    for x, facing in chairs:
+        tiles[(x, 2)] = (tiles[(x, 2)][0], fu.CHAIR_BY_FACING[facing])
 
 
 def _elf_name(rng: SeededRNG, used: set) -> str:
@@ -431,8 +535,9 @@ def _elf_name(rng: SeededRNG, used: set) -> str:
     return rng.choice(_NAME_A) + rng.choice(_NAME_B)
 
 
-def stamp_village(rng: SeededRNG, rows: list[str], objects: dict, cx: int, cy: int):
-    """Rewrite part of an overworld chunk into an elf village.
+def stamp_village(rng: SeededRNG, rows: list[str], objects: dict, cx: int, cy: int, race: str = "elf"):
+    """Rewrite part of an overworld chunk into an elf (or, race="human", a human) village.
+    The layout is the same for both; humans add furniture and use human names.
 
     `rows` / `objects` are the freshly generated chunk (rows are strings, objects
     maps (lx, ly) -> symbol). Returns (new_rows, new_objects, VillageData)."""
@@ -463,10 +568,11 @@ def stamp_village(rng: SeededRNG, rows: list[str], objects: dict, cx: int, cy: i
     objs[(px, py)] = "K"
 
     village = VillageData(
-        cx=cx, cy=cy, name=_village_name(rng.branch("name")),
+        cx=cx, cy=cy, name=_village_name(rng.branch("name"), race),
         plaza=PLAZA, sign_tile=(px - 3, ROAD_Y - 1),
-        rect=(VX0, VY0, VX1, VY1),
+        rect=(VX0, VY0, VX1, VY1), race=race,
     )
+    drng = rng.branch("decor")           # human furniture only: its own branch, shifts nothing
     for tx, ty in ((px - 2, py - 2), (px + 2, py - 2), (px - 2, py + 2), (px + 2, py + 2)):
         objs[(tx, ty)] = WALL
         village.wall_torches[(tx, ty)] = TORCH
@@ -521,6 +627,8 @@ def stamp_village(rng: SeededRNG, rows: list[str], objects: dict, cx: int, cy: i
         door_dx = brng.choice([w // 2 - 1, w // 2]) if kind != "farm" else 3
         door_dx = max(2, min(w - 3, door_dx)) if kind != "farm" else 3
         tiles, meta = _make_building(kind, door_dx)
+        if race == "human":
+            decorate_template(kind, w, tiles, drng.choice(_RUG_COLORS))
         if side == "S":
             tiles, meta = _flip(tiles, meta, h)
         placed.append({"kind": kind, "slot": slot, "side": side, "x": bx, "y": by,
@@ -610,7 +718,7 @@ def stamp_village(rng: SeededRNG, rows: list[str], objects: dict, cx: int, cy: i
                 site = world(b, m["jobsite"])
                 stand = world(b, m["job_stand"])
                 spec = VillagerSpec(
-                    key="", profession=prof, name=_elf_name(nrng, used_names),
+                    key="", profession=prof, name=person_name(race, nrng, used_names),
                     bed=wb, home_stand=ws, work_stand=stand,
                     jobsite=site, jobsite_symbol=m["jobsite_symbol"])
                 residents.append(spec)
@@ -620,7 +728,7 @@ def stamp_village(rng: SeededRNG, rows: list[str], objects: dict, cx: int, cy: i
                 # and start out lived in by ordinary unemployed villagers, who take up the
                 # post once the village has a bell (see VillageManager._guard_conversion).
                 spec = VillagerSpec(
-                    key="", profession="commoner", name=_elf_name(nrng, used_names),
+                    key="", profession="commoner", name=person_name(race, nrng, used_names),
                     bed=wb, home_stand=ws, work_stand=None, jobsite=None, jobsite_symbol=None)
                 residents.append(spec)
                 owners.setdefault(bi, []).append(spec)
@@ -632,14 +740,14 @@ def stamp_village(rng: SeededRNG, rows: list[str], objects: dict, cx: int, cy: i
         wb, ws, bi = home_beds.pop(0)
         m = farm["meta"]
         spec = VillagerSpec(
-            key="", profession="farmer", name=_elf_name(nrng, used_names),
+            key="", profession="farmer", name=person_name(race, nrng, used_names),
             bed=wb, home_stand=ws, work_stand=world(farm, m["job_stand"]),
             jobsite=world(farm, m["jobsite"]), jobsite_symbol="Co")
         residents.append(spec)
         owners.setdefault(bi, []).append(spec)
     for wb, ws, bi in home_beds:
         spec = VillagerSpec(
-            key="", profession="commoner", name=_elf_name(nrng, used_names),
+            key="", profession="commoner", name=person_name(race, nrng, used_names),
             bed=wb, home_stand=ws, work_stand=None, jobsite=None, jobsite_symbol=None)
         residents.append(spec)
         owners.setdefault(bi, []).append(spec)

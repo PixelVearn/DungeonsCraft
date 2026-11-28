@@ -380,6 +380,7 @@ class VillagerElf(Elf):
     # flat "-1 per hit" with no armour on the sprite.  Trim the dict to give a guard less armour.
     GUARD_ARMOR_SET = {"helmet": "iron_helmet", "chestplate": "iron_chestplate",
                        "leggings": "iron_leggings", "boots": "iron_boots"}
+    GUARD_ARMOR_VS_PLAYER = False  # elf guards: the armour only stops monsters (human guards: everybody)
     GUARD_KNOCKBACK_MUL = 0.35     # armour + a firm stance: a touch barely moves a guard
     GUARD_KNOCK_MAX_S = 0.04       # longest a hit can stun a guard (see apply_knockback)
     LUNGE_TILES = 0.0              # villagers and guards fight on the spot: no attack lunge
@@ -798,7 +799,7 @@ class VillagerElf(Elf):
             self.manager.bed_shield_hint(self, by_player)
             return False
         self._last_attacker = attacker      # set first: _on_death (below) reads it
-        if self.is_guard and not by_player:
+        if self.is_guard and (not by_player or self.GUARD_ARMOR_VS_PLAYER):
             amount = crafting.apply_armor_reduction(amount, self.GUARD_ARMOR_SET)   # iron armour
         swing = (self.attacking, self._attack_t, self._attack_hit_done, self._attack_cd_t)
         landed = MeleeMonster.take_damage(self, amount, attacker)

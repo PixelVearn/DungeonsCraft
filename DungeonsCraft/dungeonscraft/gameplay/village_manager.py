@@ -43,6 +43,8 @@ from dungeonscraft.gameplay.trading import TradeState
 from dungeonscraft.worldgen.village_generator import (
     WALL, BARRACKS_SIGN, house_torch_tiles, farm_tiles, legacy_farm_tiles, _NAME_A, _NAME_B)
 from dungeonscraft.entities.villager_elf import VillagerElf
+from dungeonscraft.entities.villager_human import VillagerHuman
+from dungeonscraft.worldgen.village_generator import human_name
 from dungeonscraft.entities.pathfinding import astar, has_line_of_sight
 from dungeonscraft.entities.traffic import Traffic
 
@@ -72,6 +74,14 @@ LINES = {
                  "I'm looking for work. Know of a free workstation?",
                  "Without a workstation I have no trade...",
                  "A bell and a free bed in the barracks -- that's all a guard needs."],
+    "elder": ["Hm? Oh... yes, yes...", "In my day this was all fields.", "Don't wake an old man...",
+              "Zzz... what? Who goes there?", "These legs are not what they were."],
+    "noble": ["Do mind the carpets.", "I trust you wiped your boots.", "Nobles take no orders from commoners.",
+              "The crown has my full loyalty.", "{village} owes its splendour to us."],
+    "king": ["Speak, traveller. The king is listening.", "Under my crown, {village} prospers.",
+             "Cause no trouble in my city.", "My guards see everything."],
+    "queen": ["Welcome to {village}, traveller.", "The king and I rule with a fair hand.",
+              "Do behave. My guards are watching.", "A city is only as strong as its people."],
     "child": ["Hi!", "Wanna play?", "Are you a hero?", "I'm going to be big one day!",
               "Do you have any apples?", "Hehe!"],
 }
@@ -110,6 +120,10 @@ SYMBOL_PROFESSION = {sym: prof for prof, (sym, _n) in nomads.JOBSITE_BY_PROFESSI
 # workstation at every level: without this the farmer would "lose his job" the moment it was used.
 SYMBOL_PROFESSION.update({sym: "farmer" for sym in COMPOSTER_SYMBOLS})
 UNEMPLOYED = "commoner"            # "no profession" -- what a Minecraft villager shows as unemployed
+# Human-only fixed roles: they have no workstation, so the "lost your job -> unemployed" rule must
+# never touch them (see _claim_tick). Royals / nobles / elders keep their role for life.
+STATIC_ROLES = ("elder", "noble", "king", "queen")
+ROYALS = ("king", "queen")
 BED = "Bd"
 BELL_WALL = "Bl"                   # the bell is a wall-mounted block (see village_generator.BELL)
 # Food: a villager only wants a baby once it has eaten enough (Minecraft: 12 food points of
@@ -163,6 +177,7 @@ class VillagerRecord:
     expect_bed_w: tuple[int, int] | None = None
     expect_stand_w: tuple[int, int] | None = None
     conceived_day: int = -1
+    race: str = "elf"                            # "elf" | "human": decides the art (old saves: elf)
 
     def to_dict(self) -> dict:
         return {"profession": self.profession, "name": self.name, "trade": self.trade.to_dict(),
@@ -177,7 +192,7 @@ class VillagerRecord:
                 "claimed": self.claimed, "food": self.food, "breed_after": self.breed_after,
                 "expect_bed_w": list(self.expect_bed_w) if self.expect_bed_w else None,
                 "expect_stand_w": list(self.expect_stand_w) if self.expect_stand_w else None,
-                "conceived_day": self.conceived_day}
+                "conceived_day": self.conceived_day, "race": self.race}
 
     @classmethod
     def from_dict(cls, key: str, d: dict) -> "VillagerRecord":
@@ -207,7 +222,8 @@ class VillagerRecord:
                    claimed=bool(d.get("claimed", False)), food=int(d.get("food", 0) or 0),
                    breed_after=float(d.get("breed_after", 0.0) or 0.0),
                    expect_bed_w=_w("expect_bed_w"), expect_stand_w=_w("expect_stand_w"),
-                   conceived_day=int(d.get("conceived_day", -1)))
+                   conceived_day=int(d.get("conceived_day", -1)),
+                   race="human" if d.get("race") == "human" else "elf")
 
 
 @dataclass
@@ -244,6 +260,10 @@ class VillageManager:
     ALARM_SIGHT_GUARD_TILES = 16.0      # a guard must be within this (and see it) to react
     ALARM_SIGHT_CIVILIAN_TILES = 9.0    # same for a civilian
     HIT_REP_PENALTY = 10
+    # The king and queen are not ordinary villagers: a blow costs a LOT of standing with the whole
+    # city and killing either one is a crime against all of it (standing -100 = Enemy of the City).
+    ROYAL_HIT_REP_PENALTY = 30
+    ROYAL_KILL_REP_PENALTY = 100
     GUARD_HIT_REP_PENALTY = 15
     # ── Generations: Minecraft-style breeding ─────────────────────────────────────────────
     # Nobody is "born into" a dead villager's bed any more. Like Minecraft:
@@ -1060,7 +1080,7 @@ class VillageManager:
             living_in_barracks = bool(rec.bed_w) and self.is_guard_post(self._loc(rec.bed_w))
             if living_in_barracks or not self._claim_job(v, blocked):
                 self._guard_conversion(v, blocked)
-        elif rec.profession != "guard" and not rec.job_w:
+        elif rec.profession != "guard" and rec.profession not in STATIC_ROLES and not rec.job_w:
             if rec.nomad or self.has_traded(rec):
                 self._claim_job(v, blocked)                 # keeps his profession, hunts for his own kind of block
             else:
@@ -1314,9 +1334,9 @@ class VillageManager:
             for dx in range(-r, r + 1):
                 yield gp._cx + dx, gp._cy + dy
 
-    def _make_record(self, spec, cx: int, cy: int) -> VillagerRecord:
+    def _make_record(self, spec, cx: int, cy: int, race: str = "elf") -> VillagerRecord:
         rec = VillagerRecord(key=spec.key, profession=spec.profession, name=spec.name,
-                             trade=TradeState(spec.profession), role=spec.profession)
+                             trade=TradeState(spec.profession), role=spec.profession, race=race)
         self._starting_claims(spec, rec, cx, cy)
         return rec
 
@@ -1336,6 +1356,10 @@ class VillageManager:
         if (rec.job_w is None and spec.jobsite is not None and rec.profession == spec.profession
                 and rec.profession in nomads.JOBSITE_BY_PROFESSION):
             rec.job_w, rec.job_stand_w = world(spec.jobsite), world(spec.work_stand)
+        elif spec.work_stand is not None and rec.profession in STATIC_ROLES and rec.job_stand_w is None:
+            # no workstation block, but a place to be by day: the king and queen beside their
+            # thrones, an elder on the doorstep (tile_of "work" reads job_stand_w)
+            rec.job_stand_w = world(spec.work_stand)
         rec.claimed = True
 
     def sync(self) -> None:
@@ -1356,6 +1380,10 @@ class VillageManager:
             if village is None:
                 continue
             self._village_cache_put(ccx, ccy, village)
+            if village.race != "elf" or village.kind == "city":
+                # Human villages / cities are generated complete (torches, farm); the legacy
+                # "upgrade an old elf village" passes below must not rewrite them.
+                self.sign_done.update({village.vid + ":torches4", village.vid + ":wheatfarm"})
             self._ensure_sign(village, ccx, ccy)
             self._tidy_signs(village, ccx, ccy)
             self._ensure_house_torches(village, ccx, ccy)
@@ -1364,7 +1392,7 @@ class VillageManager:
             for spec in village.residents:
                 rec = self.records.get(spec.key)
                 if rec is None:
-                    rec = self.records[spec.key] = self._make_record(spec, ccx, ccy)
+                    rec = self.records[spec.key] = self._make_record(spec, ccx, ccy, village.race)
                 elif not rec.claimed:
                     self._starting_claims(spec, rec, ccx, ccy)      # an older save
                 if rec.alive and spec.key not in present:
@@ -1463,7 +1491,7 @@ class VillageManager:
             return
         wkey = gp._wkey(t)
         if wkey not in gp._sign_text:
-            gp._sign_text[wkey] = ["Welcome to", village.name, "Elf Village"]
+            gp._sign_text[wkey] = ["Welcome to", village.name, village.kind_label]
         self.sign_done.add(village.vid)
 
     def _ensure_house_torches(self, village, cx, cy) -> None:
@@ -1782,6 +1810,13 @@ class VillageManager:
                     self.managed_signs.add(wkey)
         self.sign_done.add(done_key)
 
+    def _new_villager(self, rec: VillagerRecord, pos):
+        """A fresh entity of the right race: humans live in assets/npc, elves in assets/monster."""
+        gp = self.gp
+        if rec.race == "human":
+            return VillagerHuman(pos, gp.tile_size, gp.project_dir / "assets" / "npc", scale=gp.display_scale)
+        return VillagerElf(pos, gp.tile_size, gp.project_dir / "assets" / "monster", scale=gp.display_scale)
+
     def _spawn(self, spec, rec: VillagerRecord, cx: int, cy: int) -> None:
         """Load a resident into the world. A villager that has lived before comes back at
         EXACTLY the position it was frozen at (rec.wpos); only one that never existed yet is
@@ -1799,8 +1834,7 @@ class VillageManager:
         if not self._in_area(gx, gy, self.LOAD_MARGIN_TILES):
             return                           # its chunk is not loaded: it stays frozen where it is
         cxp, cyp = (gx + fx) * ts, (gy + fy) * ts
-        m = VillagerElf((cxp - ts // 2, cyp - ts // 2), ts, gp.project_dir / "assets" / "monster",
-                        scale=gp.display_scale)
+        m = self._new_villager(rec, (cxp - ts // 2, cyp - ts // 2))
         m._world_px = float(cxp - ts // 2)
         m._world_py = float(cyp - ts // 2)
         if not self._settle_free(m):
@@ -2016,8 +2050,7 @@ class VillageManager:
             return                                   # its chunk is not loaded: he stays frozen
         fx, fy = rec.wpos[0] - math.floor(rec.wpos[0]), rec.wpos[1] - math.floor(rec.wpos[1])
         cxp, cyp = (gx + fx) * ts, (gy + fy) * ts
-        m = VillagerElf((cxp - ts // 2, cyp - ts // 2), ts, gp.project_dir / "assets" / "monster",
-                        scale=gp.display_scale)
+        m = self._new_villager(rec, (cxp - ts // 2, cyp - ts // 2))
         m._world_px = float(cxp - ts // 2)
         m._world_py = float(cyp - ts // 2)
         if not self._settle_free(m):
@@ -2351,11 +2384,13 @@ class VillageManager:
         rec = VillagerRecord(key=key, profession="child", name=self._new_elf_name(village),
                              trade=TradeState("child"), alive=True, hp=0, wpos=rec_a.wpos,
                              role=UNEMPLOYED, stage="child", born_day=self.day(),
-                             bed_w=gp._local_to_world(*bed_l), bed_stand_w=stand_w, claimed=True)
+                             bed_w=gp._local_to_world(*bed_l), bed_stand_w=stand_w, claimed=True,
+                             race=village.race)
         self.records[key] = rec
         self._love(a, 4)
         if self.noticed(a):
-            self._push_toast(f"A baby elf, {rec.name}, was born in {village.name}!", (150, 235, 160))
+            self._push_toast(f"A baby {'human' if village.race == 'human' else 'elf'}, {rec.name}, "
+                             f"was born in {village.name}!", (150, 235, 160))
 
     def _love(self, m, count: int = 5) -> None:
         """Minecraft 'love' particles: little heart-shaped particles floating up from a villager."""
@@ -2465,6 +2500,12 @@ class VillageManager:
         used = self.name_history.setdefault(village.vid, set())
         taken = used | {r.name for k, r in self.records.items() if k.startswith(village.vid + "#")}
         taken |= {s.name for s in village.residents}
+        if village.race == "human":
+            for _ in range(200):
+                n = human_name(random, set())
+                if n not in taken:
+                    used.add(n)
+                    return n
         for _ in range(200):
             n = random.choice(_NAME_A) + random.choice(_NAME_B)
             if n not in taken:
@@ -2492,12 +2533,17 @@ class VillageManager:
         ts = gp.tile_size
         gxf, gyf = gp.player.rect.centerx / ts, gp.player.rect.centery / ts
         inside = self.village_at_tile(int(gxf), int(gyf))
-        vid = inside.vid if inside else None
+        vid = inside.rep_vid if inside else None
         if vid != self._inside_vid:
             self._inside_vid = vid
             if inside is not None:
+                if inside.kind == "city":          # all nine districts of the city
+                    ccx, ccy = (int(n) for n in inside.city_id.split(","))
+                    prefixes = tuple(f"{ccx + dx},{ccy + dy}#" for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+                else:
+                    prefixes = (vid + "#",)
                 n = sum(1 for r in self.records.values()
-                        if r.key.startswith(vid + "#") and r.alive)
+                        if r.key.startswith(prefixes) and r.alive)
                 self._record_visit(inside)
                 rep = self.get_rep(vid)
                 col = ((150, 235, 160) if rep >= 5 else (240, 150, 130) if rep <= -15 else (200, 220, 235))
@@ -2509,7 +2555,7 @@ class VillageManager:
                     beds = f"  -  {fb} free bed{'s' if fb != 1 else ''}"
                 if self._notify_ok("village"):
                     self.banner = [inside.name,
-                                   f"{trading.reputation_label(rep)}  -  Elf Village  -  {n} residents{beds}",
+                                   f"{trading.reputation_label(rep)}  -  {inside.kind_label}  -  {n} residents{beds}",
                                    4.0, col]
 
     def village_at_tile(self, gx: int, gy: int, margin: int | None = None):
@@ -2616,7 +2662,12 @@ class VillageManager:
         nomad living at the player's base -- the settlers' own (never the village he left)."""
         if v.record is not None and v.record.nomad:
             return self.CAMP_ID
-        return v.vid.split("#")[0]
+        chunk_vid = v.vid.split("#")[0]
+        try:                                   # a city district answers for its whole city
+            village = self.village_of(v)
+        except Exception:
+            village = None
+        return village.rep_vid if village is not None else chunk_vid
 
     def vid_rep(self, v) -> int:
         """The CURRENT player's standing with v's village / settlers (also drives their prices)."""
@@ -2876,7 +2927,7 @@ class VillageManager:
 
     def _record_visit(self, village) -> None:
         book = self.visited.setdefault(self._pid(), {})
-        book[village.vid] = {"name": village.name, "last": float(self.gp._playtime)}
+        book[village.rep_vid] = {"name": village.name, "last": float(self.gp._playtime)}
 
     def _report_deed(self, vid: str, source: str, gain: int, before: int, why: dict, *, once: bool = False) -> None:
         """Tell the player what a deed was worth: '+5, you helped defend the village', or that the
@@ -2962,7 +3013,11 @@ class VillageManager:
             return
         vid = self.rep_id(v)
         before = self.get_rep(vid)
-        after = self.add_rep(vid, -(self.GUARD_HIT_REP_PENALTY if v.is_guard else self.HIT_REP_PENALTY))
+        if v.profession in ROYALS:
+            penalty = self.ROYAL_HIT_REP_PENALTY        # striking the king / queen costs a lot
+        else:
+            penalty = self.GUARD_HIT_REP_PENALTY if v.is_guard else self.HIT_REP_PENALTY
+        after = self.add_rep(vid, -penalty)
         if v.is_guard:
             Elf.provoke(v, False)      # a guard fights back; the others (below) panic
         else:
@@ -2994,6 +3049,17 @@ class VillageManager:
                 self._push_toast(f"{v.display_name} was killed by a monster!", (235, 120, 110))
             return
         before = self.get_rep(vid)
+        if rec is not None and rec.profession in ROYALS:
+            # Regicide: -100 straight away (and never better than "hostile", whatever the standing
+            # was): the whole city -- guards first -- turns on the player.
+            newrep = self.add_rep(vid, -self.ROYAL_KILL_REP_PENALTY)
+            if newrep > trading.REP_HOSTILE:
+                newrep = self.add_rep(vid, trading.REP_HOSTILE - newrep)
+            self._raise_alarm(v, 6)
+            self._push_toast(f"{v.display_name} has been murdered!  {self._standing_word(vid)}: "
+                             f"{trading.reputation_label(newrep)}", (235, 90, 80))
+            self._turned_hostile_toast(vid, before, newrep)
+            return
         newrep = self.add_rep(vid, -30 if v.is_guard else -25)
         self._raise_alarm(v, 3)
         verb = "has been killed!"
@@ -3022,7 +3088,7 @@ class VillageManager:
         village = self.village_at_tile(int(m.rect.centerx // ts), int(m.rect.centery // ts))
         if village is None:
             return
-        vid = village.vid
+        vid = village.rep_vid            # a city's nine districts share ONE standing
         self._record_visit(village)
         before = self.get_rep(vid)
         if before < 0:
@@ -3042,7 +3108,7 @@ class VillageManager:
         village = self.village_at_tile(int(bed_tile[0]), int(bed_tile[1]))
         if village is None:
             return
-        vid, pid, day = village.vid, self._pid(), self.day()
+        vid, pid, day = village.rep_vid, self._pid(), self.day()
         days = self.slept_day.setdefault(pid, {})
         self._record_visit(village)
         why = {"gain": "the villagers are glad you stayed the night",

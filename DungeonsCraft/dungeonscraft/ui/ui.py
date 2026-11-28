@@ -4,6 +4,7 @@ from pathlib import Path
 from dungeonscraft.core.fonts import legacy_font
 from dungeonscraft.liquids import lava
 from dungeonscraft.world.plants import plant_icon_for_item, PLANT_ITEM_NAMES, PLANT_ITEM_HINTS, PLANT_ITEMS
+from dungeonscraft.world import furniture
 from dungeonscraft.gameplay.nomads import ITEM_NAMES as NOMAD_ITEM_NAMES, ITEM_HINTS as NOMAD_ITEM_HINTS
 
 _DEPTH_NAMES  = {0: "", 1: "Dungeon", 2: "Deep Dungeon"}
@@ -445,8 +446,10 @@ _ITEM_USE_HINT = {
 # Armor slot labels shown in empty equip slots
 ITEM_NAMES.update(PLANT_ITEM_NAMES)
 ITEM_NAMES.update(NOMAD_ITEM_NAMES)
+ITEM_NAMES.update(furniture.ITEM_NAMES)
 _ITEM_USE_HINT.update(PLANT_ITEM_HINTS)
 _ITEM_USE_HINT.update(NOMAD_ITEM_HINTS)
+_ITEM_USE_HINT.update(furniture.ITEM_HINTS)
 
 _EQUIP_SLOT_LABEL = {"helmet": "Head", "chestplate": "Chest",
                      "leggings": "Legs", "boots": "Feet", "offhand": "Hand"}
@@ -557,6 +560,23 @@ class UI:
             self._minecart_raw_img = raw
         return raw
 
+    def _furniture_raw(self, name: str):
+        """16x16 art of a furniture / carpet item (assets/tiles/props), cached; None for any other item."""
+        if name not in furniture.ALL_ITEMS:
+            return None
+        cache = getattr(self, "_furniture_raw_cache", None)
+        if cache is None:
+            cache = self._furniture_raw_cache = {}
+        if name not in cache:
+            raw = None
+            try:
+                if self._tiles_dir is not None:
+                    raw = furniture.item_icon(self._tiles_dir.parent.parent, name)
+            except Exception:
+                raw = None
+            cache[name] = raw
+        return cache[name]
+
     def _get_item_image(self, name: str) -> pygame.Surface | None:
         """Crop and cache the Tiles1 icon for an item name. Returns a
         placeholder if the item has no registered cell or the sheet
@@ -574,6 +594,10 @@ class UI:
             return self._item_images[name]
         if name == "minecart" and self._minecart_raw() is not None:
             self._item_images[name] = pygame.transform.scale(self._minecart_raw(), icon_size)
+            return self._item_images[name]
+        furn = self._furniture_raw(name)          # table / chair / throne / carpet (props art)
+        if furn is not None:
+            self._item_images[name] = pygame.transform.scale(furn, icon_size)
             return self._item_images[name]
         if cell is None or sheet is None:
             self._item_images[name] = _make_placeholder(icon_size)
@@ -713,6 +737,10 @@ class UI:
             return cache[key]
         if name == "minecart" and self._minecart_raw() is not None:
             cache[key] = pygame.transform.scale(self._minecart_raw(), (out_px, out_px))
+            return cache[key]
+        furn = self._furniture_raw(name)
+        if furn is not None:
+            cache[key] = pygame.transform.scale(furn, (out_px, out_px))
             return cache[key]
         if cell is None or sheet is None:
             cache[key] = _make_placeholder((out_px, out_px))

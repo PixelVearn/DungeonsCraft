@@ -121,7 +121,11 @@ class WorldState:
 
         # Decides which overworld chunks hold an elf village (see village_generator).
         from dungeonscraft.worldgen.village_generator import VillagePlanner
-        self.village_planner = VillagePlanner(root_rng, self.get_chunk_biome)
+        from dungeonscraft.worldgen.city_generator import CityPlanner
+        # Human CITIES: 3 x 3 chunk blocks (see city_generator). No village may sit in or next to one.
+        self.city_planner = CityPlanner(root_rng, self.get_chunk_biome)
+        self.village_planner = VillagePlanner(root_rng, self.get_chunk_biome,
+                                              exclude_fn=self.city_planner.near_city)
 
         # Current player world position
         self.player_wx: int = 4
@@ -160,7 +164,8 @@ class WorldState:
     def get_village(self, cx: int, cy: int):
         """The VillageData for overworld chunk (cx, cy), or None if it has none.
         Cheap for non-village chunks: the planner answers without generating."""
-        if not self.village_planner.is_village_chunk(cx, cy):
+        if not (self.village_planner.is_village_chunk(cx, cy)
+                or self.city_planner.center_of(cx, cy) is not None):
             return None
         return self.get_chunk(cx, cy, DEPTH_OVERWORLD).village
 
@@ -364,7 +369,14 @@ class WorldState:
         if self.village_planner.is_village_chunk(cx, cy):
             from dungeonscraft.worldgen.village_generator import stamp_village
             rows, tree_objects, village = stamp_village(
-                rng.branch("village"), rows, tree_objects, cx, cy)
+                rng.branch("village"), rows, tree_objects, cx, cy,
+                race=self.village_planner.race_of(cx, cy))
+        elif self.city_planner.center_of(cx, cy) is not None:
+            # One of the nine chunks (districts) of a human city.
+            from dungeonscraft.worldgen.city_generator import stamp_city_district
+            center = self.city_planner.center_of(cx, cy)
+            rows, tree_objects, village = stamp_city_district(
+                rng.branch("city"), rows, tree_objects, cx, cy, center, self.city_planner.info(*center))
 
         layout_rng = rng.branch("layout")
         layout = generate_world_layout(layout_rng, rows, existing_objects=tree_objects)

@@ -22,6 +22,7 @@ import pygame
 from dungeonscraft.rendering.wall_autotile import WallAutotiler
 from dungeonscraft.rendering.shore_autotile import ShoreAutotiler
 from dungeonscraft.liquids import lava
+from dungeonscraft.world import furniture
 
 _CELL = 16  # every sheet uses 16×16 cells
 
@@ -212,6 +213,14 @@ class TileSet:
             "i": tile_ore_iron,
             "b": tile_ore_coal,
         }
+
+        # Carpets are ground tiles (one character per colour + floor, see world/furniture.py).
+        # WorldMap draws them autotiled through `carpet_art`; the flat floor image below is only
+        # the fallback for anything that asks for a plain image (minimap, icons...).
+        _carpet_floors = {"N": tile_wood_floor, "O": tile_stone_floor}
+        for _ch in furniture.CARPET_CHARS:
+            self.images[_ch] = _carpet_floors[furniture.carpet_info(_ch)[1]]
+        self.carpet_art = furniture.CarpetArt(Path(tiles_dir).parent.parent, tile_px, _carpet_floors)
 
         self.solid_tiles: set[str] = {
             "#", "V", "S",

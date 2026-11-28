@@ -4,6 +4,7 @@ from bisect import bisect_right
 from contextlib import contextmanager
 import pygame
 from dungeonscraft.world.composting import COMPOSTER_SYMBOLS
+from dungeonscraft.world import furniture
 from dungeonscraft.entities.pathfinding import inflate_blocked
 from dungeonscraft.rendering import shadow
 from dungeonscraft.rendering.wall_autotile import WallAutotiler, SIDE_OFFSETS, DIAG_OFFSETS
@@ -103,7 +104,7 @@ class WorldMap:
         # here) is intentionally absent: the wall it's mounted on is
         # already solid, same reasoning that already keeps "L" (torch)
         # and "Lv" (lever) out of this set.
-        self.blocking_objects = {"h", "Le", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS)
+        self.blocking_objects = {"h", "Le", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
         # Solid objects you can still SEE through (a fence is just bars): line of sight ignores
         # them (see pathfinding.has_line_of_sight / SEE_THROUGH); walking is still blocked.
         self.see_through_objects = {"F"}
@@ -465,6 +466,11 @@ class WorldMap:
         each band in the ground type of the neighbour on that side (grass,
         dirt, road, sand...) — see shore_autotile.py. Everything else is just
         its flat tile image."""
+        if ch in furniture.CARPET_CHARS:             # a carpet: floor + the piece its neighbours call for
+            art = getattr(tileset, "carpet_art", None)
+            if art is not None:
+                return art.tile(ch, furniture.carpet_piece(self.rows, tx, ty))
+            return tileset.image_for(furniture.carpet_floor_under(ch))
         if ch in _FLOOR_CHARS:                       # floor under flowing water / lava
             ch = self.eff_char(tx, ty)
         if ch in LIQUID_CHARS:
@@ -741,6 +747,8 @@ class WorldMap:
                         and self._fused_wall_surface(tx, ty, wall_type, autotiler) is not None):
                     continue            # already part of the fused wall in the layer
                 render_symbol = obj
+                if obj in furniture.AUTOTILED_OBJECTS:      # tables join up with their neighbours
+                    render_symbol = furniture.render_symbol(self.objects, tx, ty, obj)
                 if symbol_override_fn:
                     override = symbol_override_fn(tx, ty, obj)
                     if override is not None:
@@ -855,6 +863,8 @@ class WorldMap:
                 if obj is not None and not (wall_surf is not None
                                             and obj in _WALL_OBJECT_SPRITE):
                     render_symbol = obj
+                    if obj in furniture.AUTOTILED_OBJECTS:  # tables join up with their neighbours
+                        render_symbol = furniture.render_symbol(self.objects, tx, ty, obj)
                     if symbol_override_fn:
                         override = symbol_override_fn(tx, ty, obj)
                         if override is not None:

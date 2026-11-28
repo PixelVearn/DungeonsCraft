@@ -53,6 +53,7 @@ from dungeonscraft.liquids import water
 from dungeonscraft.liquids import lava
 from dungeonscraft.liquids import swim
 from dungeonscraft.world import wheat_look
+from dungeonscraft.world import furniture
 from dungeonscraft.world import composting
 from dungeonscraft.liquids import fragile as lava_fragile   # which objects water / lava wipe away
 from dungeonscraft.gameplay import crafting
@@ -137,6 +138,8 @@ class GamePanel:
         "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "lever", "campfire", "bed",
         "sign", "cauldron", "composter", "lectern", "bell",
         "bookshelf", "sugar_cane", "cobweb",
+        # tables, chairs, thrones, carpets (see world/furniture.py)
+        *furniture.ALL_ITEMS,
         # mushrooms + flowers (see plants.py)
         "mushroom_brown", "mushroom_red", "flower_dandelion",
         "flower_marigold", "flower_cornflower", "flower_poppy",
@@ -377,7 +380,8 @@ class GamePanel:
         self._pending_drop_spawns: dict[int, list[dict]] = {}
         # Tiles that are valid to place a block on: open floor, not solid,
         # and not already occupied by another object.
-        self._sandbox_placeable_floor = {".", "M", "N", "O", "9", "x"}
+        # (a carpet is a floor too: chairs, tables, beds... can stand on one)
+        self._sandbox_placeable_floor = {".", "M", "N", "O", "9", "x"} | set(furniture.CARPET_CHARS)
 
         # ── Chest inventory ──────────────────────────────────────────────
         # When the player opens a chest, we load/generate its 27-slot
@@ -3634,7 +3638,8 @@ class GamePanel:
             if not (0 <= ty < self.world.h and 0 <= tx < self.world.w):
                 return
             map_char = self.world.rows[ty][tx]
-            if map_char in ("#", "S", "g", "i", "b", "Q", "N", "O", ".", "x", "9", "M", "f", "w"):
+            if map_char in ("#", "S", "g", "i", "b", "Q", "N", "O", ".", "x", "9", "M", "f", "w") \
+                    or map_char in furniture.CARPET_CHARS:
                 symbol = map_char
                 is_map_wall = True
             else:
@@ -3738,6 +3743,10 @@ class GamePanel:
         self.sound.play_break()
 
         if current_hp <= 0:
+            # A carpet comes up by hand and gives its floor back (world/furniture.py).
+            if kind == furniture.KIND_CARPET and is_map_wall:
+                self._break_carpet(tx, ty, symbol, cx, cy, wkey)
+                return
             # Broken! Drop the item, bigger burst, clear HP tracking.
             if kind in ("floor_wood", "floor_stone", "floor_grass", "floor_sand", "floor_road",
                         "floor_dirt", "floor_farmland"):
@@ -6368,6 +6377,8 @@ class GamePanel:
         "anvil": "An", "chest": "c", "torch": "L", "fence": "F", "lever": "Lv", "campfire": "K",
         "composter": "Co", "lectern": "Le", "door": "|", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
         "bookshelf": "Bk", "cobweb": "Cw0",     # (cobweb is not solid, so it never blocks placement)
+        # furniture: all solid (a carpet is ground, not an object, so it is not listed)
+        **furniture.ITEM_SYMBOL, "chair": furniture.CHAIR_BY_FACING["down"],
     }
 
     def _eject_entities_from_solids(self) -> None:
@@ -6454,6 +6465,9 @@ class GamePanel:
         if item_name in self.BUCKET_ITEMS:
             return self._bucket_can_act(tx, ty, item_name)
 
+        if item_name in furniture.ALL_ITEMS:
+            return self._can_place_furniture(item_name, tx, ty)
+
         if item_name == "cauldron":
             return self.world.objects.get((tx, ty)) == "K"
 
@@ -6535,6 +6549,64 @@ class GamePanel:
         # this method's own sapling branch.
         return item_name in self.PLACEABLE_ITEMS
 
+    # ── Furniture: tables, chairs, thrones, carpets (see world/furniture.py) ──────────────
+
+    def _furniture_look(self, ptx: int, pty: int, tx: int, ty: int) -> str:
+        """Which way the player is LOOKING while placing at (tx, ty): up / down / left / right.
+        Free aim (the mouse) first, else toward the tile being placed, else the sprite's facing."""
+        ang = getattr(self.player, "aim_angle", None)
+        if ang is not None:
+            return combat.facing_from_angle(ang)
+        return furniture.cardinal_from_delta(tx - ptx, ty - pty, getattr(self.player, "direction", "down"))
+
+    def _can_place_furniture(self, item_name: str, tx: int, ty: int) -> bool:
+        """Pure validity check shared by the highlight and the real placement."""
+        ch = self.world.rows[ty][tx]
+        obj = self.world.objects.get((tx, ty))
+        if furniture.is_carpet_item(item_name):
+            # Carpets go ABOVE A FLOOR (wood / stone), never on a table, chair, bed... (those are
+            # objects: the tile is taken) and never on another carpet or on bare ground.
+            return furniture.can_lay_carpet(ch, obj) and (tx, ty) not in self.world.wall_torches
+        if obj is not None or (tx, ty) in self.world.wall_torches:
+            return False
+        if ch not in self._sandbox_placeable_floor and ch not in FARMLAND:
+            return False
+        return not self._entity_blocks_placement(tx, ty, item_name)
+
+    def _place_furniture(self, item_name: str, tx: int, ty: int, ptx: int, pty: int) -> None:
+        if not self._can_place_furniture(item_name, tx, ty):
+            return
+        if furniture.is_carpet_item(item_name):
+            ch = furniture.carpet_char(furniture.carpet_color_of_item(item_name), self.world.rows[ty][tx])
+            self.world.set_tile(tx, ty, ch)
+            self._record_tile_edit(tx, ty, ch)
+        else:
+            if item_name == furniture.ITEM_CHAIR:
+                # Like Minecraft: the chair FACES the player (look south -> it looks north at you).
+                sym = furniture.chair_symbol_for_look(self._furniture_look(ptx, pty, tx, ty))
+            else:
+                sym = furniture.ITEM_SYMBOL[item_name]
+            if self.world.rows[ty][tx] in FARMLAND:        # a solid piece squashes farmland to dirt
+                self.world.set_tile(tx, ty, "M")
+                self._record_tile_edit(tx, ty, "M")
+            self.world.objects[(tx, ty)] = sym
+        self._remove_item_from_slot(self._selected_slot, 1)
+        self.world.rebuild_blocked()
+        self.sound.play_place()
+        self.player.start_placing()
+
+    def _break_carpet(self, tx: int, ty: int, ch: str, cx: int, cy: int, wkey) -> None:
+        """A carpet tile is picked up: the floor it lay on comes back and the carpet drops."""
+        floor = furniture.carpet_floor_under(ch)
+        self.world.set_tile(tx, ty, floor)
+        self._record_tile_edit(tx, ty, floor)
+        self._object_hp.pop(wkey, None)
+        self._object_hit_ms.pop(wkey, None)
+        item = furniture.carpet_item_for_char(ch)
+        if item:
+            self._spawn_item_drop(item, 1, cx, cy)
+        self.particles.spawn_burst(cx, cy, "carpet", count=8)
+
     def _place_block(self, item_name: str):
         """
         Place a block at the tile under the mouse cursor (RMB, sandbox mode).
@@ -6563,6 +6635,11 @@ class GamePanel:
             return  # can't place inside yourself
 
         if tx < 0 or ty < 0 or ty >= self.world.h or tx >= self.world.w:
+            return
+
+        # Tables, chairs, thrones and carpets (world/furniture.py).
+        if item_name in furniture.ALL_ITEMS:
+            self._place_furniture(item_name, tx, ty, ptx, pty)
             return
 
         # Cauldron: ONLY goes on top of an existing campfire ("K" -> "Ck").

@@ -54,6 +54,7 @@ one always gives three.  It is not solid and drops itself.
 from __future__ import annotations
 
 from dungeonscraft.world.object_registry import RAIL_SYMBOLS
+from dungeonscraft.world import furniture
 from dungeonscraft.world.composting import COMPOSTER_SYMBOLS
 from dungeonscraft.world.plants import PLANT_KIND_BY_SYMBOL, PLANT_HP, PLANT_DROPS
 
@@ -534,6 +535,9 @@ def break_kind_for_symbol(symbol: str, wall_material: str | None = None) -> str 
         return _DUNGEON_DOOR_KIND[symbol]
     if symbol == "#":
         return f"wall_{wall_material}" if wall_material in ("rock", "stone", "wood") else "wall_rock"
+    fk = furniture.break_kind(symbol)       # tables, chairs, thrones (objects) and carpets (ground chars)
+    if fk is not None:
+        return fk
     if symbol in RAIL_SYMBOLS:
         return "rail"
     return None
@@ -678,4 +682,10 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
 
 # Mushrooms and flowers: one hit, no tool needed, drop themselves.
 BREAKABLE_HP.update(PLANT_HP)
+
+# Furniture (world/furniture.py): wooden pieces are axe territory; a carpet comes up in one hit
+# by hand and gives its floor back (see GamePanel._break_carpet). Every kind drops itself.
+BREAKABLE_HP.update(furniture.FURNITURE_HP)
+BREAK_DROPS.update(furniture.FURNITURE_DROPS)
+MINING_TOOL_CATEGORY.update({k: "axe" for k in furniture.FURNITURE_DROPS})
 BREAK_DROPS.update(PLANT_DROPS)
