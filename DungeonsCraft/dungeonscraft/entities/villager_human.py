@@ -33,7 +33,7 @@ _ART = {"smith": "blacksmith", "commoner": "commoner", "farmer": "farmer", "buil
         "elder": "elder", "noble": "noble", "king": "king", "queen": "queen"}
 _FIXED_GENDER = {"king": False, "queen": True}      # these two have no "_f" / plain twin
 
-_ART_CACHE: dict = {}                               # (folder, scale) -> (frames, attack, death)
+_ART_CACHE: dict = {}                               # (folder, scale) -> (frames, attack, death, death_left)
 
 
 def _art_folder(profession: str, female: bool) -> str:
@@ -95,9 +95,19 @@ class VillagerHuman(VillagerElf):
         move = load_frames(base / "move", folder + "{}.png", range(1, self.MOVE_FRAME_COUNT + 1), self.scale)
         per_dir = len(move) // len(MOVE_DIRECTION_ORDER)
         frames = {d: move[i * per_dir:(i + 1) * per_dir] for i, d in enumerate(MOVE_DIRECTION_ORDER)}
-        death = load_frames(base / "death", folder + "_death{}.png", range(1, self.DEATH_FRAME_COUNT + 1), self.scale)
+        # The male noble's death/ holds TWO sets: frames 1-4 face right, 5-8 face
+        # left. Its hat feather is not symmetrical, so mirroring the right set for a
+        # left-facing death drew the feather on the wrong side. Every other folder
+        # has the usual single (right-facing) set, mirrored for left.
+        directional = folder == "human_noble"
+        n = self.DEATH_FRAME_COUNT
+        death = load_frames(base / "death", folder + "_death{}.png",
+                            range(1, (2 if directional else 1) * n + 1), self.scale)
+        death_left = death[n:] if directional else None
+        if directional:
+            death = death[:n]
         attack = self._attack_frames(folder, frames)
-        _ART_CACHE[key] = (frames, attack, death)
+        _ART_CACHE[key] = (frames, attack, death, death_left)
         return _ART_CACHE[key]
 
     def _attack_frames(self, folder: str, frames: dict) -> dict:
@@ -112,7 +122,7 @@ class VillagerHuman(VillagerElf):
 
     def _apply_palette(self) -> None:
         folder = _art_folder(self.profession, self.is_female)
-        self.frames, self.attack_frames, self.death_frames = self._frames_for(folder)
+        self.frames, self.attack_frames, self.death_frames, self.death_frames_left = self._frames_for(folder)
         self._base_size = self.frames["down"][0].get_size()
         self._pristine = (self.frames, self.attack_frames, self.death_frames)
         # Per-role stats that depend on the profession (guards are set by _guard_stats)

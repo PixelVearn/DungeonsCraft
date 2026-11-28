@@ -96,6 +96,11 @@ class Monster(LivingEntity):
     # The elf/undead death art topples to the right, so it is mirrored when the
     # mob dies facing left. Mobs with no real facing (slime) turn this off.
     FLIP_DEATH_WHEN_LEFT: bool = True
+    # Some art also ships a native left-facing death set (the male noble: its hat
+    # feather is asymmetric, so mirroring the right set puts the feather on the
+    # wrong side). A subclass that fills this list gets it played as-is when dying
+    # facing left, with no mirroring; up/down still use the right-facing set.
+    death_frames_left: list | None = None
 
     # ── Stats (override in subclasses) ──────────────────────────────────
     MAX_HP: int = 3
@@ -943,7 +948,7 @@ class Monster(LivingEntity):
     @property
     def dying_time(self) -> float:
         """Length of the whole death sequence: every death frame, then the alpha fade."""
-        return len(self.death_frames) * self.death_frame_time + self.death_fade_time
+        return len(self._death_frames_for(self.direction)) * self.death_frame_time + self.death_fade_time
 
     def is_dead(self):
         return self.dying and self._dying_t >= self.dying_time
@@ -1012,12 +1017,30 @@ class Monster(LivingEntity):
     # ── Drawing ─────────────────────────────────────────────────────────
 
     def _death_frame_index(self) -> int:
-        return min(len(self.death_frames) - 1, int(self._dying_t / self.death_frame_time))
+        frames = self._death_frames_for(self.direction)
+        return min(len(frames) - 1, int(self._dying_t / self.death_frame_time))
+
+    def _death_frames_for(self, direction: str) -> list:
+        """The death art to use facing `direction`: the native left set when the
+        art ships one, else the single right-facing set that _orient_death_frame
+        mirrors for a left-facing death."""
+        if self.death_frames_left and direction == "left":
+            return self.death_frames_left
+        return self.death_frames
+
+    def _orient_death_frame(self, img):
+        """(surface, extend_dir) for a death / flinch frame: a native left set is
+        drawn as-is, otherwise the right-facing art is mirrored when facing left."""
+        if self.death_frames_left:
+            return img, ("left" if self.direction == "left" else "right")
+        if self.FLIP_DEATH_WHEN_LEFT and self.direction == "left":
+            return pygame.transform.flip(img, True, False), "left"
+        return img, "right"
 
     def _death_fade(self) -> float:
         """0.0 while the death frames are still playing, then ramps 0 -> 1
         over death_fade_time (the old alpha fade-out)."""
-        t = self._dying_t - len(self.death_frames) * self.death_frame_time
+        t = self._dying_t - len(self._death_frames_for(self.direction)) * self.death_frame_time
         if t <= 0.0:
             return 0.0
         if self.death_fade_time <= 0.0:
@@ -1029,18 +1052,13 @@ class Monster(LivingEntity):
         is the side a frame that is bigger than the walk sprite sticks out
         towards -- _sprite_pos keeps the opposite edge pinned."""
         if self.dying:
-            img = self.death_frames[self._death_frame_index()]
-            # The death art falls to the right; mirror it for a mob facing left.
-            if self.FLIP_DEATH_WHEN_LEFT and self.direction == "left":
-                return pygame.transform.flip(img, True, False), "left"
-            return img, "right"
-        hurt = hurt_anim.hurt_frame(self.death_frames, self.HURT_FRAMES, self._hurt_start_ms,
-                                    self._hurt_anim_s())
+            img = self._death_frames_for(self.direction)[self._death_frame_index()]
+            return self._orient_death_frame(img)
+        hurt = hurt_anim.hurt_frame(self._death_frames_for(self.direction), self.HURT_FRAMES,
+                                    self._hurt_start_ms, self._hurt_anim_s())
         if hurt is not None and not self._is_busy():
             # same art and mirroring as the death frames it is borrowed from
-            if self.FLIP_DEATH_WHEN_LEFT and self.direction == "left":
-                return pygame.transform.flip(hurt, True, False), "left"
-            return hurt, "right"
+            return self._orient_death_frame(hurt)
         frames = self.frames[self.direction]
         return frames[self._anim_i % len(frames)], None
 
