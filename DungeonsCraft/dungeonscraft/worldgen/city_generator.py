@@ -206,7 +206,7 @@ def _make_mansion(door_dx: int):
         for y in range(2, 5):
             t[(x, y)] = (rug, None)
     for x in range(4, 8):
-        t[(x, 3)] = (rug, fu.CLOTH_TABLE)
+        t[(x, 3)] = (rug, fu.CLOTH_TABLE_BY_COLOR["purple"])      # the cloth matches the rug
         t[(x, 2)] = (rug, fu.CHAIR_BY_FACING["down"])
         t[(x, 4)] = (rug, fu.CHAIR_BY_FACING["up"])
     meta = {"kind": "mansion", "w": w, "h": h, "beds": beds, "jobsite": None, "job_stand": None,

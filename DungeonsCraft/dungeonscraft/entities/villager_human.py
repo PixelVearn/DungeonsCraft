@@ -126,6 +126,15 @@ class VillagerHuman(VillagerElf):
             self.max_hp = hp
             self.hp = max(1, min(hp, record.hp if record.hp else hp))
 
+    def _bed_time(self) -> bool:
+        """When is this villager SUPPOSED to be in bed?  _life() gets anybody out of bed the moment
+        this is False, so it must agree with _civilian_logic: an elder's morning lie-in and midday
+        nap count as bed time too.  (Without this the nap was undone on the very next frame -- up,
+        back to bed, up again -- an endless sleep / wake flicker, and a path search each time.)"""
+        if self.profession == "elder":
+            return self.manager.phase() == "sleep" or self.manager.phase() in self.ELDER_NAP_PHASES
+        return super()._bed_time()
+
     # ── What they do all day ────────────────────────────────────────────
     def _civilian_logic(self, dt, tile_w, tile_h, blocked, reach, force_sleep=False):
         mgr = self.manager

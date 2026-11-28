@@ -3904,8 +3904,8 @@ class GamePanel:
                            if item_name == "torch" else None)
             self._spawn_item_drop(item_name, item_count, cx, cy,
                                  torch_seconds_remaining=placed_secs)
-            extra = furniture.EXTRA_DROPS.get(kind)
-            if extra:                              # a cloth table gives its carpet back too
+            extra = furniture.extra_drops(symbol)
+            if extra:                              # a cloth table gives its carpet (its colour) back too
                 self._spawn_item_drop(extra[0], extra[1], cx, cy)
             if kind == "wheat_ripe":
                 # A harvest gives the wheat itself PLUS seeds to replant (BREAK_DROPS has the wheat).
@@ -6582,7 +6582,7 @@ class GamePanel:
         if not self._can_place_furniture(item_name, tx, ty):
             return
         if furniture.can_cloth_table(item_name, self.world.objects.get((tx, ty))):
-            self.world.objects[(tx, ty)] = furniture.CLOTH_TABLE       # the carpet becomes the cloth
+            self.world.objects[(tx, ty)] = furniture.cloth_symbol_for_item(item_name)   # the carpet becomes the cloth
         elif furniture.is_carpet_item(item_name):
             ch = furniture.carpet_char(furniture.carpet_color_of_item(item_name), self.world.rows[ty][tx])
             self.world.set_tile(tx, ty, ch)

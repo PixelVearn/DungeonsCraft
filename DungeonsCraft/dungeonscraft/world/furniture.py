@@ -7,7 +7,7 @@ How each piece lives in the world
 ---------------------------------
 * TABLES / CLOTH TABLES / CHAIRS / THRONES are ordinary solid *objects* (world.objects), so
   they collide like every other piece of furniture and can be broken with a hit.
-    "Tbl"  table              "Tcl"  table with a red carpet laid over it (cloth table)
+    "Tbl"  table              "Tcl" "Tcl1".."Tcl6"  table with a carpet (any colour) laid over it
     "Chu" "Chr" "Chd" "Chl"   chair FACING up / right / down / left (the facing is part of the symbol)
     "Thk"  king's throne      "Thq"  queen's throne
   Tables are AUTOTILED: the sprite (left end / middle / right end / single) is picked when the
@@ -34,13 +34,19 @@ from pathlib import Path
 
 # ── Symbols ──────────────────────────────────────────────────────────────────
 TABLE = "Tbl"
-CLOTH_TABLE = "Tcl"                 # a table with a (red) carpet laid on it: not an item of its own
+# A table with a carpet laid on it ("cloth table"): not an item of its own, one symbol per carpet
+# colour -- "Tcl" is the red one, "Tcl1".."Tcl6" the others (index in CARPET_COLORS).
+CARPET_COLORS = ("red", "black", "blue", "brown", "cream", "green", "purple")
+CLOTH_TABLE_BY_COLOR = {c: ("Tcl" if i == 0 else f"Tcl{i}") for i, c in enumerate(CARPET_COLORS)}
+COLOR_BY_CLOTH_TABLE = {v: k for k, v in CLOTH_TABLE_BY_COLOR.items()}
+CLOTH_TABLE = CLOTH_TABLE_BY_COLOR["red"]
+CLOTH_TABLE_SYMBOLS = frozenset(CLOTH_TABLE_BY_COLOR.values())
 THRONE_KING = "Thk"
 THRONE_QUEEN = "Thq"
 CHAIR_BY_FACING = {"up": "Chu", "right": "Chr", "down": "Chd", "left": "Chl"}
 FACING_BY_CHAIR = {v: k for k, v in CHAIR_BY_FACING.items()}
 CHAIR_SYMBOLS = frozenset(CHAIR_BY_FACING.values())
-TABLE_SYMBOLS = frozenset((TABLE, CLOTH_TABLE))
+TABLE_SYMBOLS = frozenset({TABLE} | CLOTH_TABLE_SYMBOLS)
 THRONE_SYMBOLS = frozenset((THRONE_KING, THRONE_QUEEN))
 FURNITURE_SYMBOLS = frozenset(TABLE_SYMBOLS | CHAIR_SYMBOLS | THRONE_SYMBOLS)
 # Every one of these is solid (WorldMap.blocking_objects / ObjectRegistry.blocking_objects).
@@ -53,7 +59,6 @@ ITEM_CHAIR = "chair"
 ITEM_THRONE_KING = "throne_king"
 ITEM_THRONE_QUEEN = "throne_queen"
 
-CARPET_COLORS = ("red", "black", "blue", "brown", "cream", "green", "purple")
 CARPET_ITEMS = tuple("carpet" if c == "red" else f"carpet_{c}" for c in CARPET_COLORS)
 _COLOR_OF_ITEM = dict(zip(CARPET_ITEMS, CARPET_COLORS))
 CARPET_FLOORS = ("N", "O")            # a carpet is laid on a wood or a stone floor, nothing else
@@ -67,13 +72,14 @@ ITEM_NAMES = {
     **{it: ("Carpet" if c == "red" else f"{c.title()} Carpet") for it, c in zip(CARPET_ITEMS, CARPET_COLORS)},
 }
 ITEM_HINTS = {
-    ITEM_TABLE: "RMB: Place (tables join up in a row; lay a red carpet on one for a tablecloth)",
+    ITEM_TABLE: "RMB: Place (tables join up in a row; lay a carpet on one for a tablecloth)",
     ITEM_CHAIR: "RMB: Place (it faces you, like in Minecraft)",
     ITEM_THRONE_KING: "RMB: Place",
     ITEM_THRONE_QUEEN: "RMB: Place",
     **{it: "RMB: Lay on a wood or stone floor (joins up into rugs and runners)" for it in CARPET_ITEMS},
 }
-ITEM_HINTS["carpet"] = "RMB: Lay on a wood / stone floor, or on a table to make a tablecloth"
+for _it in CARPET_ITEMS:
+    ITEM_HINTS[_it] = "RMB: Lay on a wood / stone floor, or on a table to make a tablecloth"
 
 # Item -> object symbol, for the items that are one fixed object (the chair depends on facing).
 ITEM_SYMBOL = {ITEM_TABLE: TABLE, ITEM_THRONE_KING: THRONE_KING, ITEM_THRONE_QUEEN: THRONE_QUEEN}
@@ -134,8 +140,12 @@ def can_lay_carpet(ground_char: str, obj_at_tile) -> bool:
 
 
 def can_cloth_table(item: str, obj_at_tile) -> bool:
-    """A RED carpet (the only cloth art there is) laid on a plain table turns it into a cloth table."""
-    return item == "carpet" and obj_at_tile == TABLE
+    """A carpet of any colour laid on a plain table turns it into a cloth table of that colour."""
+    return is_carpet_item(item) and obj_at_tile == TABLE
+
+
+def cloth_symbol_for_item(item: str) -> str:
+    return CLOTH_TABLE_BY_COLOR[_COLOR_OF_ITEM[item]]
 
 
 # ── Chairs: face the player ──────────────────────────────────────────────────
@@ -217,7 +227,7 @@ KIND_TABLE, KIND_CLOTH_TABLE, KIND_CHAIR = "table", "tablecloth_table", "chair"
 KIND_THRONE_KING, KIND_THRONE_QUEEN = "throne_king", "throne_queen"
 KIND_CARPET = "carpet"                       # every colour shares one kind (same HP / feedback)
 
-OBJECT_KIND = {TABLE: KIND_TABLE, CLOTH_TABLE: KIND_CLOTH_TABLE,
+OBJECT_KIND = {TABLE: KIND_TABLE, **{s: KIND_CLOTH_TABLE for s in CLOTH_TABLE_SYMBOLS},
                THRONE_KING: KIND_THRONE_KING, THRONE_QUEEN: KIND_THRONE_QUEEN,
                **{s: KIND_CHAIR for s in CHAIR_SYMBOLS}}
 
@@ -229,8 +239,12 @@ FURNITURE_DROPS = {KIND_TABLE: (ITEM_TABLE, 1), KIND_CLOTH_TABLE: (ITEM_TABLE, 1
                    KIND_THRONE_QUEEN: (ITEM_THRONE_QUEEN, 1)}
 
 
-# A cloth table gives the CARPET back as well (a second drop on top of the table).
-EXTRA_DROPS = {KIND_CLOTH_TABLE: ("carpet", 1)}
+def extra_drops(symbol: str):
+    """A cloth table gives its CARPET (of its colour) back on top of the table: (item, count) or None."""
+    color = COLOR_BY_CLOTH_TABLE.get(symbol)
+    if color is None:
+        return None
+    return ("carpet" if color == "red" else f"carpet_{color}", 1)
 
 
 def break_kind(symbol: str) -> str | None:
@@ -314,9 +328,13 @@ def build_object_images(project_dir, tile_px: int) -> dict:
         word = {"l": "left", "m": "mid", "r": "right", "s": "single"}
         for piece, w in word.items():
             imgs[f"{TABLE}#{piece}"] = _scaled(_load(d / f"table_{w}.png"), tile_px)
-            imgs[f"{CLOTH_TABLE}#{piece}"] = _scaled(_load(d / "carpets" / f"table_cloth_{w}.png"), tile_px)
         imgs[TABLE] = imgs[f"{TABLE}#s"]
-        imgs[CLOTH_TABLE] = imgs[f"{CLOTH_TABLE}#s"]
+        red_cloth = {piece: _load(d / "carpets" / f"table_cloth_{w}.png") for piece, w in word.items()}
+        for color, sym in CLOTH_TABLE_BY_COLOR.items():
+            cmap = {} if color == "red" else carpet_color_map(d / "carpets", color)
+            for piece, raw in red_cloth.items():
+                imgs[f"{sym}#{piece}"] = _scaled(recolor_cloth(raw, cmap) if cmap else raw, tile_px)
+            imgs[sym] = imgs[f"{sym}#s"]
         imgs[THRONE_KING] = _scaled(_load(d / "throne_king.png"), tile_px)
         imgs[THRONE_QUEEN] = _scaled(_load(d / "throne_queen.png"), tile_px)
         sheet = _load(d / "chairs.png")
@@ -325,6 +343,54 @@ def build_object_images(project_dir, tile_px: int) -> dict:
     except Exception as exc:                      # a missing file must never crash the game
         print(f"[furniture] could not load props art: {exc}")
     return imgs
+
+
+_CLOTH_MAIN = (184, 58, 70)          # the red cloth's base colour (= the red carpet's main colour)
+_CLOTH_HIGHLIGHT = (207, 74, 85)     # the one cloth colour the carpets do not have: a lighter main
+
+
+def highlight_of(main):
+    """The cloth's highlight for a given base colour: the same 'a bit lighter' step as red's."""
+    return tuple(min(255, int(c * 1.12 + 8)) for c in main)
+
+
+def remap_rgb(rgb, cmap: dict):
+    """New colour for one cloth pixel under a red->colour map, or None to leave it (the outline)."""
+    if rgb in cmap:
+        return cmap[rgb]
+    if rgb == _CLOTH_HIGHLIGHT and _CLOTH_MAIN in cmap:
+        return highlight_of(cmap[_CLOTH_MAIN])
+    return None
+
+
+def carpet_color_map(carpets_dir, color: str) -> dict:
+    """{red carpet RGB: that colour's carpet RGB}, read off the carpet art itself by comparing the
+    same pixels of the red and the coloured carpet pieces (so black keeps its silver trim, cream its
+    red trim ...).  The cloth is painted with exactly the red carpet's palette."""
+    votes: dict = {}
+    for piece in CarpetArt._AREA:
+        a = _load(Path(carpets_dir) / f"carpet_{piece}.png")
+        b = _load(Path(carpets_dir) / f"carpet_{color}_{piece}.png")
+        for y in range(min(a.get_height(), b.get_height())):
+            for x in range(min(a.get_width(), b.get_width())):
+                ca, cb = tuple(a.get_at((x, y))), tuple(b.get_at((x, y)))
+                if ca[3] and cb[3]:
+                    votes.setdefault(ca[:3], {}).setdefault(cb[:3], 0)
+                    votes[ca[:3]][cb[:3]] += 1
+    return {k: max(v.items(), key=lambda kv: kv[1])[0] for k, v in votes.items()}
+
+
+def recolor_cloth(surf, cmap: dict):
+    """A recoloured copy of a (red) cloth sprite."""
+    out = surf.copy()
+    for y in range(out.get_height()):
+        for x in range(out.get_width()):
+            c = tuple(out.get_at((x, y)))
+            if c[3]:
+                new = remap_rgb(c[:3], cmap)
+                if new is not None:
+                    out.set_at((x, y), (*new, c[3]))
+    return out
 
 
 def item_icon(project_dir, name: str):
