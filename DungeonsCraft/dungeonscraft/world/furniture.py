@@ -5,9 +5,9 @@ Tables, tablecloth tables, chairs, thrones and carpets (art in assets/tiles/prop
 
 How each piece lives in the world
 ---------------------------------
-* TABLES / TABLECLOTH TABLES / CHAIRS / THRONES are ordinary solid *objects* (world.objects), so
+* TABLES / CLOTH TABLES / CHAIRS / THRONES are ordinary solid *objects* (world.objects), so
   they collide like every other piece of furniture and can be broken with a hit.
-    "Tbl"  table              "Tcl"  table with a red cloth
+    "Tbl"  table              "Tcl"  table with a red carpet laid over it (cloth table)
     "Chu" "Chr" "Chd" "Chl"   chair FACING up / right / down / left (the facing is part of the symbol)
     "Thk"  king's throne      "Thq"  queen's throne
   Tables are AUTOTILED: the sprite (left end / middle / right end / single) is picked when the
@@ -34,7 +34,7 @@ from pathlib import Path
 
 # ── Symbols ──────────────────────────────────────────────────────────────────
 TABLE = "Tbl"
-CLOTH_TABLE = "Tcl"
+CLOTH_TABLE = "Tcl"                 # a table with a (red) carpet laid on it: not an item of its own
 THRONE_KING = "Thk"
 THRONE_QUEEN = "Thq"
 CHAIR_BY_FACING = {"up": "Chu", "right": "Chr", "down": "Chd", "left": "Chl"}
@@ -49,7 +49,6 @@ AUTOTILED_OBJECTS = TABLE_SYMBOLS
 
 # ── Items ────────────────────────────────────────────────────────────────────
 ITEM_TABLE = "table"
-ITEM_CLOTH_TABLE = "tablecloth_table"
 ITEM_CHAIR = "chair"
 ITEM_THRONE_KING = "throne_king"
 ITEM_THRONE_QUEEN = "throne_queen"
@@ -59,26 +58,25 @@ CARPET_ITEMS = tuple("carpet" if c == "red" else f"carpet_{c}" for c in CARPET_C
 _COLOR_OF_ITEM = dict(zip(CARPET_ITEMS, CARPET_COLORS))
 CARPET_FLOORS = ("N", "O")            # a carpet is laid on a wood or a stone floor, nothing else
 
-FURNITURE_ITEMS = (ITEM_TABLE, ITEM_CLOTH_TABLE, ITEM_CHAIR, ITEM_THRONE_KING, ITEM_THRONE_QUEEN)
+FURNITURE_ITEMS = (ITEM_TABLE, ITEM_CHAIR, ITEM_THRONE_KING, ITEM_THRONE_QUEEN)
 ALL_ITEMS = FURNITURE_ITEMS + CARPET_ITEMS
 
 ITEM_NAMES = {
-    ITEM_TABLE: "Table", ITEM_CLOTH_TABLE: "Tablecloth Table", ITEM_CHAIR: "Chair",
+    ITEM_TABLE: "Table", ITEM_CHAIR: "Chair",
     ITEM_THRONE_KING: "King's Throne", ITEM_THRONE_QUEEN: "Queen's Throne",
     **{it: ("Carpet" if c == "red" else f"{c.title()} Carpet") for it, c in zip(CARPET_ITEMS, CARPET_COLORS)},
 }
 ITEM_HINTS = {
-    ITEM_TABLE: "RMB: Place (tables join up in a row)",
-    ITEM_CLOTH_TABLE: "RMB: Place (tables join up in a row)",
+    ITEM_TABLE: "RMB: Place (tables join up in a row; lay a red carpet on one for a tablecloth)",
     ITEM_CHAIR: "RMB: Place (it faces you, like in Minecraft)",
     ITEM_THRONE_KING: "RMB: Place",
     ITEM_THRONE_QUEEN: "RMB: Place",
     **{it: "RMB: Lay on a wood or stone floor (joins up into rugs and runners)" for it in CARPET_ITEMS},
 }
+ITEM_HINTS["carpet"] = "RMB: Lay on a wood / stone floor, or on a table to make a tablecloth"
 
 # Item -> object symbol, for the items that are one fixed object (the chair depends on facing).
-ITEM_SYMBOL = {ITEM_TABLE: TABLE, ITEM_CLOTH_TABLE: CLOTH_TABLE,
-               ITEM_THRONE_KING: THRONE_KING, ITEM_THRONE_QUEEN: THRONE_QUEEN}
+ITEM_SYMBOL = {ITEM_TABLE: TABLE, ITEM_THRONE_KING: THRONE_KING, ITEM_THRONE_QUEEN: THRONE_QUEEN}
 
 # ── Carpet tile characters ───────────────────────────────────────────────────
 # One character per (colour, floor).  Greek letters: they cannot clash with any terrain character.
@@ -129,10 +127,15 @@ def carpet_floor_under(ch: str) -> str:
 
 
 def can_lay_carpet(ground_char: str, obj_at_tile) -> bool:
-    """A carpet goes on a bare wood / stone floor only: not on another carpet, not on grass, and
-    never 'above a table' -- or any other object: a table, chair, bed or chest standing there
-    makes the tile taken."""
+    """A carpet is laid on a bare wood / stone FLOOR only: not on another carpet, not on grass,
+    and not on a chair, bed or chest standing there (the tile is taken).  A carpet put on a TABLE
+    is not a floor carpet at all: it becomes the table's cloth (can_cloth_table)."""
     return ground_char in CARPET_FLOORS and obj_at_tile is None
+
+
+def can_cloth_table(item: str, obj_at_tile) -> bool:
+    """A RED carpet (the only cloth art there is) laid on a plain table turns it into a cloth table."""
+    return item == "carpet" and obj_at_tile == TABLE
 
 
 # ── Chairs: face the player ──────────────────────────────────────────────────
@@ -221,9 +224,13 @@ OBJECT_KIND = {TABLE: KIND_TABLE, CLOTH_TABLE: KIND_CLOTH_TABLE,
 # Hits to break (tool-multiplied: an axe is fastest, see breakables.MINING_TOOL_CATEGORY).
 FURNITURE_HP = {KIND_TABLE: 4, KIND_CLOTH_TABLE: 4, KIND_CHAIR: 3,
                 KIND_THRONE_KING: 8, KIND_THRONE_QUEEN: 8, KIND_CARPET: 1}
-FURNITURE_DROPS = {KIND_TABLE: (ITEM_TABLE, 1), KIND_CLOTH_TABLE: (ITEM_CLOTH_TABLE, 1),
+FURNITURE_DROPS = {KIND_TABLE: (ITEM_TABLE, 1), KIND_CLOTH_TABLE: (ITEM_TABLE, 1),
                    KIND_CHAIR: (ITEM_CHAIR, 1), KIND_THRONE_KING: (ITEM_THRONE_KING, 1),
                    KIND_THRONE_QUEEN: (ITEM_THRONE_QUEEN, 1)}
+
+
+# A cloth table gives the CARPET back as well (a second drop on top of the table).
+EXTRA_DROPS = {KIND_CLOTH_TABLE: ("carpet", 1)}
 
 
 def break_kind(symbol: str) -> str | None:
@@ -251,7 +258,6 @@ def recipes():
                          ["wood_plank", "wood_plank"],
                          ["stick", "stick"]]),
         ("carpet", 3, [["wool", "wool"]]),
-        (ITEM_CLOTH_TABLE, 1, [[ITEM_TABLE, "carpet"]]),
         (ITEM_THRONE_KING, 1, [[None, "gold_ingot", None],
                                ["gold_ingot", "carpet", "gold_ingot"],
                                ["wood_plank", "wood_plank", "wood_plank"]]),
@@ -327,8 +333,6 @@ def item_icon(project_dir, name: str):
     try:
         if name == ITEM_TABLE:
             return _load(d / "table_single.png")
-        if name == ITEM_CLOTH_TABLE:
-            return _load(d / "carpets" / "table_cloth_single.png")
         if name == ITEM_THRONE_KING:
             return _load(d / "throne_king.png")
         if name == ITEM_THRONE_QUEEN:

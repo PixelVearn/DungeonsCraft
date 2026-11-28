@@ -22,7 +22,7 @@ player's standing is filed per CITY, and all nine share the city's name.
 
 * Walls: the outer ring of the 3 x 3 block is a two-tile stone wall (``Ws``: iron pickaxe to break)
   with corner towers, wall torches and an open gate where each avenue meets it.
-* Avenues are 3 tiles wide and every district has the same plaza (campfire, 4 torch pillars, bell).
+* Avenues are 3 tiles wide and every district has the same plaza (4 torch pillars + the bell; no campfire, this is a city).
 * Every district fills its eight building slots from its role's list (see _ROLE_KINDS): homes,
   ELDER homes, the four craft houses, farms, barracks (guards are born guards here) and, in the
   noble district, MANSIONS (nobles).
@@ -50,6 +50,8 @@ CITY_MIN_RING = 3             # centre at least 3 chunks from the spawn chunk (f
 
 HOME_OCCUPIED = 0.6           # share of plain homes that start lived in (keeps a city's population sane)
 STONE_WALL = "Ws"             # city + castle walls (iron pickaxe)
+BWALL = "Wm"                  # walls of every building, pillar and lamp post in a city (smooth stone)
+STREET = "O"                  # every street, yard and plaza of a city is STONE FLOOR (a village has dirt roads)
 CITY_WALL_X = ("W", "E")      # edge letters
 _ROLE_AT = {(0, 0): "castle", (0, -1): "noble", (-1, 0): "craft", (1, 0): "market",
             (-1, 1): "farm", (0, 1): "military"}
@@ -253,7 +255,7 @@ class _Canvas:
             self.wall(x1, y, obj, ground)
 
     def torch(self, x, y):
-        if self.objs.get((x, y)) in (STONE_WALL, "Wm", WALL):
+        if self.objs.get((x, y)) in (STONE_WALL, BWALL, WALL):
             self.torches[(x, y)] = TORCH
 
     def rows(self):
@@ -261,22 +263,21 @@ class _Canvas:
 
 
 def _pave(cv: _Canvas, x0, y0, x1, y1):
-    cv.fill(x0, y0, x1, y1, "9")
+    cv.fill(x0, y0, x1, y1, STREET)
 
 
 def _plaza(cv: _Canvas, village: VillageData, px: int, py: int, half_w=3, half_h=2, bell_dx=-2):
-    """Paved plaza with a campfire, 4 torch pillars at its corners and the bell pillar."""
+    """Stone plaza: 4 torch pillars at its corners and the bell pillar (no campfire: this is a city)."""
     _pave(cv, px - half_w, py - half_h, px + half_w, py + half_h)
-    cv.put(px, py, "9", "K")
     for tx, ty in ((px - half_w, py - half_h), (px + half_w, py - half_h),
                    (px - half_w, py + half_h), (px + half_w, py + half_h)):
-        cv.put(tx, ty, "9", WALL)
+        cv.put(tx, ty, STREET, BWALL)
         village.wall_torches[(tx, ty)] = TORCH
     village.bell_tile = (px + bell_dx, py - half_h)
-    cv.put(*village.bell_tile, "9", WALL)
+    cv.put(*village.bell_tile, STREET, BWALL)
     village.wall_torches[village.bell_tile] = BELL
     village.sign_tile = (px - half_w - 2, py - half_h)
-    cv.put(*village.sign_tile, "9", "Sg")
+    cv.put(*village.sign_tile, STREET, "Sg")
 
 
 def _city_ring_and_edges(cv: _Canvas, edges: set, village: VillageData):
@@ -343,10 +344,16 @@ def _place_building(cv: _Canvas, village: VillageData, b: dict, ring_ys):
     ys = range(dyw + 1, 13) if b["side"] == "N" else range(dyw - 1, 17, -1)
     for y in ys:
         if cv.grid[y][dxw] != "N":
-            cv.grid[y][dxw] = "9"
+            cv.grid[y][dxw] = STREET
         if cv.objs.get((dxw, y)) == "T":
             cv.objs.pop((dxw, y), None)
     return dxw, dyw
+
+
+def _stonify(tiles: dict) -> dict:
+    """A city is built of stone: every wooden wall of a village template becomes a smooth-stone wall
+    (barracks, forges, homes... all of them).  Doors stay doors, fences stay fences."""
+    return {p: (g, BWALL if o == WALL else o) for p, (g, o) in tiles.items()}
 
 
 def _assign_slots(kinds, slots, brng, placed_cap=8):
@@ -427,6 +434,7 @@ def _stamp_regular_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInf
         tiles, meta = _make_mansion(door_dx) if bkind == "mansion" else _make_building(bkind, door_dx)
         if bkind != "mansion":
             decorate_template(bkind, w, tiles, drng.choice(vg._RUG_COLORS))
+        tiles = _stonify(tiles)
         if side == "S":
             tiles, meta = _flip(tiles, meta, h)
         placed.append({"kind": bkind, "orig": kind, "slot": slot, "side": side, "x": bx, "y": by,
@@ -441,12 +449,12 @@ def _stamp_regular_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInf
     # street lamps along the avenue band, never on a door path
     door_cols = {d[0] for d in village.doors}
     for x in (6, 12, 26, 32):
-        if all(abs(x - dc) > 1 for dc in door_cols) and (x, 12) not in cv.objs and cv.grid[12][x] == "9":
-            cv.put(x, 12, "9", WALL)
+        if all(abs(x - dc) > 1 for dc in door_cols) and (x, 12) not in cv.objs and cv.grid[12][x] == STREET:
+            cv.put(x, 12, STREET, BWALL)
             village.wall_torches[(x, 12)] = TORCH
     for x in (9, 15, 29, 35):
-        if all(abs(x - dc) > 1 for dc in door_cols) and (x, 16) not in cv.objs and cv.grid[16][x] == "9":
-            cv.put(x, 16, "9", WALL)
+        if all(abs(x - dc) > 1 for dc in door_cols) and (x, 16) not in cv.objs and cv.grid[16][x] == STREET:
+            cv.put(x, 16, STREET, BWALL)
             village.wall_torches[(x, 16)] = TORCH
 
     # a few trees on the grass between buildings
@@ -550,7 +558,7 @@ def _validate_and_finish(cv, village, residents, cx, cy, placed, owners, start=(
         dxw, dyw = b["x"] + door[0], b["y"] + door[1]
         for sx in (dxw + 1, dxw - 1):
             c = (sx, dyw)
-            if cv.objs.get(c) == WALL and c not in village.wall_torches:
+            if cv.objs.get(c) == BWALL and c not in village.wall_torches:
                 village.wall_torches[c] = "Sw"
                 village.house_signs[c] = list(vg.BARRACKS_SIGN)
                 village.barracks_sign = c
@@ -599,12 +607,12 @@ def _stamp_castle_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInfo
 
     # ── compound: grass courtyard, cobbles in front, the stone-floor carpet strip ──
     cfill(1, 1, 30, 19, ".")
-    cfill(3, 18, 28, 19, "9")
+    cfill(3, 18, 28, 19, STREET)
     red_o = fu.carpet_char("red", "O")
     # outer wall + gate + corner towers
     cwall_rect(0, 0, 31, 20)
     for x in range(14, 18):
-        cput(x, 20, "9" if x in (14, 17) else red_o, None)
+        cput(x, 20, STREET if x in (14, 17) else red_o, None)
     for (x0, y0) in ((0, 0), (29, 0), (0, 18), (29, 18)):
         for x in range(x0, x0 + 3):
             for y in range(y0, y0 + 3):
@@ -674,6 +682,7 @@ def _stamp_castle_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInfo
     for (bx, by, ddx) in ((2, 13, 4), (22, 13, 3)):
         tiles, meta = _make_building("barracks", ddx)
         decorate_template("barracks", 8, tiles, drng.choice(vg._RUG_COLORS))
+        tiles = _stonify(tiles)
         cb = C(bx, by)
         b = {"kind": "barracks", "orig": "barracks", "side": "N", "x": cb[0], "y": cb[1], "w": 8, "h": 5,
              "tiles": tiles, "meta": meta, "slot": ""}
@@ -684,7 +693,7 @@ def _stamp_castle_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInfo
         village.doors.append((cb[0] + meta["door"][0], cb[1] + meta["door"][1]))
         placed.append(b)
     for (x, y) in ((13, 13), (18, 13), (13, 16), (18, 16)):
-        cput(x, y, ".", WALL)
+        cput(x, y, ".", BWALL)
         village.wall_torches[C(x, y)] = TORCH
     trng = rng.branch("trees")
     for (x0, y0, x1, y1) in ((1, 2, 4, 10), (27, 2, 30, 10), (11, 12, 14, 12), (17, 12, 20, 12)):

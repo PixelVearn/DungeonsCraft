@@ -1101,6 +1101,9 @@ class VillageManager:
     def plaza_fire_exists(self, v) -> bool:
         """Is the plaza campfire still there? (The player can break it.)"""
         try:
+            village = self.village_of(v)
+            if village is not None and village.kind == "city":
+                return True      # a city plaza has no campfire: people simply meet there
             return self.gp.world.objects.get(self.tile_of_plaza(v)) == "K"
         except Exception:
             return True          # can't tell: keep the old behaviour

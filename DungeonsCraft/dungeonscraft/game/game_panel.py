@@ -3904,6 +3904,9 @@ class GamePanel:
                            if item_name == "torch" else None)
             self._spawn_item_drop(item_name, item_count, cx, cy,
                                  torch_seconds_remaining=placed_secs)
+            extra = furniture.EXTRA_DROPS.get(kind)
+            if extra:                              # a cloth table gives its carpet back too
+                self._spawn_item_drop(extra[0], extra[1], cx, cy)
             if kind == "wheat_ripe":
                 # A harvest gives the wheat itself PLUS seeds to replant (BREAK_DROPS has the wheat).
                 self._spawn_item_drop("wheat_seeds", random.randint(1, 3), cx, cy)
@@ -6566,6 +6569,8 @@ class GamePanel:
         if furniture.is_carpet_item(item_name):
             # Carpets go ABOVE A FLOOR (wood / stone), never on a table, chair, bed... (those are
             # objects: the tile is taken) and never on another carpet or on bare ground.
+            if furniture.can_cloth_table(item_name, obj):
+                return True                         # a red carpet on a table = a tablecloth
             return furniture.can_lay_carpet(ch, obj) and (tx, ty) not in self.world.wall_torches
         if obj is not None or (tx, ty) in self.world.wall_torches:
             return False
@@ -6576,7 +6581,9 @@ class GamePanel:
     def _place_furniture(self, item_name: str, tx: int, ty: int, ptx: int, pty: int) -> None:
         if not self._can_place_furniture(item_name, tx, ty):
             return
-        if furniture.is_carpet_item(item_name):
+        if furniture.can_cloth_table(item_name, self.world.objects.get((tx, ty))):
+            self.world.objects[(tx, ty)] = furniture.CLOTH_TABLE       # the carpet becomes the cloth
+        elif furniture.is_carpet_item(item_name):
             ch = furniture.carpet_char(furniture.carpet_color_of_item(item_name), self.world.rows[ty][tx])
             self.world.set_tile(tx, ty, ch)
             self._record_tile_edit(tx, ty, ch)
