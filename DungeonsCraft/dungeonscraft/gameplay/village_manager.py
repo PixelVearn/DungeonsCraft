@@ -1932,8 +1932,11 @@ class VillageManager:
             # keeps living there while its chunk is loaded, is frozen in place when it is not,
             # and walks back by itself when the schedule says so -- like Minecraft.)
             # Hostile village: guards attack on sight.
-            vid = m.vid.split("#")[0]
-            if m.is_guard and not m.provoked and self.get_rep(vid) <= trading.REP_HOSTILE:
+            # player_hostile() looks the standing up under rep_id(): a CITY keeps ONE standing for
+            # all nine districts, so reading it under this chunk's own id (the old code) gave 0 in
+            # every district but the centre one -- civilians already fled the player and rang the
+            # bell (they use player_hostile) while the guards walked up to them and never swung.
+            if m.is_guard and not m.provoked and self.player_hostile(m):
                 # "On sight" means SIGHT: a guard on the other side of a wall (or a house the
                 # player has walled up) has no idea the player is there.
                 if (pygame.Vector2(m.rect.center).distance_to(player_c) <= 9 * ts

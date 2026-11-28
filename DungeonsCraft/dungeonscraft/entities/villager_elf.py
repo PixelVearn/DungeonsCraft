@@ -871,6 +871,20 @@ class VillagerElf(Elf):
             killer = self._last_attacker
             self.manager.on_villager_killed(self, by_player=(killer is None or killer is PLAYER))
 
+    _real_player_rect = None
+
+    def _start_attack(self, angle: float) -> None:
+        """An angry guard chases the player's REMEMBERED position when it has lost sight of them,
+        and used to swing there too -- hitting air while the player was already far away. Only
+        start a swing at the player when they are really within (a little more than) reach."""
+        real = self._real_player_rect
+        if (self.provoked and self._defend_target is None and real is not None
+                and not self.dying):
+            d = pygame.Vector2(real.center).distance_to(self.rect.center)
+            if d > self.attack_radius(angle, 0.0) + 0.35 * self.tile_size:
+                return
+        super()._start_attack(angle)
+
     def consume_melee_hit(self, player_rect: pygame.Rect) -> bool:
         # GamePanel feeds every monster the PLAYER's rect. A guard that is busy
         # fighting a monster must not clip the player standing in the arc.
@@ -922,6 +936,7 @@ class VillagerElf(Elf):
         reachable_check = None
         self._tick_speech(dt)
         self._bob_t += dt
+        self._real_player_rect = player_rect          # where the player REALLY is (see _start_attack)
         if self.provoked and not self.dying:
             player_rect = self._perceived_player_rect(dt, player_rect,
                                                       mgr.can_see_rect(self, player_rect))
