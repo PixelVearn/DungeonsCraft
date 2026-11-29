@@ -22,7 +22,7 @@ player's standing is filed per CITY, and all nine share the city's name.
 
 * Houses: ordinary homes, elder homes, craft houses and farms are WOOD (``Ww``, like a village).  Noble mansions,
   the keep and the castle barracks are STONE (``Ws``, iron pickaxe) with the castle door (``Cd``, world/doors.py);
-  the barracks of the military district stay smooth stone (``Wm``).
+  the barracks of the military district are stone wall too (wooden doors).
 * Walls: the outer ring of the 3 x 3 block is a two-tile stone wall (``Ws``: iron pickaxe to break)
   with corner towers, wall torches and an open gate where each avenue meets it.
 * Avenues are 3 tiles wide and every district has the same plaza (4 torch pillars + the bell; no campfire, this is a city).
@@ -54,7 +54,7 @@ CITY_MIN_RING = 3             # centre at least 3 chunks from the spawn chunk (f
 
 HOME_OCCUPIED = 0.6           # share of plain homes that start lived in (keeps a city's population sane)
 STONE_WALL = "Ws"             # city + castle walls (iron pickaxe)
-BWALL = "Wm"                  # smooth stone: pillars, lamp posts and the barracks of the military district
+BWALL = "Wm"                  # smooth stone: plaza pillars and lamp posts only
 STREET = "O"                  # every street, yard and plaza of a city is STONE FLOOR (a village has dirt roads)
 CITY_WALL_X = ("W", "E")      # edge letters
 _ROLE_AT = {(0, 0): "castle", (0, -1): "noble", (-1, 0): "craft", (1, 0): "market",
@@ -445,7 +445,7 @@ def _stamp_regular_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInf
         if bkind != "mansion":
             decorate_template(bkind, w, tiles, drng.choice(vg._RUG_COLORS))
         if bkind == "barracks":                  # houses stay wood; mansions are built stone already
-            tiles = _restyle(tiles, wall=BWALL)
+            tiles = _restyle(tiles, wall=STONE_WALL)
         if side == "S":
             tiles, meta = _flip(tiles, meta, h)
         placed.append({"kind": bkind, "orig": kind, "slot": slot, "side": side, "x": bx, "y": by,

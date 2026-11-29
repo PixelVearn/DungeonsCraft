@@ -6,7 +6,7 @@ characters + an objects dict), the same way dungeon_generator.py always did
 its "special" bits.  Only existing map characters / object symbols are used:
 
     floor    M dirt, N wood, O stone          wall  # rock, S stone
-    objects  F fence, L torch, Lv lever, | wood door, Id iron door, Wm smooth
+    objects  F fence, L torch, Lv lever, Cd castle door (the stronghold's inner doors), Id iron door, Wm smooth
              stone, cm / cs chests (mineshaft / stronghold loot), rails r*,
              Bk bookshelf + Cw0..Cw3 cobwebs (new, drawn by world/structure_art.py)
     lava     A (the real lava tile -- vault only)
@@ -26,7 +26,7 @@ MINESHAFT  (carve_mineshaft, dungeon level 1)
 STRONGHOLD  (carve_stronghold, dungeon level 2)
     A whole stone complex (about 21x19 up to 35x25 tiles) instead of one square
     room: rooms sit on a grid separated by 3-wide "streets" of solid wall, joined
-    by 1-wide corridors with wooden doors, so the layout is a random spanning
+    by 1-wide corridors with castle doors (Cd), so the layout is a random spanning
     tree plus a loop or two.  Room types:
         hall      entry / great hall: rectangle, octagon or cross, pillars, torches
         cells     prison block: iron-barred cells, one lever per cell door,
@@ -44,6 +44,8 @@ from __future__ import annotations
 
 import heapq
 from collections import deque
+
+from dungeonscraft.world.doors import CASTLE_DOOR
 
 WALK = "MNO"                         # walkable floor characters
 DIRS4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
@@ -523,10 +525,10 @@ def _door_every_opening(plan, entry_room):
     for room in plan.rooms:
         if room is entry_room or room.kind == "vault":
             continue
-        if any(plan.objs.get(t) == "|" for t in room.open_tiles):
+        if any(plan.objs.get(t) == CASTLE_DOOR for t in room.open_tiles):
             for t in room.open_tiles:
                 if t not in plan.objs:
-                    plan.objs[t] = "|"
+                    plan.objs[t] = CASTLE_DOOR
 
 
 def _door_leaks(plan) -> bool:
@@ -537,7 +539,7 @@ def _door_leaks(plan) -> bool:
         return 0 <= t[0] < fw and 0 <= t[1] < fh and lg[t[1]][t[0]] in WALK
 
     for t, sym in plan.objs.items():
-        if sym == "|" and sum(walk((t[0] + dx, t[1] + dy)) for dx, dy in DIRS4) != 2:
+        if sym == CASTLE_DOOR and sum(walk((t[0] + dx, t[1] + dy)) for dx, dy in DIRS4) != 2:
             return True                          # a door must fill a one-tile-wide doorway
     for room in plan.rooms:
         outside = set()
@@ -730,7 +732,7 @@ def _build_plan(rng, cols, rows, sw, sh):
             objs[beside] = "Lv"                      # lever on the approach side
             plan.must_reach.append(beside)
         elif rng.chance(0.75):
-            objs[door] = "|"
+            objs[door] = CASTLE_DOOR
 
     # ---- the gate in the outer wall (entry hall) ----
     er = rooms[entry]
