@@ -395,27 +395,45 @@ class Menu:
         return rows
 
     def _run_credits(self, overlay=False):
-        """Scrollable credits (wheel / up-down keys). Esc or Back closes."""
+        """Movie-style credits roll: the text rises from the bottom by itself, fading in and
+        out at the edges, and rests on the closing line before starting over.
+        Hold Down / Space / the mouse button to speed up, Up to slow back down, mouse wheel
+        to nudge. Esc or Back closes."""
         bg_snap = self.screen.copy() if overlay else None
-        scroll = 0
+        m = max(6, self.sh // 40)
+        rows = self._credits_rows(max(80, int(self.sw * 0.9)))
+        # y offset of every row inside the strip, and the strip's total height
+        ys, y = [], 0
+        for surf, extra in rows:
+            ys.append(y)
+            y += (surf.get_height() + 2 if surf is not None else 0) + extra
+        last_i = max(i for i, (surf, _) in enumerate(rows) if surf is not None)
+        last_h = rows[last_i][0].get_height()
+
+        base_speed = max(26.0, self.sh * 0.07)      # px per second
+        pos = 0.0               # how far the strip has risen (0 = it starts just below the view)
+        hold_t = 0.0            # rest time on the closing line
+        HOLD_S = 3.0
+        FADE = max(16, self.sh // 7)
 
         while True:
-            self.clock.tick(60)
-            clicked, click_pos, step = False, None, 0
+            dt = self.clock.tick(60) / 1000.0
+            clicked, click_pos, nudge = False, None, 0.0
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     pygame.event.post(pygame.event.Event(pygame.QUIT)); return
                 if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     clicked, click_pos = True, event.pos
                 if event.type == pygame.MOUSEWHEEL:
-                    step -= event.y * 30
-                if event.type == pygame.KEYDOWN:
-                    if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
-                        self._play(self._snd_back); return
-                    if event.key in (pygame.K_DOWN, pygame.K_s):
-                        step += 30
-                    if event.key in (pygame.K_UP, pygame.K_w):
-                        step -= 30
+                    nudge += event.y * 30
+                if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                    self._play(self._snd_back); return
+
+            keys = pygame.key.get_pressed()
+            fast = keys[pygame.K_DOWN] or keys[pygame.K_SPACE] or keys[pygame.K_s] \
+                or pygame.mouse.get_pressed()[0]
+            slow = keys[pygame.K_UP] or keys[pygame.K_w]
+            mult = 4.0 if fast else (0.0 if slow else 1.0)
 
             if overlay and bg_snap:
                 self.screen.blit(bg_snap, (0, 0))
@@ -425,31 +443,43 @@ class Menu:
             else:
                 self.screen.fill(C_BG)
 
-            m = max(6, self.sh // 40)
             title = self._r(f"{_credits.GAME_TITLE} - Credits", self.font_big, C_TITLE)
             self._cx(title, m)
             back_cy = self.sh - m - self.font_mid.get_linesize() // 2 - 8
             r_back = self._btn("Back", self.font_mid, self.sw // 2, back_cy)
+            top = m + title.get_height() + m
+            view = pygame.Rect(0, top, self.sw, max(20, r_back.top - m - top))
 
-            view = pygame.Rect(0, m + title.get_height() + m, self.sw,
-                               r_back.top - m - (m + title.get_height() + m))
-            rows = self._credits_rows(max(80, int(self.sw * 0.9)))
-            total = sum((s.get_height() + 2 if s else 0) + extra for s, extra in rows)
-            scroll = max(0, min(max(0, total - view.height), scroll + step))
+            # where the roll stops: the closing line centred in the view
+            end_pos = view.height + ys[last_i] + last_h / 2 - view.height / 2
+            if pos >= end_pos:
+                pos = end_pos
+                hold_t += dt
+                if hold_t >= HOLD_S:                 # rest, then roll again from the start
+                    pos, hold_t = 0.0, 0.0
+            else:
+                pos += base_speed * mult * dt
+            pos = max(0.0, min(end_pos, pos - nudge))
 
             prev_clip = self.screen.get_clip()
             self.screen.set_clip(view)
-            y = view.top - scroll
-            for surf, extra in rows:
-                if surf is not None:
-                    self.screen.blit(surf, (self.sw // 2 - surf.get_width() // 2, y))
-                    y += surf.get_height() + 2
-                y += extra
+            for (surf, _), ry in zip(rows, ys):
+                if surf is None:
+                    continue
+                sy = view.bottom - pos + ry
+                if sy > view.bottom or sy + surf.get_height() < view.top:
+                    continue
+                mid = sy + surf.get_height() / 2             # fade near the top / bottom edge
+                edge = min(mid - view.top, view.bottom - mid)
+                a = int(255 * max(0.0, min(1.0, edge / FADE)))
+                if a < 255:
+                    surf = surf.copy(); surf.set_alpha(a)
+                self.screen.blit(surf, (self.sw // 2 - surf.get_width() // 2, int(sy)))
             self.screen.set_clip(prev_clip)
 
-            if total > view.height:
-                hint = self._r("scroll", self.font_small, C_DIM)
-                self.screen.blit(hint, (self.sw - hint.get_width() - m, view.top))
+            hint = self._r("hold Down: faster", self.font_small, C_DIM)
+            if self.sh >= 260:
+                self.screen.blit(hint, (self.sw - hint.get_width() - m, self.sh - hint.get_height() - 2))
 
             self._cursor()
             pygame.display.flip()
