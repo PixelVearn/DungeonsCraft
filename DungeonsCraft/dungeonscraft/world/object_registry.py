@@ -182,7 +182,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "Le", "T", "|", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / "DungeonsCraft_Tiles1.png"
@@ -238,6 +238,8 @@ class ObjectRegistry:
             "An": from_tiles1(10, 7),   # Anvil (functional, 3x3 metal-gear crafting)
             "Id": from_tiles1(13, 10),  # Dungeon Door (iron bars, closed) — solid
             "Io": from_tiles1(14, 10),  # Dungeon Door (iron bars, opened) — walkable
+            "Cd": from_tiles1(10, 13),  # Castle door (closed) — solid; noble mansions, the keep, castle barracks
+            "Cdo": from_tiles1(11, 13), # Castle door (open) — walkable (see world/doors.py)
             "L":  from_tiles1(15, 10),  # Torch (placeable, not solid)
             "Y":  from_tiles1(14, 6),   # Sapling (planted, growing — not solid)
             "Wh1": from_tiles1(1, 3),   # Wheat just planted (not solid)

@@ -20,6 +20,8 @@ wall_type per context:
 from __future__ import annotations
 from typing import TYPE_CHECKING
 
+from dungeonscraft.world.doors import ALL_DOORS
+
 if TYPE_CHECKING:
     from dungeonscraft.game.game_panel import GamePanel
 
@@ -119,7 +121,7 @@ class EventHandler:
             return True
 
         # Door — no key needed, just toggle open/closed
-        door = gp._adjacent_object_tile({"|", "D"})
+        door = gp._adjacent_object_tile(set(ALL_DOORS))
         if door is not None:
             gp._toggle_door(door)
             return True

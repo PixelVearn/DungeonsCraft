@@ -36,6 +36,7 @@ import pygame
 from dungeonscraft.gameplay import nomads
 from dungeonscraft.world.composting import COMPOSTER_SYMBOLS
 from dungeonscraft.gameplay import trading
+from dungeonscraft.world import doors as dr
 from dungeonscraft.rendering.lighting import DayNightClock
 from dungeonscraft.entities.monster import PLAYER
 from dungeonscraft.gameplay.trading import TradeState
@@ -1128,7 +1129,7 @@ class VillageManager:
             # wrong places as floor) after the first border crossing, so they stayed stuck
             # behind closed doors until the player opened them.
             def blocked(tx, ty, _w=w, _b=base):
-                if _w.objects.get((tx, ty)) == "|":
+                if _w.objects.get((tx, ty)) in dr.CLOSED_DOORS:
                     return False
                 return _b(tx, ty)
             self._door_fn, self._door_fn_world, self._base_blocked = blocked, w, base
@@ -1137,7 +1138,7 @@ class VillageManager:
     def is_door_tile(self, tx, ty) -> bool:
         """Is there a door (closed or open) on this tile? Doors are the village's bottlenecks:
         see traffic.Traffic, which lets only one DIRECTION of elves through at a time."""
-        return self.gp.world.objects.get((tx, ty)) in ("|", "D")
+        return self.gp.world.objects.get((tx, ty)) in dr.ALL_DOORS
 
     def door_sealed(self, base):
         """is_blocked_tile variant for "can a MONSTER get through here?": every door,
@@ -1147,7 +1148,7 @@ class VillageManager:
         w = self.gp.world
 
         def sealed(tx, ty, _w=w, _b=base):
-            if _w.objects.get((tx, ty)) in ("|", "D"):      # looked up at call time (see door_blocked)
+            if _w.objects.get((tx, ty)) in dr.ALL_DOORS:      # looked up at call time (see door_blocked)
                 return True
             return _b(tx, ty)
         return sealed
@@ -1214,7 +1215,7 @@ class VillageManager:
             vc = pygame.Vector2(v.rect.center)
             wants = []
             for t in list(getattr(v, "_path", None) or [])[:2]:
-                if objs.get(t) == "|":
+                if objs.get(t) in dr.CLOSED_DOORS:
                     wants.append((t, 1.7))
             # Failsafe: walking into a closed door and not getting anywhere -> open it.
             # (_stuck_t is reset at stuck_threshold = 0.3 s, so the old "> 0.4" test could
@@ -1223,14 +1224,14 @@ class VillageManager:
                 v._stuck_fired = False
                 tx, ty = int(v.rect.centerx) // ts, int(v.rect.centery) // ts
                 for t in ((tx + 1, ty), (tx - 1, ty), (tx, ty + 1), (tx, ty - 1)):
-                    if objs.get(t) == "|":
+                    if objs.get(t) in dr.CLOSED_DOORS:
                         wants.append((t, 1.15))
             for t, reach in wants:
-                if objs.get(t) != "|":
+                if objs.get(t) not in dr.CLOSED_DOORS:
                     continue
                 c = pygame.Vector2((t[0] + 0.5) * ts, (t[1] + 0.5) * ts)
                 if c.distance_to(vc) <= reach * ts:
-                    objs[t] = "D"
+                    objs[t] = dr.OPEN_OF[objs[t]]
                     wt = gp._local_to_world(*t)
                     self._door_open[wt] = 0.0
                     # The villager who opens a door is the one who shuts it again.
@@ -1259,14 +1260,14 @@ class VillageManager:
                 for ddy in range(-r, r + 1):
                     for ddx in range(-r, r + 1):
                         t = (vtx + ddx, vty + ddy)
-                        if objs.get(t) == "D":
+                        if objs.get(t) in dr.OPEN_DOORS:
                             self._door_open.setdefault(gp._local_to_world(*t), 0.0)
         pc = pygame.Vector2(gp.player.rect.center)
         # Timers are keyed by WORLD tile (not the loaded-grid tile) so they stay valid
         # when the viewport slides to the next chunk.
         for wt in list(self._door_open):
             t = gp._world_to_local(*wt)
-            if objs.get(t) != "D":
+            if objs.get(t) not in dr.OPEN_DOORS:
                 del self._door_open[wt]
                 self._door_user.pop(wt, None)
                 continue
@@ -1314,7 +1315,7 @@ class VillageManager:
                 continue
             self._door_open[wt] += dt
             if self._door_open[wt] >= self.DOOR_CLOSE_DELAY_S and not gp._tile_is_occupied(t):
-                objs[t] = "|"
+                objs[t] = dr.CLOSED_OF[objs[t]]
                 del self._door_open[wt]
                 self._door_user.pop(wt, None)
                 changed = True

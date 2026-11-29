@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 
 import pygame
 
+from dungeonscraft.world.doors import ALL_DOORS
+
 if TYPE_CHECKING:
     from dungeonscraft.game.game_panel import GamePanel
 
@@ -130,7 +132,7 @@ class KeyHandler:
             gp._open_chest(chest)
             return
         # Door interaction — no key needed, just toggle open/closed
-        door = gp._adjacent_object_tile({"|", "D"})
+        door = gp._adjacent_object_tile(set(ALL_DOORS))
         if door is not None:
             gp._toggle_door(door)
 

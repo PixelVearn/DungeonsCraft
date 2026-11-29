@@ -44,6 +44,7 @@ from dungeonscraft.audio.sound_manager import SoundManager
 from dungeonscraft.rendering.tileset import TileSet
 from dungeonscraft.ui.ui import UI, CRAFT_TABLE_SIZE, CRAFT_ANVIL_SIZE, ITEM_NAMES, CHEST_ROWS, CHEST_COLS
 from dungeonscraft.world.world_map import WorldMap
+from dungeonscraft.world import doors as door_symbols
 from dungeonscraft.world.world_state import (WorldState, CHUNK_W, CHUNK_H,
                          DEPTH_OVERWORLD, DEPTH_DUNGEON, DEPTH_DEEP,
                          wall_type_for_depth)
@@ -7278,7 +7279,8 @@ class GamePanel:
         the cursor is over it (same trigger as chests). Doors persist
         their open/closed state through _chunk_obj_cache automatically,
         since that's just the object symbol at this tile like any other.
-        Wood door: "|" = closed (solid), "D" = open (walkable).
+        Wood door: "|" = closed (solid), "D" = open (walkable).  Castle door: "Cd" / "Cdo", same
+        rules (see world/doors.py for the closed -> open table every door-aware system shares).
         Dungeon door (iron bars): "Id" = closed (solid), "Io" = open.
 
         Iron doors are also reachable from _interact_lever below — a
@@ -7297,12 +7299,12 @@ class GamePanel:
         there's nothing to guard against on that side.
         """
         symbol = self.world.objects.get(tile)
-        if symbol == "|":
-            self.world.objects[tile] = "D"
-        elif symbol == "D":
+        if symbol in door_symbols.CLOSED_DOORS:
+            self.world.objects[tile] = door_symbols.OPEN_OF[symbol]
+        elif symbol in door_symbols.OPEN_DOORS:
             if self._tile_is_occupied(tile):
                 return
-            self.world.objects[tile] = "|"
+            self.world.objects[tile] = door_symbols.CLOSED_OF[symbol]
         elif symbol == "Id":
             self.world.objects[tile] = "Io"
         elif symbol == "Io":
@@ -12759,8 +12761,8 @@ class GamePanel:
                         self._open_chest(mouse_tile)
                     elif target_symbol == "Bk":
                         self._open_bookshelf(mouse_tile)
-                    elif target_symbol in ("|", "D"):
-                        # Wood doors still open by hand. Iron doors ("Id"/
+                    elif target_symbol in door_symbols.ALL_DOORS:
+                        # Wood and castle doors still open by hand. Iron doors ("Id"/
                         # "Io") are deliberately excluded here — they no
                         # longer respond to a direct click at all, only to
                         # the nearest lever (see _interact_lever below).

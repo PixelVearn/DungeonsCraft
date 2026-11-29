@@ -20,6 +20,9 @@ player's standing is filed per CITY, and all nine share the city's name.
         +-------------+-------------+-------------+
                  S edge (gate in the middle)
 
+* Houses: ordinary homes, elder homes, craft houses and farms are WOOD (``Ww``, like a village).  Noble mansions,
+  the keep and the castle barracks are STONE (``Ws``, iron pickaxe) with the castle door (``Cd``, world/doors.py);
+  the barracks of the military district stay smooth stone (``Wm``).
 * Walls: the outer ring of the 3 x 3 block is a two-tile stone wall (``Ws``: iron pickaxe to break)
   with corner towers, wall torches and an open gate where each avenue meets it.
 * Avenues are 3 tiles wide and every district has the same plaza (4 torch pillars + the bell; no campfire, this is a city).
@@ -41,6 +44,7 @@ from dungeonscraft.worldgen.village_generator import (
     VillageData, VillagerSpec, IX0, IX1, IY0, IY1, WALL, DOOR, BED, CHEST, TORCH, BELL,
     _make_building, _flip, _reachable, decorate_template, human_name, house_torch_spots)
 from dungeonscraft.world import furniture as fu
+from dungeonscraft.world.doors import CASTLE_DOOR
 
 # ── Where do cities go? ──────────────────────────────────────────────────
 CITY_SPAN = 3                 # chunks per side
@@ -50,7 +54,7 @@ CITY_MIN_RING = 3             # centre at least 3 chunks from the spawn chunk (f
 
 HOME_OCCUPIED = 0.6           # share of plain homes that start lived in (keeps a city's population sane)
 STONE_WALL = "Ws"             # city + castle walls (iron pickaxe)
-BWALL = "Wm"                  # walls of every building, pillar and lamp post in a city (smooth stone)
+BWALL = "Wm"                  # smooth stone: pillars, lamp posts and the barracks of the military district
 STREET = "O"                  # every street, yard and plaza of a city is STONE FLOOR (a village has dirt roads)
 CITY_WALL_X = ("W", "E")      # edge letters
 _ROLE_AT = {(0, 0): "castle", (0, -1): "noble", (-1, 0): "craft", (1, 0): "market",
@@ -191,9 +195,9 @@ def _make_mansion(door_dx: int):
     for dx in range(w):
         for dy in range(h):
             edge = dx in (0, w - 1) or dy in (0, h - 1)
-            t[(dx, dy)] = (".", "Wm") if edge else ("N", None)
+            t[(dx, dy)] = (".", STONE_WALL) if edge else ("N", None)
     door = (door_dx, h - 1)
-    t[door] = ("N", DOOR)
+    t[door] = ("N", CASTLE_DOOR)
     beds = [(1, 1), (w - 2, 1)]
     for b in beds:
         t[b] = ("N", BED)
@@ -350,10 +354,16 @@ def _place_building(cv: _Canvas, village: VillageData, b: dict, ring_ys):
     return dxw, dyw
 
 
-def _stonify(tiles: dict) -> dict:
-    """A city is built of stone: every wooden wall of a village template becomes a smooth-stone wall
-    (barracks, forges, homes... all of them).  Doors stay doors, fences stay fences."""
-    return {p: (g, BWALL if o == WALL else o) for p, (g, o) in tiles.items()}
+def _restyle(tiles: dict, wall: str | None = None, door: str | None = None) -> dict:
+    """Swap the wooden wall and/or the wooden door of a village template for another material.
+    Left alone (no argument), a building stays what a village builds: wood.  Fences etc. never change."""
+    def swap(o):
+        if wall and o == WALL:
+            return wall
+        if door and o == DOOR:
+            return door
+        return o
+    return {p: (g, swap(o)) for p, (g, o) in tiles.items()}
 
 
 def _assign_slots(kinds, slots, brng, placed_cap=8):
@@ -434,7 +444,8 @@ def _stamp_regular_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInf
         tiles, meta = _make_mansion(door_dx) if bkind == "mansion" else _make_building(bkind, door_dx)
         if bkind != "mansion":
             decorate_template(bkind, w, tiles, drng.choice(vg._RUG_COLORS))
-        tiles = _stonify(tiles)
+        if bkind == "barracks":                  # houses stay wood; mansions are built stone already
+            tiles = _restyle(tiles, wall=BWALL)
         if side == "S":
             tiles, meta = _flip(tiles, meta, h)
         placed.append({"kind": bkind, "orig": kind, "slot": slot, "side": side, "x": bx, "y": by,
@@ -558,7 +569,7 @@ def _validate_and_finish(cv, village, residents, cx, cy, placed, owners, start=(
         dxw, dyw = b["x"] + door[0], b["y"] + door[1]
         for sx in (dxw + 1, dxw - 1):
             c = (sx, dyw)
-            if cv.objs.get(c) == BWALL and c not in village.wall_torches:
+            if cv.objs.get(c) in (BWALL, STONE_WALL, WALL) and c not in village.wall_torches:
                 village.wall_torches[c] = "Sw"
                 village.house_signs[c] = list(vg.BARRACKS_SIGN)
                 village.barracks_sign = c
@@ -628,14 +639,15 @@ def _stamp_castle_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInfo
         cv.wall(*C(11, y), STONE_WALL, "O")
         cv.wall(*C(20, y), STONE_WALL, "O")
     for (x, y) in ((11, 8), (20, 8)):
-        cput(x, y, "O", DOOR)
+        cput(x, y, "O", CASTLE_DOOR)
         village.doors.append(C(x, y))
     for x in (15, 16):
-        cput(x, 11, red_o, DOOR)
         village.doors.append(C(x, 11))
     for y in range(3, 21):                  # the red carpet: throne -> keep door -> courtyard -> gate
         cput(15, y, red_o)
         cput(16, y, red_o)
+    for x in (15, 16):                      # the keep's main doors stand ON the carpet.  They go in AFTER it:
+        cput(x, 11, red_o, CASTLE_DOOR)     # cput() clears the tile's object, which used to erase them
     for x in (8, 13, 18, 23):
         ctorch(x, 1)
     for y in (4, 9):
@@ -682,7 +694,7 @@ def _stamp_castle_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInfo
     for (bx, by, ddx) in ((2, 13, 4), (22, 13, 3)):
         tiles, meta = _make_building("barracks", ddx)
         decorate_template("barracks", 8, tiles, drng.choice(vg._RUG_COLORS))
-        tiles = _stonify(tiles)
+        tiles = _restyle(tiles, wall=STONE_WALL, door=CASTLE_DOOR)
         cb = C(bx, by)
         b = {"kind": "barracks", "orig": "barracks", "side": "N", "x": cb[0], "y": cb[1], "w": 8, "h": 5,
              "tiles": tiles, "meta": meta, "slot": ""}
