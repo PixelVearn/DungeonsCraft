@@ -314,6 +314,13 @@ class ObjectRegistry:
         # blocking_objects above. Art: assets/tiles/props (see world/furniture.py).
         self.images.update(furniture.build_object_images(project_dir, tile_px))
 
+        # Double doors: "Cd#l" / "Cd#r" (and Cdo, |, D) are the left / right leaf of two doors side by
+        # side, cut from the single-door art (see world/doors.py).
+        if tiles1 is not None:
+            from dungeonscraft.world import doors as _doors
+            self.images.update(_doors.double_door_images(
+                lambda c, r: tiles1.subsurface((c * _CELL, r * _CELL, _CELL, _CELL)).copy(), tile_px))
+
         # Wheat autotiling: "Wh4#<mask>" (ripe) and "Wh3#<mask>" (3rd stage) variants
         # (see wheat_look.py).
         from dungeonscraft.world.wheat_look import build_ripe_variants, build_growing_variants

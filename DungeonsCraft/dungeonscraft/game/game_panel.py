@@ -7321,11 +7321,14 @@ class GamePanel:
         """
         symbol = self.world.objects.get(tile)
         if symbol in door_symbols.CLOSED_DOORS:
-            self.world.objects[tile] = door_symbols.OPEN_OF[symbol]
+            for t in door_symbols.pair_tiles(self.world.objects, tile):     # a double door opens as one
+                self.world.objects[t] = door_symbols.OPEN_OF[symbol]
         elif symbol in door_symbols.OPEN_DOORS:
-            if self._tile_is_occupied(tile):
+            pair = door_symbols.pair_tiles(self.world.objects, tile)
+            if any(self._tile_is_occupied(t) for t in pair):
                 return
-            self.world.objects[tile] = door_symbols.CLOSED_OF[symbol]
+            for t in pair:
+                self.world.objects[t] = door_symbols.CLOSED_OF[symbol]
         elif symbol == "Id":
             self.world.objects[tile] = "Io"
         elif symbol == "Io":

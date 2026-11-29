@@ -1250,11 +1250,12 @@ class VillageManager:
                     continue
                 c = pygame.Vector2((t[0] + 0.5) * ts, (t[1] + 0.5) * ts)
                 if c.distance_to(vc) <= reach * ts:
-                    objs[t] = dr.OPEN_OF[objs[t]]
-                    wt = gp._local_to_world(*t)
-                    self._door_open[wt] = 0.0
-                    # The villager who opens a door is the one who shuts it again.
-                    self._door_user[wt] = [v, self.DOOR_USER_MEMORY_S]
+                    for pt in dr.pair_tiles(objs, t):        # a double door swings open as one
+                        objs[pt] = dr.OPEN_OF[objs[pt]]
+                        wt = gp._local_to_world(*pt)
+                        self._door_open[wt] = 0.0
+                        # The villager who opens a door is the one who shuts it again.
+                        self._door_user[wt] = [v, self.DOOR_USER_MEMORY_S]
                     changed = True
                     self._door_sound(t)
         # Who may shut a door that somebody else opened (the player, or an old save)?
@@ -1287,7 +1288,7 @@ class VillageManager:
         for wt in list(self._door_open):
             t = gp._world_to_local(*wt)
             if objs.get(t) not in dr.OPEN_DOORS:
-                del self._door_open[wt]
+                self._door_open.pop(wt, None)
                 self._door_user.pop(wt, None)
                 continue
             c = pygame.Vector2((t[0] + 0.5) * ts, (t[1] + 0.5) * ts)
@@ -1333,10 +1334,14 @@ class VillageManager:
                 self._door_open[wt] = 0.0     # nobody awake close enough to shut it: it stays as it is
                 continue
             self._door_open[wt] += dt
-            if self._door_open[wt] >= self.DOOR_CLOSE_DELAY_S and not gp._tile_is_occupied(t):
-                objs[t] = dr.CLOSED_OF[objs[t]]
-                del self._door_open[wt]
-                self._door_user.pop(wt, None)
+            pair = dr.pair_tiles(objs, t)
+            if (self._door_open[wt] >= self.DOOR_CLOSE_DELAY_S
+                    and not any(gp._tile_is_occupied(pt) for pt in pair)):
+                for pt in pair:                              # both leaves shut together
+                    objs[pt] = dr.CLOSED_OF[objs[pt]]
+                    pwt = gp._local_to_world(*pt)
+                    self._door_open.pop(pwt, None)
+                    self._door_user.pop(pwt, None)
                 changed = True
                 self._door_sound(t)
         if changed:

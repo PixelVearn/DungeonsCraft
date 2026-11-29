@@ -51,7 +51,8 @@ THRONE_SYMBOLS = frozenset((THRONE_KING, THRONE_QUEEN))
 FURNITURE_SYMBOLS = frozenset(TABLE_SYMBOLS | CHAIR_SYMBOLS | THRONE_SYMBOLS)
 # Every one of these is solid (WorldMap.blocking_objects / ObjectRegistry.blocking_objects).
 BLOCKING_FURNITURE = FURNITURE_SYMBOLS
-AUTOTILED_OBJECTS = TABLE_SYMBOLS
+from dungeonscraft.world import doors as _doors          # noqa: E402  (double doors join up like tables)
+AUTOTILED_OBJECTS = TABLE_SYMBOLS | _doors.ALL_DOORS
 
 # ── Items ────────────────────────────────────────────────────────────────────
 ITEM_TABLE = "table"
@@ -191,6 +192,8 @@ def render_symbol(objects, tx: int, ty: int, obj: str) -> str:
         w = objects.get((tx - 1, ty)) in TABLE_SYMBOLS
         e = objects.get((tx + 1, ty)) in TABLE_SYMBOLS
         return f"{obj}#{table_piece(w, e)}"
+    if obj in _doors.ALL_DOORS:                      # two doors side by side = one double door
+        return _doors.piece_symbol(objects, tx, ty, obj)
     return obj
 
 
