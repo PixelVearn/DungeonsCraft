@@ -90,6 +90,24 @@ FRIENDLY = ["A friend of {village}!", "Hero of {village}!", "Good to see you aga
 STRANGER = ["A new face...", "Who are you, traveler?", "Keep your blade sheathed here.",
             "We don't know you yet."]
 NASTY = ["We don't serve your kind!", "Keep away from me!", "Outlaw!", "Get out of {village}!"]
+# What those whose job is NOT trading say to a player the village hates (rep <= REP_REFUSE).  A guard does not
+# "refuse to serve" or "keep away": it arrests.  Royals and nobles call the guards.  Anyone else uses NASTY.
+HOSTILE = {
+    "guard": ["Halt, outlaw!", "You're under arrest!", "Drop your weapon!", "One wrong move and you're done.",
+              "Leave {village} now, outlaw!", "Your crimes are known here.", "I've got my eye on you, outlaw.",
+              "You are not welcome in {village}."],
+    "king": ["Guards! Seize this outlaw!", "You dare show your face in my city?", "Leave {village}, outlaw. Now.",
+             "Your crimes will not go unpunished."],
+    "queen": ["Guards! Remove this criminal!", "How dare you walk these streets?", "You are not welcome in {village}.",
+              "The crown does not forgive crimes like yours."],
+    "noble": ["Guards! A criminal in our midst!", "Begone, outlaw!", "You are not welcome in {village}.",
+              "Someone fetch the guards!"],
+}
+
+
+def hostile_line(profession: str) -> str:
+    """A line for a villager of this profession to say to a player the village hates."""
+    return random.choice(HOSTILE.get(profession, NASTY))
 NIGHT_GUARD = ["Quiet night.", "Something moves out there...", "Torches stay lit."]
 # What a villager says when the village could still use you. One list per way of earning
 # standing (see VillageManager.REP_PER) -- a source that is used up is never hinted at.
@@ -2758,7 +2776,7 @@ class VillageManager:
             v.say(self._sleep_line(v), 2.5)
             return "sleeping"
         if self.vid_rep(v) <= trading.REP_REFUSE:
-            v.say(random.choice(NASTY).format(village=vname), 2.8)
+            v.say(hostile_line(v.profession).format(village=vname), 2.8)
             return "refuse"
         if not v.trades:
             v.say(self._gossip(v, vname), 3.2)
@@ -2838,7 +2856,7 @@ class VillageManager:
         rep = self.vid_rep(v)
         hint = self.hint_line(v, vname) if random.random() < 0.3 else None
         if rep <= trading.REP_REFUSE:
-            line = random.choice(NASTY)
+            line = hostile_line(v.profession)
         elif hint:
             v.say(hint, 3.4)
             return

@@ -211,6 +211,10 @@ class Villager(GrudgeMixin, MeleeMonster):
     TRAPPED_SCREAM_S = (2.0, 3.6)   # seconds between its cries while cornered
     TRAPPED_LINES = ("Aaah! Help!", "Let me out!", "Don't hurt me!", "Guards! Guards!",
                      "Somebody help!", "Please, no!", "Stay away!")
+    # A guard that panics or is cornered does not beg for guards -- it IS the guard.
+    PANIC_LINES = ("Aaah! Help!", "Guards!", "Don't hurt me!", "Run!")
+    GUARD_PANIC_LINES = ("Fall back!", "Regroup!", "Reinforcements!", "Cover me!")
+    GUARD_TRAPPED_LINES = ("Reinforcements!", "Cover me!", "I'm cut off!", "Fall back!")
     MAP_EDGE_MARGIN_TILES = 2  # villagers never walk into the outermost tiles of the loaded map
     leashed = False            # on the player's lead (see nomads.py / VillageManager._try_leash)
     # Village bell (see VillageManager.ring_bell): civilians that heard it hurry
@@ -492,7 +496,7 @@ class Villager(GrudgeMixin, MeleeMonster):
         self._idle_goal = None
         self._settled = None
         self._path = []
-        self.say(random.choice(("Aaah! Help!", "Guards!", "Don't hurt me!", "Run!")), 2.5)
+        self.say(random.choice(self.GUARD_PANIC_LINES if self.is_guard else self.PANIC_LINES), 2.5)
 
     def take_damage(self, amount: int, attacker=None):
         # Deliberately skips GrudgeMixin.take_damage: that auto-provokes and alerts, which
@@ -915,7 +919,7 @@ class Villager(GrudgeMixin, MeleeMonster):
                 self._scream_t -= dt
                 if self._scream_t <= 0:
                     self._scream_t = random.uniform(*self.TRAPPED_SCREAM_S)
-                    self.say(random.choice(self.TRAPPED_LINES), 2.2)
+                    self.say(random.choice(self.GUARD_TRAPPED_LINES if self.is_guard else self.TRAPPED_LINES), 2.2)
             if self._cornered and move.length_squared() == 0:
                 # Nowhere better to run: stand still and keep an eye on the threat (no twitching).
                 info = self._threat_info()
