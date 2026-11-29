@@ -535,21 +535,22 @@ def _interior_pockets(tiles: dict) -> int:
 
 
 def decorate_template(kind: str, w: int, tiles: dict, rug_color: str) -> None:
-    """Furnish a building template in place: a rug, a table and two chairs, in the middle row of
-    the room.  Only fills free floor tiles and never touches a bed, chest, job block or the
+    """Furnish a building template in place: a 3x3 rug in the middle of the room with the table
+    in its centre and a chair on each side of it.  Only fills free floor tiles and never touches a bed, chest, job block or the
     entry row.  Every piece is placed only if the whole room stays walkable from the door (the
     old 4x3 rooms were sealed off by exactly this); a piece that would cut the room is dropped."""
     if kind == "farm":
         return
     h = max(y for _, y in tiles) + 1
     mid = h // 2                                         # table row: 2 in a 5-tall house, 3 in a 7-tall one
+    # the rug is 3x3 and centred on the table: rows mid-1 .. mid+1, columns table_x-1 .. table_x+1
     table_x = w // 2
     chairs = ((table_x - 1, "right"), (table_x + 1, "left"))
     rug_x = (table_x - 1, table_x, table_x + 1)
     if any(tiles.get((x, mid)) != ("N", None) for x in {table_x, *[c for c, _ in chairs]}):
         return
     for x in rug_x:
-        for y in (mid, mid + 1):
+        for y in (mid - 1, mid, mid + 1):
             g, o = tiles.get((x, y), (None, None))
             if g == "N" and o is None:
                 tiles[(x, y)] = (fu.carpet_char(rug_color, "N"), None)
