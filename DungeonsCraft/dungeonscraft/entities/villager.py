@@ -170,6 +170,8 @@ class Villager(GrudgeMixin, MeleeMonster):
     ROAM_MIN_HP_FRAC = 0.6     # a wounded guard stays home (or turns back)
     ROAM_EDGE_TILES = 9        # sortie points keep this far from the loaded map's edge
     ROAM_STUCK_S = 6.0         # a leg that is not progressing is given up after this long
+    OFFGRID_WANDER_TILES = 3   # goal in an unloaded chunk: potter about within this many tiles of where we stand
+    _offgrid_anchor = None     # tile we stand around while our goal is off the loaded map (None = goal is loaded)
     _roam_goal = None          # tile the guard is walking out to (None = not walking out)
     _roam_legs = 0
     _roam_t = 0.0              # seconds since this sortie began
@@ -698,6 +700,20 @@ class Villager(GrudgeMixin, MeleeMonster):
         With `share_goal`, also arrived when somebody else already stands on the goal and I
         am right beside them (see _goal_taken_by_settled)."""
         ts = self.tile_size
+        # Minecraft: a path is only ever planned through LOADED chunks. A goal that lies outside
+        # the loaded map (its home / work / patrol chunk has been unloaded because the player
+        # walked off) is simply not reachable right now. This used to be clamped to the nearest
+        # map edge, so every villager and guard standing in a neighbouring loaded chunk marched
+        # straight to the rim of the map ("away and away") and froze there. Now it stays put and
+        # potters about where it stands; the moment its home chunk loads again the goal is back
+        # on the grid and it walks home by itself.
+        if not (0 <= int(goal[0]) < tile_w and 0 <= int(goal[1]) < tile_h):
+            self._path = []
+            if self._offgrid_anchor is None:
+                self._offgrid_anchor = self._tile()
+            return self._idle_wander(dt, self._offgrid_anchor, self.OFFGRID_WANDER_TILES,
+                                     tile_w, tile_h, blocked, reach), False
+        self._offgrid_anchor = None
         gx = max(0, min(tile_w - 1, int(goal[0])))
         gy = max(0, min(tile_h - 1, int(goal[1])))
         to = pygame.Vector2((gx + 0.5) * ts, (gy + 0.5) * ts) - pygame.Vector2(self.rect.center)
