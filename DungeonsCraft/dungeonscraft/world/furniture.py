@@ -232,7 +232,9 @@ OBJECT_KIND = {TABLE: KIND_TABLE, **{s: KIND_CLOTH_TABLE for s in CLOTH_TABLE_SY
                **{s: KIND_CHAIR for s in CHAIR_SYMBOLS}}
 
 # Hits to break (tool-multiplied: an axe is fastest, see breakables.MINING_TOOL_CATEGORY).
-FURNITURE_HP = {KIND_TABLE: 4, KIND_CLOTH_TABLE: 4, KIND_CHAIR: 3,
+# A cloth table is hit in two layers: ONE hit (by hand, like any carpet) takes the cloth off and leaves a plain
+# table, which then takes the table's own 4 hits (GamePanel._strip_table_cloth).
+FURNITURE_HP = {KIND_TABLE: 4, KIND_CLOTH_TABLE: 1, KIND_CHAIR: 3,
                 KIND_THRONE_KING: 8, KIND_THRONE_QUEEN: 8, KIND_CARPET: 1}
 FURNITURE_DROPS = {KIND_TABLE: (ITEM_TABLE, 1), KIND_CLOTH_TABLE: (ITEM_TABLE, 1),
                    KIND_CHAIR: (ITEM_CHAIR, 1), KIND_THRONE_KING: (ITEM_THRONE_KING, 1),

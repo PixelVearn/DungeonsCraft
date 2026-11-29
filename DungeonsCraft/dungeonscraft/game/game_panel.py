@@ -3748,6 +3748,10 @@ class GamePanel:
             if kind == furniture.KIND_CARPET and is_map_wall:
                 self._break_carpet(tx, ty, symbol, cx, cy, wkey)
                 return
+            # A cloth table loses its CLOTH first; the plain table stays and is broken on its own.
+            if kind == furniture.KIND_CLOTH_TABLE and not is_map_wall:
+                self._strip_table_cloth(tx, ty, symbol, cx, cy, wkey)
+                return
             # Broken! Drop the item, bigger burst, clear HP tracking.
             if kind in ("floor_wood", "floor_stone", "floor_grass", "floor_sand", "floor_road",
                         "floor_dirt", "floor_farmland"):
@@ -6614,6 +6618,17 @@ class GamePanel:
         if item:
             self._spawn_item_drop(item, 1, cx, cy)
         self.particles.spawn_burst(cx, cy, "carpet", count=8)
+
+    def _strip_table_cloth(self, tx: int, ty: int, symbol: str, cx: int, cy: int, wkey) -> None:
+        """The carpet laid over a table comes off (and drops, in its colour); the plain table stays."""
+        self.world.objects[(tx, ty)] = furniture.TABLE
+        self._object_hp.pop(wkey, None)
+        self._object_hit_ms.pop(wkey, None)
+        extra = furniture.extra_drops(symbol)
+        if extra:
+            self._spawn_item_drop(extra[0], extra[1], cx, cy)
+        self.particles.spawn_burst(cx, cy, "carpet", count=8)
+        self.world.rebuild_blocked()
 
     def _place_block(self, item_name: str):
         """

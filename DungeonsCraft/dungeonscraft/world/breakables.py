@@ -688,4 +688,6 @@ BREAKABLE_HP.update(PLANT_HP)
 BREAKABLE_HP.update(furniture.FURNITURE_HP)
 BREAK_DROPS.update(furniture.FURNITURE_DROPS)
 MINING_TOOL_CATEGORY.update({k: "axe" for k in furniture.FURNITURE_DROPS})
+# ...except the cloth of a cloth table: it comes off by hand, like a carpet on the floor.
+MINING_TOOL_CATEGORY.pop(furniture.KIND_CLOTH_TABLE, None)
 BREAK_DROPS.update(PLANT_DROPS)
