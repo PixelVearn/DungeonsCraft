@@ -153,6 +153,10 @@ class Player(LivingEntity):
         self._hunger_regen_t = 0.0
         self.STARVE_DAMAGE_INTERVAL_S = 4.0
         self._starve_t = 0.0
+        # Starving at 1 HP: instead of sitting at 1 HP forever, a death countdown runs.
+        # Eating (hunger > 0) or healing above 1 HP stops it and resets it.
+        self.STARVE_DEATH_COUNTDOWN_S = 20.0
+        self._starve_death_t = self.STARVE_DEATH_COUNTDOWN_S
         # Set True for one frame when starvation damage actually lands
         # (i.e. take_damage() returned True — respawn protection didn't block it).
         # Combat damage plays its hit sound at the call site in
@@ -1040,6 +1044,22 @@ class Player(LivingEntity):
                         self._just_starved = True
         else:
             self._starve_t = 0.0
+
+        # Last-gasp countdown: no hunger AND on 1 HP -> you die when it runs out.
+        if self.hunger <= 0 and 0 < self.hp <= 1:
+            self._starve_death_t = max(0.0, self._starve_death_t - dt)
+            if self._starve_death_t <= 0.0:
+                if self.take_damage(self.hp):          # (refused during respawn protection:
+                    self._just_starved = True          #  it simply tries again next frame)
+        else:
+            self._starve_death_t = self.STARVE_DEATH_COUNTDOWN_S
+
+    @property
+    def starve_countdown(self):
+        """Seconds left before starving to death, or None when not in that state."""
+        if self.hunger <= 0 and 0 < self.hp <= 1:
+            return self._starve_death_t
+        return None
 
     def _tick_bed_rest_heal(self, dt: float):
         """

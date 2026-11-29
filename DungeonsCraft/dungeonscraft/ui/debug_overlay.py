@@ -439,6 +439,8 @@ class DebugOverlay:
             add(f"HP      {p.hp} / {p.max_hp}", hp_col)
             hu_col = _GREEN if p.hunger > 12 else (_YELLOW if p.hunger > p.SPRINT_MIN_HUNGER else _RED)
             add(f"Hunger  {p.hunger} / {p.max_hunger}", hu_col)
+            if p.starve_countdown is not None:
+                add(f"STARVING death in {p.starve_countdown:4.1f}s", _RED)
             en_col = _RED if p._energy_exhausted else (_YELLOW if p.energy < 3 else _CYAN)
             add(f"Energy  {p.energy:.1f} / {p.max_energy}" + ("  EXHAUSTED" if p._energy_exhausted else ""), en_col)
             DIR_NAMES = {"right": "East", "left": "West",

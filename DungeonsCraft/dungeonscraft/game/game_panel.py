@@ -6637,6 +6637,28 @@ class GamePanel:
         self.particles.spawn_burst(cx, cy, "carpet", count=8)
         self.world.rebuild_blocked()
 
+    def _draw_starve_countdown(self, sw: int, sh: int) -> None:
+        """Pulsing red warning with the seconds left while starving on 1 HP."""
+        if self.player is None or self.game_over:
+            return
+        left = self.player.starve_countdown
+        if left is None:
+            return
+        from dungeonscraft.core.fonts import pixel_font
+        pulse = 0.5 + 0.5 * math.sin(time.time() * (4.0 + (6.0 if left < 5 else 0.0)))
+        col = (255, int(60 + 80 * pulse), int(60 + 60 * pulse))
+        title = pixel_font(max(18, sh // 22)).render("STARVING!", True, col)
+        sub = pixel_font(max(14, sh // 30)).render(
+            f"You will die in {int(math.ceil(left))}s - eat something!", True, (255, 220, 220))
+        y = int(sh * 0.12)
+        for surf in (title, sub):
+            shadow = surf.copy()
+            shadow.fill((0, 0, 0, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            r = surf.get_rect(midtop=(sw // 2, y))
+            self.screen.blit(shadow, r.move(2, 2))
+            self.screen.blit(surf, r)
+            y = r.bottom + 4
+
     def _place_block(self, item_name: str):
         """Placing costs energy (walls double, see Player.place_energy_cost). Refused with the
         energy bar flashing when too tired; the energy is only paid if the item was really
@@ -13638,6 +13660,7 @@ class GamePanel:
         # Store respawn button rect (returned by ui.draw when game_over)
         self._respawn_btn_rect = _ui_result
         self._draw_drink_cooldown(sw, sh)
+        self._draw_starve_countdown(sw, sh)
 
         # ── Sign text editor (own dedicated draw, not threaded through
         # the big self.ui.draw(...) call above) — see _draw_sign_editor
