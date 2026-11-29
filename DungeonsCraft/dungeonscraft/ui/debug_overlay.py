@@ -541,7 +541,7 @@ class DebugOverlay:
         if here is None:
             add("In village   no", _GREY)
         else:
-            vid = here.vid
+            vid = here.rep_vid          # a city's nine districts share ONE standing
             rep = vm.get_rep(vid, pid)
             label = trading.reputation_label(rep)
             col = _GREEN if rep >= 25 else (_RED if rep <= trading.REP_REFUSE else
@@ -603,9 +603,11 @@ class DebugOverlay:
                 add("  rep mult n/a (refuses to trade)", _GREY)
             else:
                 add(f"  rep mult x{trading.reputation_multiplier(vrep):.2f}", _GREY)
+        if here is not None and here.kind == "city":
+            self._add_city_lines(vm, here, pid, add, head)
         # Every village this player has an opinion of
         book = vm.rep.get(pid, {})
-        others = [(k, r) for k, r in sorted(book.items()) if here is None or k != here.vid]
+        others = [(k, r) for k, r in sorted(book.items()) if here is None or k != here.rep_vid]
         if others:
             add("Other villages:", _GREY)
             for k, r in others[:6]:
@@ -618,6 +620,39 @@ class DebugOverlay:
             if len(others) > 6:
                 add(f"  … +{len(others) - 6} more", _GREY)
         sep()
+
+    def _add_city_lines(self, vm, here, pid, add, head):
+        """City debugger: which city / district you are in, the ONE standing key they share, and
+        one row per district (residents, guards, any stray per-district score left in the book)."""
+        head("CITY")
+        add(f"City         {here.name}  [{here.city_id}]", _CYAN)
+        add(f"District     {here.district or '?'}  (chunk {here.cx},{here.cy})", _WHITE)
+        add(f"Standing key {here.rep_vid}  = ONE score for all 9 districts", _GREY)
+        book = vm.rep.get(pid, {})
+        ccx, ccy = (int(n) for n in here.city_id.split(","))
+        live = [m for m in vm._live_villagers() if not m.dying]
+        stray = []
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                cx, cy = ccx + dx, ccy + dy
+                d = vm._village(cx, cy)
+                pre = f"{cx},{cy}#"
+                alive = [r for r in vm.records.values() if r.key.startswith(pre) and r.alive]
+                guards = sum(1 for r in alive if r.profession == "guard")
+                loaded = sum(1 for m in live if m.vid.startswith(pre))
+                loaded_g = sum(1 for m in live if m.vid.startswith(pre) and m.is_guard)
+                me = (cx, cy) == (here.cx, here.cy)
+                role = (d.district if d is not None else "?") or "?"
+                add(f"  {'>' if me else ' '} {role:<11} res {len(alive):>2}  guards {guards}  "
+                    f"loaded {loaded} ({loaded_g}g)", _CYAN if me else _GREY)
+                k = f"{cx},{cy}"
+                if k != here.rep_vid and k in book:
+                    stray.append((k, book[k]))
+        if stray:
+            for k, r in stray:
+                add(f"  LEAK: district {k} has its own score {r:+d} (merges on load)", _RED)
+        else:
+            add("  per-district scores: none (ok)", _LIME)
 
     # ── right HUD panel (controls) ────────────────────────────────────
 

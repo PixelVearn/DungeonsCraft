@@ -430,6 +430,7 @@ class VillageManager:
         self.managed_signs.clear()
         self.visited.clear()
         self._rep_day = -1
+        self._city_rep_merged = False
         self.reset_runtime()
 
     def reset_runtime(self) -> None:
@@ -1904,6 +1905,8 @@ class VillageManager:
             self.hovered = None
             self._tick_feedback(dt)
             return
+        if not self._city_rep_merged:
+            self._merge_city_standings()
         self.freeze_outside()            # chunk residency: unload before anything else can touch them
         self._sync_t -= dt
         if self._sync_t <= 0:
@@ -2694,6 +2697,55 @@ class VillageManager:
             village = None
         return village.rep_vid if village is not None else chunk_vid
 
+    _city_rep_merged = False
+
+    def _merge_city_standings(self) -> None:
+        """A city has ONE standing (Village.rep_vid = the centre chunk's id), but saves made while
+        every district kept its own score still hold one entry per district chunk.  Fold those
+        into the city's entry once: the WORST score wins when any is negative (a crime is never
+        forgiven by walking to another district), otherwise the best; the earned-caps and the
+        'slept' day take the max; the visit rows collapse into the city's row."""
+        ws = getattr(self.gp, "world_state", None)
+        if ws is None:
+            return
+        self._city_rep_merged = True
+        cp = ws.city_planner
+
+        def city_of(vid):
+            try:
+                cx, cy = self._key_chunk(vid)
+            except Exception:
+                return None                      # the settlers' camp id etc.
+            c = cp.center_of(cx, cy)
+            return None if c is None else f"{c[0]},{c[1]}"
+
+        for pid, book in self.rep.items():
+            for vid in [k for k in book if city_of(k) not in (None, k)]:
+                cid = city_of(vid)
+                vals = [book.pop(vid)] + ([book[cid]] if cid in book else [])
+                book[cid] = min(vals) if min(vals) < 0 else max(vals)
+        for pid, book in self.earned.items():
+            for vid in [k for k in book if city_of(k) not in (None, k)]:
+                cid, src = city_of(vid), book.pop(vid)
+                tgt = book.setdefault(cid, {})
+                for k, n in src.items():
+                    tgt[k] = max(tgt.get(k, 0), n)
+        for pid, book in self.slept_day.items():
+            for vid in [k for k in book if city_of(k) not in (None, k)]:
+                cid, day = city_of(vid), book.pop(vid)
+                book[cid] = max(day, book.get(cid, -1))
+        for pid, book in self.visited.items():
+            for vid in [k for k in book if city_of(k) not in (None, k)]:
+                cid, row = city_of(vid), book.pop(vid)
+                cur = book.get(cid)
+                if cur is None:
+                    book[cid] = {"name": "", "last": row.get("last", -1.0)}   # name is re-read from the city
+                else:
+                    cur["last"] = max(cur.get("last", -1.0), row.get("last", -1.0))
+        for pid in list(self.earned):
+            for vid in list(self.earned[pid]):
+                self._sync_earned(vid, pid)
+
     def vid_rep(self, v) -> int:
         """The CURRENT player's standing with v's village / settlers (also drives their prices)."""
         return self.get_rep(self.rep_id(v))
@@ -2799,7 +2851,7 @@ class VillageManager:
         None when there is nothing to hint at (you are on its good side AND every source is used up)."""
         if v.record is not None and v.record.nomad:
             return None                                  # a settler has no village to worry about
-        vid = v.vid.split("#")[0]
+        vid = self.rep_id(v)                             # a city district answers for its whole city
         rep = self.get_rep(vid)
         if rep <= trading.REP_REFUSE:
             return None                                  # they won't speak to you at all
