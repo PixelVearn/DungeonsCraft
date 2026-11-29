@@ -22,6 +22,7 @@ from dungeonscraft.game.save_manager   import SaveManager
 from dungeonscraft.ui.world_select      import WorldSelect
 from dungeonscraft.ui.skin_editor       import SkinEditor
 from dungeonscraft.core.settings_manager import SettingsManager, FPS_LIMITS, NOTIFY_OPTIONS
+from dungeonscraft.ui import credits as _credits
 
 # ── colours ───────────────────────────────────────────────────────────────────
 C_BG        = (10,  10,  20)
@@ -308,7 +309,7 @@ class Menu:
             show_hint = self.sh >= 300
             head_h = title.get_height() + 2 + sub.get_height() + m * 2    # title + tagline + breathing room
             bot  = self.sh - m - (hint.get_height() if show_hint else 0)
-            n = 6
+            n = 7
             gap = max(self.font_big.get_linesize() + 4,
                       min(self.font_big.get_linesize() + 22, (bot - (m + head_h)) // n))
             # Centre the WHOLE block (title + buttons) in the window instead of hugging the top.
@@ -325,7 +326,8 @@ class Menu:
             r_world = self._btn("Worlds",    self.font_big, cx, y0 + gap*2, disabled=not has_slot_save)
             r_skin  = self._btn("Player Skin", self.font_big, cx, y0 + gap*3)
             r_sett  = self._btn("Settings",  self.font_big, cx, y0 + gap*4)
-            r_quit  = self._btn("Quit",      self.font_big, cx, y0 + gap*5)
+            r_cred  = self._btn("Credits",   self.font_big, cx, y0 + gap*5)
+            r_quit  = self._btn("Quit",      self.font_big, cx, y0 + gap*6)
 
             if show_hint:
                 self._cx(hint, self.sh - hint.get_height() - 4)
@@ -353,9 +355,108 @@ class Menu:
                 elif r_sett.collidepoint(click_pos):
                     self._play(self._snd_confirm)
                     self._run_settings()
+                elif r_cred.collidepoint(click_pos):
+                    self._play(self._snd_confirm)
+                    self._run_credits()
                 elif r_quit.collidepoint(click_pos):
                     self._play(self._snd_confirm)
                     return {"action": "quit"}
+
+    # ═════════════════════════════════════════════════════════════════════════
+    # CREDITS  (data lives in ui/credits.py)
+    # ═════════════════════════════════════════════════════════════════════════
+
+    def _credits_rows(self, max_w: int):
+        """Flatten ui/credits.py into drawable (surface, extra_space_after) rows."""
+        rows = []
+        gap = self.font_small.get_linesize() // 2
+
+        def wrap(text, font):
+            words, line, out = text.split(), "", []
+            for w in words:
+                t = (line + " " + w).strip()
+                if line and font.size(t)[0] > max_w:
+                    out.append(line); line = w
+                else:
+                    line = t
+            if line:
+                out.append(line)
+            return out or [""]
+
+        for heading, lines in _credits.CREDITS:
+            for t in wrap(heading, self.font_mid):
+                rows.append((self._r(t, self.font_mid, C_ACCENT), 0))
+            for ln in lines:
+                for t in wrap(ln, self.font_small):
+                    rows.append((self._r(t, self.font_small, C_SELECT), 0))
+            rows.append((None, gap * 2))                     # blank gap between sections
+        for t in wrap(_credits.THANKS, self.font_mid):
+            rows.append((self._r(t, self.font_mid, C_TITLE), 0))
+        return rows
+
+    def _run_credits(self, overlay=False):
+        """Scrollable credits (wheel / up-down keys). Esc or Back closes."""
+        bg_snap = self.screen.copy() if overlay else None
+        scroll = 0
+
+        while True:
+            self.clock.tick(60)
+            clicked, click_pos, step = False, None, 0
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    pygame.event.post(pygame.event.Event(pygame.QUIT)); return
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    clicked, click_pos = True, event.pos
+                if event.type == pygame.MOUSEWHEEL:
+                    step -= event.y * 30
+                if event.type == pygame.KEYDOWN:
+                    if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                        self._play(self._snd_back); return
+                    if event.key in (pygame.K_DOWN, pygame.K_s):
+                        step += 30
+                    if event.key in (pygame.K_UP, pygame.K_w):
+                        step -= 30
+
+            if overlay and bg_snap:
+                self.screen.blit(bg_snap, (0, 0))
+                ov = pygame.Surface((self.sw, self.sh), pygame.SRCALPHA)
+                ov.fill((0, 0, 0, 215))
+                self.screen.blit(ov, (0, 0))
+            else:
+                self.screen.fill(C_BG)
+
+            m = max(6, self.sh // 40)
+            title = self._r(f"{_credits.GAME_TITLE} - Credits", self.font_big, C_TITLE)
+            self._cx(title, m)
+            back_cy = self.sh - m - self.font_mid.get_linesize() // 2 - 8
+            r_back = self._btn("Back", self.font_mid, self.sw // 2, back_cy)
+
+            view = pygame.Rect(0, m + title.get_height() + m, self.sw,
+                               r_back.top - m - (m + title.get_height() + m))
+            rows = self._credits_rows(max(80, int(self.sw * 0.9)))
+            total = sum((s.get_height() + 2 if s else 0) + extra for s, extra in rows)
+            scroll = max(0, min(max(0, total - view.height), scroll + step))
+
+            prev_clip = self.screen.get_clip()
+            self.screen.set_clip(view)
+            y = view.top - scroll
+            for surf, extra in rows:
+                if surf is not None:
+                    self.screen.blit(surf, (self.sw // 2 - surf.get_width() // 2, y))
+                    y += surf.get_height() + 2
+                y += extra
+            self.screen.set_clip(prev_clip)
+
+            if total > view.height:
+                hint = self._r("scroll", self.font_small, C_DIM)
+                self.screen.blit(hint, (self.sw - hint.get_width() - m, view.top))
+
+            self._cursor()
+            pygame.display.flip()
+
+            if clicked and r_back.collidepoint(click_pos):
+                self._play(self._snd_back)
+                return
 
     def show_message(self, title: str, lines: list):
         """A modal OK box (used by the app for load failures)."""
@@ -791,7 +892,7 @@ class Menu:
             clicked   = False
             click_pos = None
 
-            items = ["Resume", "Player Skin", "Settings", "Main Menu", "Quit"]
+            items = ["Resume", "Player Skin", "Settings", "Credits", "Main Menu", "Quit"]
             note_txt = "Progress is saved automatically"
 
             for event in pygame.event.get():
@@ -836,8 +937,9 @@ class Menu:
             r_res  = self._btn(items[0], self.font_mid, cx_p, by)
             r_skin = self._btn(items[1], self.font_mid, cx_p, by + gap)
             r_set  = self._btn(items[2], self.font_mid, cx_p, by + gap*2)
-            r_menu = self._btn(items[3], self.font_mid, cx_p, by + gap*3)
-            r_quit = self._btn(items[4], self.font_mid, cx_p, by + gap*4, warn=True)
+            r_cred = self._btn(items[3], self.font_mid, cx_p, by + gap*3)
+            r_menu = self._btn(items[4], self.font_mid, cx_p, by + gap*4)
+            r_quit = self._btn(items[5], self.font_mid, cx_p, by + gap*5, warn=True)
 
             note = self._r(note_txt, self.font_small, C_DIM)
             self._cx(note, py + ph - pm - note.get_height())
@@ -858,6 +960,9 @@ class Menu:
                     self._play(self._snd_confirm)
                     self.screen.blit(bg_snap, (0, 0))
                     self._run_settings(overlay=True)
+                elif r_cred.collidepoint(mp):
+                    self._play(self._snd_confirm)
+                    self._run_credits(overlay=True)
                 elif r_menu.collidepoint(mp):
                     self._play(self._snd_confirm)
                     return {"action": "main_menu"}
