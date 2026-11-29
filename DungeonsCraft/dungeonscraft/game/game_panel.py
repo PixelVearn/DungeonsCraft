@@ -2321,9 +2321,11 @@ class GamePanel:
                         m._world_px = m.pos.x + base_wx
                         m._world_py = m.pos.y + base_wy
                         new_monsters.append(m)
+                self._spawn_chunk_carts(chunk2, ox, oy)   # the mineshaft's default minecart
 
         # ── Keep ALL existing live monsters — pos is already valid ──────
         self.monsters = [m for m in monsters_before_build] + new_monsters
+        self._refresh_cart_solids()
 
         # Carts parked on this level (see _stash_carts) are put back where they were left. This
         # loader is the one every staircase uses, and it used to skip the restore -- the cart
@@ -2459,8 +2461,10 @@ class GamePanel:
                             m._world_px = float(cpx)
                             m._world_py = float(cpy)
                             new_monsters.append(m)
+                self._spawn_chunk_carts(chunk, ox, oy)   # the mineshaft's default minecart
         setattr(self, depth_attr, spawn_set)
         self.monsters = new_monsters
+        self._refresh_cart_solids()
 
         self._materialize_pending_drops(depth)
         self._restore_stashed_mobs(depth)
@@ -3187,9 +3191,11 @@ class GamePanel:
                             m._world_px = float(cpx)
                             m._world_py = float(cpy)
                             new_monsters.append(m)
+                self._spawn_chunk_carts(chunk, ox, oy)   # the mineshaft's default minecart
 
         self.monsters = kept + new_monsters
         self.sheep = sheep_kept
+        self._refresh_cart_solids()
 
         # ── 6a. Chunk residency (Minecraft): freeze mobs whose chunk just left the window,
         # thaw the ones frozen in the chunks that just entered it -- each at its exact
@@ -11563,6 +11569,23 @@ class GamePanel:
             if c.rider:
                 return c
         return None
+
+    def _spawn_chunk_carts(self, chunk, ox: int, oy: int) -> None:
+        """Turn a chunk's baked cart spots (chunk.cart_placements, from the mineshaft
+        generator) into rideable carts in the loaded grid. Only called for chunks the
+        depth's _spawned_chunks set has not seen yet, so a cart the player broke stays
+        broken -- it is never re-rolled on a later visit or save/reload."""
+        if self.world is None:
+            return
+        for (ctx, cty) in getattr(chunk, "cart_placements", ()):
+            if not (1 <= ctx <= CHUNK_W - 2 and 1 <= cty <= CHUNK_H - 2):
+                continue
+            tx, ty = ox + (ctx - 1), oy + (cty - 1)
+            if self._rail_at(tx, ty) is None:
+                continue                    # the rail was edited away before this chunk loaded
+            if any(c.nearest_cell() == (tx, ty) for c in self.minecarts):
+                continue                    # a restored cart already sits here
+            self.minecarts.append(minecart_rules.Minecart(tx, ty))
 
     def _place_minecart(self) -> None:
         """RMB with a minecart: set it on the rail under the cursor (within two tiles of you)."""

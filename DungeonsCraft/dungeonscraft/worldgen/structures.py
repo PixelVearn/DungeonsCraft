@@ -21,7 +21,10 @@ MINESHAFT  (carve_mineshaft, dungeon level 1)
       * a fence-post support "beam" every 4 tiles on both sides, with a torch
         between beams -- posts only go where there is real wall behind them, so
         they never narrow a passage below one open tile;
-      * cobwebs in corners, a minecart-style chest at the end of a rail.
+      * cobwebs in corners, a minecart-style chest at the end of a rail;
+      * one abandoned minecart, by default, left standing on the main line
+        (carve_mineshaft returns its cell so the game can spawn the rideable
+        Minecart when the chunk loads).
 
 STRONGHOLD  (carve_stronghold, dungeon level 2)
     A whole stone complex (about 21x19 up to 35x25 tiles) instead of one square
@@ -198,6 +201,7 @@ class _MineBuilder:
         self.prot = _near_objects(objects, 1, w, h)
         self.max_segs = rng.randint(6, 10)
         self.chests = 0
+        self.carts: list[tuple[int, int]] = []   # rail cells that get a rideable minecart
 
     # -- carving ----------------------------------------------------------
     def _free(self, x, y, allowed) -> bool:
@@ -339,6 +343,22 @@ class _MineBuilder:
         for c in sorted(rail_cells):
             objects[c] = rail_autotile(c[0], c[1], rail_cells)
 
+        # One abandoned minecart, by default, on the MAIN line (segment 0 -- the one
+        # every mineshaft has, and the one a player walking in from the dungeon meets
+        # first).  The cell keeps its rail; the game turns this record into a rideable
+        # Minecart when the chunk loads (see GamePanel._spawn_chunk_carts).  No RNG is
+        # used here, so every existing seed keeps exactly the same layout.
+        main = next((s for s in tunnels if s["id"] == 0 and s["rails"]), None)
+        if main is None:
+            railed = [s for s in tunnels if s["rails"]]
+            main = max(railed, key=lambda s: s["L"]) if railed else None
+        if main is not None:
+            for t in (main["L"] // 2, main["L"] // 2 - 1, 2, 1):
+                cell = self._center(main, max(0, min(main["L"], t)))
+                if cell in rail_cells:
+                    self.carts.append(cell)
+                    break
+
         # support beams (fence posts) every 4 tiles + a torch between them
         for seg in tunnels:
             for k, t in enumerate(range(3, seg["L"] - 1, 4)):
@@ -397,8 +417,12 @@ class _MineBuilder:
             objects[c] = sym
 
 
-def carve_mineshaft(grid, objects, rng, w, h) -> bool:
-    """Carve one mineshaft network into a dungeon chunk.  Returns True if one was made.
+def carve_mineshaft(grid, objects, rng, w, h) -> list:
+    """Carve one mineshaft network into a dungeon chunk.
+
+    Returns the rail cells that carry a minecart (empty when no shaft was made).
+    The cart cell still holds its rail object; the game spawns the rideable
+    Minecart on it when the chunk loads.
 
     Rooted on an existing cave floor tile, so it is always connected to the rest of
     the dungeon (wood floor replaces dirt where a tunnel crosses a cave room).
@@ -408,7 +432,7 @@ def carve_mineshaft(grid, objects, rng, w, h) -> bool:
     cands = [(x, y) for y in range(5, h - 5) for x in range(5, w - 5)
              if grid[y][x] == "M" and (x, y) not in b.prot]
     if not cands:
-        return False
+        return []
     rx, ry = mrng.choice(cands)
     ax, ay = mrng.choice([(1, 0), (0, 1)])
     a = b.grow(rx, ry, ax, ay, 0, set())
@@ -417,9 +441,9 @@ def carve_mineshaft(grid, objects, rng, w, h) -> bool:
         # no room to dig along either axis from here; try the other axis once
         a = b.grow(rx, ry, ay, ax, 0, set())
         if a is None:
-            return False
+            return []
     b.furnish()
-    return True
+    return list(b.carts)
 
 
 # ===========================================================================

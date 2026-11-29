@@ -27,6 +27,25 @@ def test_structure_anchors_are_spaced(salt, radius):
         assert max(abs(a[0] - b[0]), abs(a[1] - b[1])) > radius
 
 
+def test_every_mineshaft_has_a_minecart_on_its_rails():
+    """A mineshaft leaves one rideable minecart on its main rail line by default."""
+    from dungeonscraft.world.object_registry import RAIL_SYMBOLS
+
+    shafts = carts = 0
+    for cx in range(-12, 13):
+        for cy in range(-12, 13):
+            chunk = generate_dungeon_chunk(SeededRNG(f"dungeon{cx}_{cy}"), cx, cy, world_seed=777)
+            if not chunk.cart_placements:
+                continue
+            shafts += 1
+            carts += len(chunk.cart_placements)
+            for (x, y) in chunk.cart_placements:
+                assert chunk.objects.get((x, y)) in RAIL_SYMBOLS, "cart is not on a rail"
+                assert chunk.rows[y][x] in "MNO", "cart is not on a walkable mineshaft floor"
+    assert shafts > 0
+    assert carts == shafts          # exactly one default cart per mineshaft
+
+
 def test_dungeon_torches_are_wall_mounted():
     """Torches/levers move onto an adjacent wall when one exists."""
     wall = floor = 0

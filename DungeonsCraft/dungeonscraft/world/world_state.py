@@ -86,6 +86,11 @@ class ChunkData:
     rows: list[str]
     objects: dict[tuple[int, int], str] = field(default_factory=dict)
     monster_placements: list[tuple[str, int, int]] = field(default_factory=list)
+    # Local (lx, ly) rail cells that should hold a rideable minecart when the
+    # chunk is first loaded -- currently the default cart left in a mineshaft
+    # (see worldgen/structures.carve_mineshaft).  Spawned once per chunk, the
+    # same way monster_placements is, so breaking the cart is permanent.
+    cart_placements: list[tuple[int, int]] = field(default_factory=list)
     # Torches mounted on a wall tile — kept fully separate from `objects`
     # so a wall and its torch can coexist at the same (x, y) and be
     # placed/broken independently. Free-standing torches (placed on open

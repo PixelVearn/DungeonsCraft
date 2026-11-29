@@ -615,9 +615,12 @@ def generate_dungeon_chunk(
     # mineshaft spacing hash (see _structure_slot), so two shafts never end up
     # back-to-back across a chunk border.
     mine_rng = rng.branch("mineshaft")
+    mineshaft_carts: list[tuple[int, int]] = []
     if (_structure_slot(cx, cy, world_seed, _SALT_MINESHAFT, MINE_SPACING)
             and mine_rng.chance(0.40) and len(rooms) >= 3):
-        carve_mineshaft(grid, objects, mine_rng, w, h)   # branching tunnels, rails, beams (structures.py)
+        # branching tunnels, rails, beams (structures.py); the returned cells are
+        # the shaft's default minecart(s), spawned by GamePanel when the chunk loads.
+        mineshaft_carts = carve_mineshaft(grid, objects, mine_rng, w, h)
 
     # Monsters
     monster_rng = rng.branch("monsters")
@@ -646,7 +649,7 @@ def generate_dungeon_chunk(
     # Torches/levers belong on a wall, not in the middle of the floor.
     wall_torches = _mount_wall_objects(rows, objects)
     return ChunkData(rows=rows, objects=objects, monster_placements=monsters,
-                     wall_torches=wall_torches)
+                     cart_placements=mineshaft_carts, wall_torches=wall_torches)
 
 
 # ---------------------------------------------------------------------------
