@@ -65,9 +65,12 @@ _SLOTS = {
 }
 
 # building kind -> (width, height)
+# Rooms were 4x3 inside (6x5 outside): so cramped that a table and a chair walled off half of
+# them.  7 tall is the most a slot allows (NW2 / NE1 are exactly 7 rows), 7 wide the most the
+# narrow slots allow, so every house is now at least 5x5 inside.
 _SIZES = {
-    "home": (6, 5), "home_l": (8, 5), "forge": (7, 5), "workshop": (7, 5),
-    "alchemist": (6, 5), "minehouse": (6, 5), "barracks": (8, 5), "farm": (7, 6),
+    "home": (7, 7), "home_l": (8, 7), "forge": (7, 7), "workshop": (7, 7),
+    "alchemist": (7, 7), "minehouse": (7, 7), "barracks": (8, 7), "farm": (7, 6),
 }
 
 # job-site block each profession works at, and where the farmer/others stand
@@ -504,26 +507,65 @@ def person_name(race: str, rng: SeededRNG, used: set) -> str:
 _RUG_COLORS = ("red", "blue", "green", "brown", "purple")
 
 
+def _interior_pockets(tiles: dict) -> int:
+    """How many walkable interior floor tiles of a (door-on-the-bottom) building template can NOT
+    be reached from the tile just inside its door.  0 = the whole room can be walked."""
+    w = max(x for x, _ in tiles) + 1
+    h = max(y for _, y in tiles) + 1
+
+    def free(p):
+        x, y = p
+        if not (0 < x < w - 1 and 0 < y < h - 1):
+            return False
+        g, o = tiles.get(p, (None, None))
+        return g is not None and g not in (".", "~") and (o is None or o not in SOLID_OBJECTS)
+
+    door = next((p for p, (_, o) in tiles.items() if o == DOOR and p[1] == h - 1), None)
+    if door is None or not free((door[0], door[1] - 1)):
+        return 0                                         # nothing sensible to measure
+    start = (door[0], door[1] - 1)
+    seen, todo = {start}, [start]
+    while todo:
+        x, y = todo.pop()
+        for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if n not in seen and free(n):
+                seen.add(n)
+                todo.append(n)
+    return sum(1 for x in range(1, w - 1) for y in range(1, h - 1) if free((x, y))) - len(seen)
+
+
 def decorate_template(kind: str, w: int, tiles: dict, rug_color: str) -> None:
-    """Furnish a building template in place: a rug, a table and chair(s).  Only fills free floor
-    tiles of the middle row and never touches a bed, chest, job block or the entry row, so every
-    bed stand and work stand stays reachable (stamp_village still validates that)."""
+    """Furnish a building template in place: a rug, a table and two chairs, in the middle row of
+    the room.  Only fills free floor tiles and never touches a bed, chest, job block or the
+    entry row.  Every piece is placed only if the whole room stays walkable from the door (the
+    old 4x3 rooms were sealed off by exactly this); a piece that would cut the room is dropped."""
     if kind == "farm":
         return
-    if w >= 8:
-        table_x, chairs, rug_x = 4, ((3, "right"), (5, "left")), (3, 4, 5)
-    else:
-        table_x, chairs, rug_x = 3, ((2, "right"),), (2, 3)
-    if any(tiles.get((x, 2)) != ("N", None) for x in {table_x, *[c for c, _ in chairs]}):
+    h = max(y for _, y in tiles) + 1
+    mid = h // 2                                         # table row: 2 in a 5-tall house, 3 in a 7-tall one
+    table_x = w // 2
+    chairs = ((table_x - 1, "right"), (table_x + 1, "left"))
+    rug_x = (table_x - 1, table_x, table_x + 1)
+    if any(tiles.get((x, mid)) != ("N", None) for x in {table_x, *[c for c, _ in chairs]}):
         return
     for x in rug_x:
-        for y in (2, 3):
+        for y in (mid, mid + 1):
             g, o = tiles.get((x, y), (None, None))
             if g == "N" and o is None:
                 tiles[(x, y)] = (fu.carpet_char(rug_color, "N"), None)
-    tiles[(table_x, 2)] = (tiles[(table_x, 2)][0], fu.TABLE)
-    for x, facing in chairs:
-        tiles[(x, 2)] = (tiles[(x, 2)][0], fu.CHAIR_BY_FACING[facing])
+    base = _interior_pockets(tiles)
+
+    def put(pos, obj) -> bool:
+        ground = tiles[pos][0]
+        tiles[pos] = (ground, obj)
+        if _interior_pockets(tiles) > base:              # that piece cuts part of the room off
+            tiles[pos] = (ground, None)
+            return False
+        return True
+
+    if put((table_x, mid), fu.TABLE):                    # chairs only make sense at a table
+        for x, facing in chairs:
+            put((x, mid), fu.CHAIR_BY_FACING[facing])
 
 
 def _elf_name(rng: SeededRNG, used: set) -> str:

@@ -691,12 +691,13 @@ def _stamp_castle_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInfo
     cput(24, 7, grn, fu.CHAIR_BY_FACING["left"])
     # courtyard: two barracks (4 guards), lamp posts, a few trees in the gardens
     placed = []
-    for (bx, by, ddx) in ((2, 13, 4), (22, 13, 3)):
+    bw, bh = _SIZES["barracks"]
+    for (bx, by, ddx) in ((2, 19 - bh, 4), (22, 19 - bh, 3)):   # door row 18, on the cobbles
         tiles, meta = _make_building("barracks", ddx)
-        decorate_template("barracks", 8, tiles, drng.choice(vg._RUG_COLORS))
+        decorate_template("barracks", bw, tiles, drng.choice(vg._RUG_COLORS))
         tiles = _restyle(tiles, wall=STONE_WALL, door=CASTLE_DOOR)
         cb = C(bx, by)
-        b = {"kind": "barracks", "orig": "barracks", "side": "N", "x": cb[0], "y": cb[1], "w": 8, "h": 5,
+        b = {"kind": "barracks", "orig": "barracks", "side": "N", "x": cb[0], "y": cb[1], "w": bw, "h": bh,
              "tiles": tiles, "meta": meta, "slot": ""}
         for (dx, dy), (ground, obj) in tiles.items():
             cv.put(cb[0] + dx, cb[1] + dy, ground, obj)
