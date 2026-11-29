@@ -220,6 +220,14 @@ class Player(LivingEntity):
         # regeneration; a swing in water costs double.
         self.ENERGY_SWIM_DRAIN_PER_S = 0.8      # energy lost per second spent MOVING in water
         self.ENERGY_SWIM_ATTACK_MULT = 2.0      # attack cost multiplier while swimming
+        # Placing blocks costs energy too; wall blocks (rock, stone, smooth rock, wood, obsidian)
+        # cost double.
+        self.ENERGY_PLACE_COST = 1.0
+        self.ENERGY_PLACE_WALL_MULT = 2.0
+        self.PLACE_WALL_ITEMS = frozenset({"rock", "stone", "smooth_stone", "wood_block", "obsidian"})
+        # An action (swing or placement) that drains the last of your energy is pure
+        # overexertion: it costs this many extra hunger points (20-point scale).
+        self.HUNGER_EXHAUSTED_ACTION_COST = 1
         # Sprinting burns energy too; with none left you can only walk until it refills.
         self.ENERGY_SPRINT_DRAIN_PER_S = 1.2        # sprinting on land
         self.ENERGY_SWIM_SPRINT_DRAIN_PER_S = 2.4   # sprinting while swimming (much hungrier)
@@ -818,6 +826,31 @@ class Player(LivingEntity):
         self._swim_moving = False        # valid for one tick; update() raises them again each frame
         self._sprinting = False
 
+    def place_energy_cost(self, item_name: str) -> float:
+        """Energy one placement of `item_name` costs (walls cost double)."""
+        mult = self.ENERGY_PLACE_WALL_MULT if item_name in self.PLACE_WALL_ITEMS else 1.0
+        return self.ENERGY_PLACE_COST * mult
+
+    def can_afford_energy(self, cost: float) -> bool:
+        """Enough energy for an action of `cost`? Flashes the HUD bar when not."""
+        if self._energy_exhausted or self.energy < cost:
+            self.energy_denied_t = 0.35
+            return False
+        return True
+
+    def spend_energy(self, cost: float) -> None:
+        """Pay `cost` energy (same bookkeeping as a swing: regen delay, exhaustion)."""
+        self.energy = max(0.0, self.energy - cost)
+        self._energy_delay_t = self.ENERGY_REGEN_DELAY_S
+        if self.energy < self.ENERGY_ATTACK_COST:
+            self._energy_exhausted = True
+        self._overexert_hunger()
+
+    def _overexert_hunger(self) -> None:
+        """The action that just used up the last energy burns extra hunger."""
+        if self.energy <= 0.0:
+            self.hunger = max(0, self.hunger - self.HUNGER_EXHAUSTED_ACTION_COST)
+
     def restore_energy(self) -> None:
         self.energy = float(self.max_energy)
         self._energy_exhausted = False
@@ -837,6 +870,7 @@ class Player(LivingEntity):
         self._energy_delay_t = self.ENERGY_REGEN_DELAY_S
         if self.energy < self.ENERGY_ATTACK_COST:
             self._energy_exhausted = True
+        self._overexert_hunger()
         self.attacking = True
         self.attack_weapon = self.weapon_kind
         self.attack_angle = (self.aim_angle if self.aim_angle is not None

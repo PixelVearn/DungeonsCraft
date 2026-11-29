@@ -6638,6 +6638,21 @@ class GamePanel:
         self.world.rebuild_blocked()
 
     def _place_block(self, item_name: str):
+        """Placing costs energy (walls double, see Player.place_energy_cost). Refused with the
+        energy bar flashing when too tired; the energy is only paid if the item was really
+        placed (a refused spot costs nothing)."""
+        if self.player is None:
+            return
+        cost = self.player.place_energy_cost(item_name)
+        if not self.player.can_afford_energy(cost):
+            return
+        slot = self._selected_slot
+        before = self.inv_system.slots[slot]
+        self._place_block_inner(item_name)
+        if self.inv_system.slots[slot] != before:
+            self.player.spend_energy(cost)
+
+    def _place_block_inner(self, item_name: str):
         """
         Place a block at the tile under the mouse cursor (RMB, sandbox mode).
         Requires:
