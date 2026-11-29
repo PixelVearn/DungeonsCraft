@@ -133,8 +133,13 @@ class Villager(GrudgeMixin, MeleeMonster):
     # flat "-1 per hit" with no armour on the sprite.  Trim the dict to give a guard less armour.
     GUARD_ARMOR_SET = {"helmet": "iron_helmet", "chestplate": "iron_chestplate",
                        "leggings": "iron_leggings", "boots": "iron_boots"}
-    GUARD_KNOCKBACK_MUL = 0.35     # armour + a firm stance: a touch barely moves a guard
-    GUARD_KNOCK_MAX_S = 0.04       # longest a hit can stun a guard (see apply_knockback)
+    GUARD_KNOCKBACK_MUL = 0.65     # armour + a firm stance: a guard is shoved less than a civilian,
+                                   # but the shove is now clearly visible (0.65 * 1.12 global scale *
+                                   # 4.0 strength * 0.10 s = ~0.29 tile) instead of the old
+                                   # ~0.08 tile that rounding ate completely, which read as
+                                   # "guards don't get knocked back at all"
+    GUARD_KNOCK_MAX_S = 0.10       # longest a hit can slide/stun a guard (see apply_knockback); a
+                                   # full hit is 0.12 s, so a guard gives up only a sliver of it
     LUNGE_TILES = 0.0              # villagers and guards fight on the spot: no attack lunge
     GUARD_APPROACH_MUL = 1.25      # a guard closing in on a mob moves a little quicker than on patrol
     GUARD_TARGET_GRACE_S = 1.5     # a mob that slips out of sight for a moment (corner, door, a hop
@@ -569,10 +574,10 @@ class Villager(GrudgeMixin, MeleeMonster):
     def apply_knockback(self, direction, strength: float = 4.5, time: float = 0.12):
         if self.is_guard:
             strength *= self.GUARD_KNOCKBACK_MUL     # shoved a little, never sent flying mid-fight
-            # ...and never frozen for long.  A hit used to stun a guard for the full 0.12 s while the
-            # player's sword lands every 0.25 s: the guard was shoved back ~5 px per hit, had barely
-            # 0.13 s to walk ~4 px forward again, so it stood in front of the player taking hits
-            # and never got close enough to swing.  A short stagger keeps it in the fight.
+            # ...and never frozen for long.  The old cap was 0.04 s: a full hit is 0.12 s, so a guard
+            # slid barely 1 px -- under one pixel of rect movement, i.e. it looked like NO knockback.
+            # The cap now lets the shove read (~0.29 tile) while still being shorter than a normal
+            # hit, so a guard keeps closing in and swinging instead of being shoved out of reach.
             time = min(time, self.GUARD_KNOCK_MAX_S)
         super().apply_knockback(direction, strength, time)
 
