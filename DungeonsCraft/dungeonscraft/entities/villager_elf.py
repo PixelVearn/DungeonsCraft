@@ -60,7 +60,7 @@ class VillagerElf(Villager):
     SPRITE_NAME = "elf"            # monster/elf/move/elf1-12.png, attack/elf_att_*.png, death/elf_death1-4.png
 
     # A guard fights with a dagger: quick short jabs (see Villager for the timings).
-    ATTACK_REACH_TILES = 1.2       # tiles from the body centre, the same in every direction
+    ATTACK_REACH_TILES = 1.0       # a full tile from the body centre, no further, the same in every direction
     ATTACK_ARC_DEGREES = 60.0
     GUARD_DAMAGE = 3               # a dagger jab: one hit kills a slime (3 HP), two kill an undead (5 HP)
     GUARD_ARMOR_VS_PLAYER = False  # elf guards: the armour only stops monsters (human guards: everybody)

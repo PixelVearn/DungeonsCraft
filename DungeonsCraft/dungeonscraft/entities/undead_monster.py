@@ -39,8 +39,8 @@ class Undead(MeleeMonster):
     # starts for sideways swings (a swing aimed nearest to left / right). Up/down art
     # shows its arc on frame 2, so those already line up and keep the default.
     ATTACK_HIT_START = {"left": 0.10, "right": 0.10}
-    # Its weapon is long and sweeps a wide arc: 1.3 tiles from the body centre in EVERY direction
+    # Its weapon sweeps a wide arc but only reaches 1 tile from the body centre in EVERY direction
     # (left = right = up = down), an 80 degree slice aimed straight at its target, from any angle
     # -- see melee_monster.py.
-    ATTACK_REACH_TILES = 1.3
+    ATTACK_REACH_TILES = 1.0
     ATTACK_ARC_DEGREES = 80.0

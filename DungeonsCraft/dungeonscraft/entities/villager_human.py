@@ -45,7 +45,7 @@ def _art_folder(profession: str, female: bool) -> str:
 
 class VillagerHuman(Villager):
     # ── Guards: the player's own swing, 4 damage, full armour that also works against the player ──
-    ATTACK_REACH_TILES = combat.PLAYER_ATTACK_REACH_TILES      # 1.4 tiles from the body centre
+    ATTACK_REACH_TILES = 1.0                                   # a full tile from the body centre, no further
     ATTACK_ARC_DEGREES = combat.PLAYER_ATTACK_ARC_DEGREES      # 80 degrees
     GUARD_DAMAGE = 4
     GUARD_ARMOR_VS_PLAYER = True                               # (see Villager.take_damage)
