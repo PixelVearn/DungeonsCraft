@@ -395,10 +395,10 @@ class Menu:
         return rows
 
     def _run_credits(self, overlay=False):
-        """Movie-style credits roll: the text rises from the bottom by itself, fading in and
-        out at the edges, and rests on the closing line before starting over.
-        Hold Down / Space / the mouse button to speed up, Up to slow back down, mouse wheel
-        to nudge. Esc or Back closes."""
+        """Endless credits roll: the text rises from the bottom by itself, fading in and out
+        at the edges, and the end flows straight back into the beginning with no stop and no
+        jump. Hold Down / Space / the mouse button to speed up, Up to pause, mouse wheel to
+        nudge (either way, it wraps). Esc or Back closes."""
         bg_snap = self.screen.copy() if overlay else None
         m = max(6, self.sh // 40)
         rows = self._credits_rows(max(80, int(self.sw * 0.9)))
@@ -407,13 +407,14 @@ class Menu:
         for surf, extra in rows:
             ys.append(y)
             y += (surf.get_height() + 2 if surf is not None else 0) + extra
-        last_i = max(i for i, (surf, _) in enumerate(rows) if surf is not None)
-        last_h = rows[last_i][0].get_height()
+        strip_h = y                                  # one full pass of the credits
+        # No empty stretch: the next pass follows the closing line with just the normal space
+        # between two sections, so the text never runs out.
+        loop_gap = self.font_small.get_linesize() * 2
+        period = strip_h + loop_gap                  # distance after which the roll repeats
 
         base_speed = max(26.0, self.sh * 0.07)      # px per second
         pos = 0.0               # how far the strip has risen (0 = it starts just below the view)
-        hold_t = 0.0            # rest time on the closing line
-        HOLD_S = 3.0
         FADE = max(16, self.sh // 7)
 
         while True:
@@ -450,31 +451,25 @@ class Menu:
             top = m + title.get_height() + m
             view = pygame.Rect(0, top, self.sw, max(20, r_back.top - m - top))
 
-            # where the roll stops: the closing line centred in the view
-            end_pos = view.height + ys[last_i] + last_h / 2 - view.height / 2
-            if pos >= end_pos:
-                pos = end_pos
-                hold_t += dt
-                if hold_t >= HOLD_S:                 # rest, then roll again from the start
-                    pos, hold_t = 0.0, 0.0
-            else:
-                pos += base_speed * mult * dt
-            pos = max(0.0, min(end_pos, pos - nudge))
+            pos = (pos + base_speed * mult * dt - nudge) % period     # endless: wraps around
 
             prev_clip = self.screen.get_clip()
             self.screen.set_clip(view)
-            for (surf, _), ry in zip(rows, ys):
-                if surf is None:
-                    continue
-                sy = view.bottom - pos + ry
-                if sy > view.bottom or sy + surf.get_height() < view.top:
-                    continue
-                mid = sy + surf.get_height() / 2             # fade near the top / bottom edge
-                edge = min(mid - view.top, view.bottom - mid)
-                a = int(255 * max(0.0, min(1.0, edge / FADE)))
-                if a < 255:
-                    surf = surf.copy(); surf.set_alpha(a)
-                self.screen.blit(surf, (self.sw // 2 - surf.get_width() // 2, int(sy)))
+            copies = int(view.height / period) + 2       # enough passes to cover the view
+            for c in range(-copies, 2):                  # passes above the current one too
+                for (surf, _), ry in zip(rows, ys):
+                    if surf is None:
+                        continue
+                    sy = view.bottom - pos + ry + c * period
+                    if sy > view.bottom or sy + surf.get_height() < view.top:
+                        continue
+                    mid = sy + surf.get_height() / 2         # fade near the top / bottom edge
+                    edge = min(mid - view.top, view.bottom - mid)
+                    a = int(255 * max(0.0, min(1.0, edge / FADE)))
+                    img = surf
+                    if a < 255:
+                        img = surf.copy(); img.set_alpha(a)
+                    self.screen.blit(img, (self.sw // 2 - surf.get_width() // 2, int(sy)))
             self.screen.set_clip(prev_clip)
 
             hint = self._r("hold Down: faster", self.font_small, C_DIM)
