@@ -52,6 +52,21 @@ _NEIGHBOURS = ((1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
                (1, 1, _DIAG), (1, -1, _DIAG), (-1, 1, _DIAG), (-1, -1, _DIAG))
 
 
+_BADGE_BG: dict = {}
+
+
+def _badge_bg(icon_px: int):
+    """The dark round plate behind a profession badge.  Drawn once per size and reused (it used to be
+    rebuilt for every villager on every frame)."""
+    bg = _BADGE_BG.get(icon_px)
+    if bg is None:
+        bg = pygame.Surface((icon_px + 4, icon_px + 4), pygame.SRCALPHA)
+        pygame.draw.circle(bg, (20, 16, 28, 150), (bg.get_width() // 2, bg.get_height() // 2),
+                           bg.get_width() // 2)
+        _BADGE_BG[icon_px] = bg
+    return bg
+
+
 def grid_costs(starts, blocked, w, h, max_cost, gate=None, max_nodes=1500):
     """Dijkstra over 8-way tile moves (diagonal = sqrt 2, same corner rule as
     pathfinding.astar). Returns {tile: walking cost in tiles} for every tile
@@ -2236,9 +2251,7 @@ class Villager(GrudgeMixin, MeleeMonster):
             icon = mgr.icon(prof.badge, icon_px)
             if icon is not None:
                 bob = int(math.sin(self._bob_t * 2.2) * 1.5)
-                bg = pygame.Surface((icon_px + 4, icon_px + 4), pygame.SRCALPHA)
-                pygame.draw.circle(bg, (20, 16, 28, 150), (bg.get_width() // 2, bg.get_height() // 2),
-                                   bg.get_width() // 2)
+                bg = _badge_bg(icon_px)
                 screen.blit(bg, (sx - bg.get_width() // 2, y - bg.get_height() + bob))
                 screen.blit(icon, (sx - icon_px // 2, y - icon_px - 2 + bob))
                 y -= icon_px + 6

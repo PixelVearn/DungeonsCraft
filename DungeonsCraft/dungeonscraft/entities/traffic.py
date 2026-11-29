@@ -56,6 +56,7 @@ GHOST_AFTER_S = 3.2         # held up this long (in total, see _State.frustratio
 GHOST_S = 1.0
 BFS_DEPTH = 8
 BFS_NODES = 160
+GRID_CELL_TILES = 4         # size of the per-frame lookup cells (must be > NEAR_TILES)
 
 
 def _norm(x: float, y: float):
@@ -102,6 +103,43 @@ class Traffic:
         self.pending: dict = {}        # tile -> {elf: [dir, waiting_since, last_seen]}
         self._choke_cache: dict = {}
         self._choke_t = -99.0
+        self._grid = None              # (crowd, cell_px, {cell: [(index, elf)]}) -- see begin_frame
+
+    # ── per-frame lookup of who is close ────────────────────────────────
+    def begin_frame(self, crowd, ts) -> None:
+        """Index the living villagers of `crowd` by area for this frame.  _near() and separation()
+        then only look at the villagers in the 3x3 cells around an elf instead of at EVERY monster
+        in the loaded world (that was n*n work per frame in a crowded city / castle).
+
+        It is only a shortlist: distances are still measured on the live positions, and the
+        shortlist keeps the order of `crowd`, so the answers are exactly the same as a full scan.
+        Without begin_frame() (unit tests) everything falls back to scanning `crowd`."""
+        cell = GRID_CELL_TILES * ts
+        cells: dict = {}
+        for i, n in enumerate(crowd):
+            if getattr(n, "is_villager", False) and not getattr(n, "dying", False):
+                cx, cy = n.rect.center
+                cells.setdefault((cx // cell, cy // cell), []).append((i, n))
+        self._grid = (crowd, cell, cells)
+
+    def end_frame(self) -> None:
+        self._grid = None
+
+    def _shortlist(self, crowd, cx, cy):
+        """The elves of `crowd` that can be within a few tiles of (cx, cy), in crowd order."""
+        g = self._grid
+        if g is None or g[0] is not crowd:
+            return crowd
+        _, cell, cells = g
+        gx, gy = cx // cell, cy // cell
+        found = []
+        for ax in (gx - 1, gx, gx + 1):
+            for ay in (gy - 1, gy, gy + 1):
+                lst = cells.get((ax, ay))
+                if lst:
+                    found.extend(lst)
+        found.sort(key=lambda e: e[0])
+        return [n for _, n in found]
 
     # ── small helpers ───────────────────────────────────────────────────
     @staticmethod
@@ -154,7 +192,7 @@ class Traffic:
     def _near(self, v, crowd, cx, cy, ts):
         out = []
         lim = NEAR_TILES * ts
-        for n in crowd:
+        for n in self._shortlist(crowd, cx, cy):
             if n is v or not getattr(n, "is_villager", False) or getattr(n, "dying", False):
                 continue
             ncx, ncy = n.rect.center
@@ -337,7 +375,7 @@ class Traffic:
             return (0.0, 0.0)
         cx, cy = v.rect.center
         px = py = 0.0
-        for n in crowd:
+        for n in self._shortlist(crowd, cx, cy):
             if n is v or not getattr(n, "is_villager", False) or getattr(n, "dying", False):
                 continue
             if self.ghosting(n):

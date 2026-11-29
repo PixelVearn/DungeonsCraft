@@ -14,6 +14,7 @@ import pygame
 
 from dungeonscraft.entities.asset_setter import spawn_entities_from_layout, create_player
 from dungeonscraft.core.camera import Camera
+from dungeonscraft.core.spatial import window_items
 from dungeonscraft.core.profiler import FrameProfiler, NULL_PROFILER
 from dungeonscraft.core.key_handler    import KeyHandler
 from dungeonscraft.core.input_manager  import InputManager
@@ -8619,7 +8620,8 @@ class GamePanel:
 
         active_sources: dict[tuple, tuple[float, float]] = {}
 
-        for (tx, ty), symbol in self.world.objects.items():
+        # Only the tiles near the screen are looked at (a castle holds thousands of objects).
+        for (tx, ty), symbol in window_items(self.world.objects, start_tx, end_tx, start_ty, end_ty):
             if not in_view(tx, ty):
                 continue
             is_fire = False
@@ -8643,7 +8645,7 @@ class GamePanel:
             else:
                 active_sources[(tx, ty)] = (cx, cy)
 
-        for (tx, ty), symbol in self.world.wall_torches.items():
+        for (tx, ty), symbol in window_items(self.world.wall_torches, start_tx, end_tx, start_ty, end_ty):
             if symbol != "L" or not in_view(tx, ty):
                 continue
             cx = tx * self.tile_size + half
@@ -8749,7 +8751,7 @@ class GamePanel:
     # the same value.
     MAX_LIGHT_CHECK_RADIUS_TILES = 7
 
-    def _enumerate_fire_sources(self, in_bounds) -> list[tuple[float, float, tuple[float, int]]]:
+    def _enumerate_fire_sources(self, in_bounds, window=None) -> list[tuple[float, float, tuple[float, int]]]:
         """
         Core torch/campfire/burning-furnace enumeration, factored out
         of _active_light_sources so it can be reused with a DIFFERENT
@@ -8776,7 +8778,16 @@ class GamePanel:
         half = self.tile_size // 2
         sources: list[tuple[float, float, tuple[float, int]]] = []
 
-        for (tx, ty), symbol in self.world.objects.items():
+        # `window` = (x0, x1, y0, y1) in tiles, the same area in_bounds accepts: it lets us look
+        # only at those tiles instead of every object of the loaded map (core/spatial.py).
+        if window is not None:
+            objects_here = window_items(self.world.objects, *window)
+            torches_here = window_items(self.world.wall_torches, *window)
+        else:
+            objects_here = self.world.objects.items()
+            torches_here = self.world.wall_torches.items()
+
+        for (tx, ty), symbol in objects_here:
             if not in_bounds(tx, ty):
                 continue
             kind = None
@@ -8794,7 +8805,7 @@ class GamePanel:
             cy = ty * self.tile_size + half
             sources.append((cx, cy, kind))
 
-        for (tx, ty), symbol in self.world.wall_torches.items():
+        for (tx, ty), symbol in torches_here:
             if symbol != "L" or not in_bounds(tx, ty):
                 continue
             cx = tx * self.tile_size + half
@@ -8840,7 +8851,7 @@ class GamePanel:
         def in_view(tx, ty):
             return start_tx <= tx <= end_tx and start_ty <= ty <= end_ty
 
-        sources = self._enumerate_fire_sources(in_view)
+        sources = self._enumerate_fire_sources(in_view, (start_tx, end_tx, start_ty, end_ty))
 
         # Off-hand torch — follows the PLAYER directly rather than a
         # fixed tile, so it's found via self.player.rect, not the
@@ -8888,7 +8899,7 @@ class GamePanel:
         def in_radius(tx, ty):
             return abs(tx - px_tx) <= r and abs(ty - px_ty) <= r
 
-        sources = self._enumerate_fire_sources(in_radius)
+        sources = self._enumerate_fire_sources(in_radius, (px_tx - r, px_tx + r, px_ty - r, px_ty + r))
         if self.player is not None and self.equipped.get("offhand") == "torch":
             sources.append((self.player.rect.centerx, self.player.rect.centery,
                             LightKind.TORCH))
@@ -9244,7 +9255,10 @@ class GamePanel:
         nearest_dx = 0.0    # that source's horizontal offset from the player, in px (for panning)
 
         # ── Campfires (always active once placed — no fuel/on-off state) ──
-        for (tx, ty), symbol in self.world.objects.items():
+        # Only the tiles within earshot are looked at, not every object of the loaded map.
+        _r = int(max_range_px // ts) + 2
+        _ptx, _pty = int(px // ts), int(py // ts)
+        for (tx, ty), symbol in window_items(self.world.objects, _ptx - _r, _ptx + _r, _pty - _r, _pty + _r):
             if symbol not in ("K", "Ck"):
                 continue
             cx = tx * ts + ts // 2
@@ -12910,6 +12924,19 @@ class GamePanel:
                     self._transition_cooldown = max(0, self._transition_cooldown - dt)
 
                 pathfinding.set_see_through(self.world.see_through)   # fences: see through, can't cross
+                # Performance: the rects of every living monster are gathered ONCE per frame
+                # (they are the live Rect objects, moved in place, so they stay current) instead
+                # of rebuilding the whole list for each monster -- which cost n*n work and made
+                # crowded cities / the castle crawl.  Each monster still gets "everyone but me".
+                _pool_rects = []
+                _pool_idx = {}
+                for _o in self.monsters:
+                    if not _o.is_dying():
+                        _pool_idx[id(_o)] = len(_pool_rects)
+                        _pool_rects.append(_o.rect)
+                _traffic = getattr(self.villages, "traffic", None)
+                if _traffic is not None:
+                    _traffic.begin_frame(self.monsters, self.tile_size)   # villagers indexed by area
                 for m in self.monsters:
                     if m.spawn_dry_check:
                         if getattr(m, "is_villager", False):
@@ -12928,7 +12955,9 @@ class GamePanel:
                     # halves were needed; only having one is exactly why
                     # sheep could walk straight through the player
                     # before this.
-                    other_rects = [o.rect for o in self.monsters if o is not m and not o.is_dying()]
+                    _k = _pool_idx.get(id(m))
+                    other_rects = (list(_pool_rects) if _k is None
+                                   else _pool_rects[:_k] + _pool_rects[_k + 1:])
                     other_rects.append(self.player.rect)
                     m.update(dt, self.player.rect, self.world.colliders_for_rect,
                              self.world.w, self.world.h, self.world.is_wall_tile,
@@ -12940,6 +12969,8 @@ class GamePanel:
                         m._world_px += m.pos.x - old_px
                         m._world_py += m.pos.y - old_py
 
+                if _traffic is not None:
+                    _traffic.end_frame()
                 # ── VILLAGES: residents, doors, restocks, reputation, hover ──
                 self.villages.update(dt)
 
@@ -13182,12 +13213,29 @@ class GamePanel:
                 # vector between their centers. Full overlap resolved each frame so they
                 # never stay stuck oscillating between axes.
                 # Skip pairs where either monster is in knockback — _move_and_collide handles that.
-                for i in range(len(self.monsters)):
-                    ma = self.monsters[i]
+                # Performance: only monsters in the same / a neighbouring 3-tile cell can touch, so
+                # each one is tested against those instead of against ALL later monsters (n*n pair
+                # tests in a crowded city).  Candidates are tried in the same order as before.
+                _mons = self.monsters
+                _cell = max(1, int(self.tile_size * 3))
+                _cells = {}
+                for _i, _mm in enumerate(_mons):
+                    _cx, _cy = _mm.rect.center
+                    _cells.setdefault((_cx // _cell, _cy // _cell), []).append(_i)
+                for i in range(len(_mons)):
+                    ma = _mons[i]
                     if ma.is_dying() or ma._knock_t > 0:
                         continue
-                    for j in range(i + 1, len(self.monsters)):
-                        mb = self.monsters[j]
+                    _gx, _gy = ma.rect.centerx // _cell, ma.rect.centery // _cell
+                    _near = []
+                    for _ax in (_gx - 1, _gx, _gx + 1):
+                        for _ay in (_gy - 1, _gy, _gy + 1):
+                            _lst = _cells.get((_ax, _ay))
+                            if _lst:
+                                _near.extend(_j for _j in _lst if _j > i)
+                    _near.sort()
+                    for j in _near:
+                        mb = _mons[j]
                         if mb.is_dying() or mb._knock_t > 0:
                             continue
                         # A villager that has been stuck behind another for too long may walk
@@ -13468,10 +13516,19 @@ class GamePanel:
                              self.current_depth,
                              icon_fn=self.ui.get_world_item_icon, font=self.ui.font_small,
                              base_size=max(8, int(self.tile_size * 0.45)))
+        # Performance: the loaded map is several screens big and every villager in it used to be
+        # drawn every frame (sprite, shadow, badge, ...), on screen or not.  Anything farther than a
+        # generous margin outside the screen is skipped (drawing has no side effects).  A leashed
+        # one is always drawn: its rope runs from the player to it.
+        _pad = max(256, int(self.tile_size * 5))
+        _view = pygame.Rect(int(self.camera.offset.x) - _pad, int(self.camera.offset.y) - _pad,
+                            sw + 2 * _pad, sh + 2 * _pad)
         for m in self.monsters:
-            m.draw(self.screen, self.camera.offset)
+            if _view.colliderect(m.rect) or getattr(m, "leashed", False):
+                m.draw(self.screen, self.camera.offset)
         for s in self.sheep:
-            s.draw(self.screen, self.camera.offset)
+            if _view.colliderect(s.rect) or getattr(s, "leashed", False):
+                s.draw(self.screen, self.camera.offset)
         self._draw_minecarts()
         self._draw_animal_leads()
         self._draw_player_sprite()

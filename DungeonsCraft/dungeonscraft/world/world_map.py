@@ -3,6 +3,7 @@ import re
 from bisect import bisect_right
 from contextlib import contextmanager
 import pygame
+from dungeonscraft.core.spatial import window_items
 from dungeonscraft.world.composting import COMPOSTER_SYMBOLS
 from dungeonscraft.world import furniture
 from dungeonscraft.entities.pathfinding import inflate_blocked
@@ -739,8 +740,10 @@ class WorldMap:
         end_ty   = min(self.h - 1, (oy + sh) // ts + 1)
 
         if self.objects:
-            vis = [(ty, tx, o) for (tx, ty), o in self.objects.items()
-                   if start_tx <= tx <= end_tx and start_ty <= ty <= end_ty]
+            # Only the tiles on screen are looked at: a city / castle holds thousands of objects
+            # but the screen shows a few hundred tiles (see core/spatial.py).
+            vis = [(ty, tx, o) for (tx, ty), o
+                   in window_items(self.objects, start_tx, end_tx, start_ty, end_ty)]
             vis.sort()
             for ty, tx, obj in vis:
                 if (fuse and obj in _WALL_OBJECT_SPRITE
@@ -762,8 +765,8 @@ class WorldMap:
                     screen.blit(img, (tx * ts - ox, ty * ts - oy))
 
         if self.wall_torches:
-            vis = [(ty, tx, o) for (tx, ty), o in self.wall_torches.items()
-                   if start_tx <= tx <= end_tx and start_ty <= ty <= end_ty]
+            vis = [(ty, tx, o) for (tx, ty), o
+                   in window_items(self.wall_torches, start_tx, end_tx, start_ty, end_ty)]
             vis.sort()
             for ty, tx, torch in vis:
                 frame_override = lever_frame_fn(tx, ty) if (torch == "Lv" and lever_frame_fn) else None
