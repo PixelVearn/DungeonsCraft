@@ -70,6 +70,8 @@ SHOW_ENEMY_FX = False
 # slides (can't act), then is "paralysed" (can still move, can't attack) for a moment.
 #
 # Knockback is (strength in tiles/s, duration in s): the push is strength * duration tiles.
+KNOCKBACK_SCALE = 1.12             # EVERY shove in the game (player hits, mob hits, guards, animals,
+                                   # arrows) is stretched by this.  1.0 = the numbers below as written.
 KNOCKBACK_SWING_WEIGHT = 0.65      # how much of a push follows the SWING direction (the rest is
                                    # straight away from the attacker's centre)
 MOB_KNOCKBACK = (4.0, 0.12)        # player hits a mob / animal: 0.48 tile  (was 4.5 -> 0.54)

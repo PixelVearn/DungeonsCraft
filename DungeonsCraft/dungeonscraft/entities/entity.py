@@ -16,6 +16,8 @@ import math
 
 import pygame
 
+from dungeonscraft.core import combat
+
 
 BASE_TILE_PX = 16      # the art's own tile size: tile_size == BASE_TILE_PX * scale at every display scale
 
@@ -164,7 +166,8 @@ class LivingEntity(Entity):
     ) -> None:
         if direction.length_squared() <= 0:
             return
-        self._knock_vel = direction.normalize() * (strength * self.tile_size)
+        # KNOCKBACK_SCALE is the one global "everybody shoves a little harder" knob (core/combat.py).
+        self._knock_vel = direction.normalize() * (strength * self.tile_size * combat.KNOCKBACK_SCALE)
         self._knock_t = max(self._knock_t, time)
 
     def sync_rect_from_pos(self) -> None:
