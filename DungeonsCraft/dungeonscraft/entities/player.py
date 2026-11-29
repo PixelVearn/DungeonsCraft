@@ -847,8 +847,9 @@ class Player(LivingEntity):
         self._overexert_hunger()
 
     def _overexert_hunger(self) -> None:
-        """The action that just used up the last energy burns extra hunger."""
-        if self.energy <= 0.0:
+        """The action that just left you exhausted (too little energy for another one --
+        the same point where the HUD shows 0) burns extra hunger."""
+        if self.energy < self.ENERGY_ATTACK_COST:
             self.hunger = max(0, self.hunger - self.HUNGER_EXHAUSTED_ACTION_COST)
 
     def restore_energy(self) -> None:

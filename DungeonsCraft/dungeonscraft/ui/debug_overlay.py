@@ -13,7 +13,7 @@ LEFT PANEL — system & world info
   • Seed
   • Day count and time-of-day (Minecraft-style Day N + clock/phase)
   • Entities in scene + breakdown by type
-  • Player HP / max_hp  and  speed
+  • Player HP / max_hp, hunger, energy  and  speed
   • Player state (attacking, invuln, knockback …)
   • Village reputation (standing, price effect, earned-by-source, nearby trader)
   • Autosave timer countdown
@@ -437,6 +437,10 @@ class DebugOverlay:
             head("PLAYER")
             hp_col = _GREEN if p.hp > p.max_hp * 0.5 else (_YELLOW if p.hp > 1 else _RED)
             add(f"HP      {p.hp} / {p.max_hp}", hp_col)
+            hu_col = _GREEN if p.hunger > 12 else (_YELLOW if p.hunger > p.SPRINT_MIN_HUNGER else _RED)
+            add(f"Hunger  {p.hunger} / {p.max_hunger}", hu_col)
+            en_col = _RED if p._energy_exhausted else (_YELLOW if p.energy < 3 else _CYAN)
+            add(f"Energy  {p.energy:.1f} / {p.max_energy}" + ("  EXHAUSTED" if p._energy_exhausted else ""), en_col)
             DIR_NAMES = {"right": "East", "left": "West",
                           "up": "North", "down": "South"}
             facing_name = DIR_NAMES.get(p.direction, p.direction.title())
