@@ -29,9 +29,17 @@ _CELL = [(col, row) for row in range(len(DESIGNS)) for col in range(len(COLORS))
 ALL_ITEMS = tuple(_item_name(COLORS[c], DESIGNS[r]) for (c, r) in _CELL)
 _CELL_OF_ITEM = dict(zip(ALL_ITEMS, _CELL))
 
-# Wall-mounted symbol of each flag (the key in world.wall_torches).
+# A flag can be hung facing any of 4 ways, like a chair: the way its point (the bottom of the banner)
+# aims.  "down" is the art as drawn and the default -- its symbol is the plain "Flg<n>" (so cities and
+# old saves are unchanged); the other three add a letter: "Flg<n>u" / "Flg<n>l" / "Flg<n>r".
+FACINGS = ("down", "up", "left", "right")
+_FACING_SUFFIX = {"down": "", "up": "u", "left": "l", "right": "r"}
+
+# Wall-mounted symbol of each flag as it hangs by default (facing down).
 SYMBOL_OF_ITEM = {item: f"Flg{i}" for i, item in enumerate(ALL_ITEMS)}
-ITEM_OF_SYMBOL = {v: k for k, v in SYMBOL_OF_ITEM.items()}
+# Every symbol (all 9 flags x 4 facings) -> its item / its facing.
+ITEM_OF_SYMBOL = {f"{SYMBOL_OF_ITEM[item]}{_FACING_SUFFIX[f]}": item for item in ALL_ITEMS for f in FACINGS}
+FACING_OF_SYMBOL = {f"{SYMBOL_OF_ITEM[item]}{_FACING_SUFFIX[f]}": f for item in ALL_ITEMS for f in FACINGS}
 FLAG_SYMBOLS = frozenset(ITEM_OF_SYMBOL)
 
 
@@ -43,8 +51,16 @@ def is_flag_symbol(symbol: str) -> bool:
     return symbol in ITEM_OF_SYMBOL
 
 
-def symbol_for_item(item: str) -> str | None:
-    return SYMBOL_OF_ITEM.get(item)
+def symbol_for_item(item: str, facing: str = "down") -> str | None:
+    """Wall symbol of a flag ITEM hung facing `facing` (up / down / left / right; anything else = down)."""
+    base = SYMBOL_OF_ITEM.get(item)
+    if base is None:
+        return None
+    return base + _FACING_SUFFIX.get(facing, "")
+
+
+def facing_of_symbol(symbol: str) -> str | None:
+    return FACING_OF_SYMBOL.get(symbol)
 
 
 def item_for_symbol(symbol: str) -> str | None:
@@ -101,15 +117,30 @@ def _cell(sheet, col: int, row: int):
     return surf
 
 
+def _facing_art(raw, facing: str):
+    """The flag as drawn (point down), turned so its point aims `facing`."""
+    import pygame
+    if facing == "up":
+        return pygame.transform.flip(raw, False, True)
+    if facing == "right":
+        return pygame.transform.rotate(raw, 90)       # counter-clockwise: the point goes down -> right
+    if facing == "left":
+        return pygame.transform.rotate(raw, -90)
+    return raw
+
+
 def build_object_images(project_dir, tile_px: int) -> dict:
-    """symbol -> Surface (scaled to one tile) for every wall flag."""
+    """symbol -> Surface (scaled to one tile) for every wall flag, in all 4 facings."""
     imgs: dict = {}
     try:
         import pygame
         sheet = _sheet(project_dir)
         for item, (c, r) in _CELL_OF_ITEM.items():
-            raw = _cell(sheet, c, r)
-            imgs[SYMBOL_OF_ITEM[item]] = raw if tile_px == CELL_PX else pygame.transform.scale(raw, (tile_px, tile_px))
+            base = _cell(sheet, c, r)
+            for facing in FACINGS:
+                art = _facing_art(base, facing)
+                imgs[symbol_for_item(item, facing)] = (
+                    art if tile_px == CELL_PX else pygame.transform.scale(art, (tile_px, tile_px)))
     except Exception as exc:                      # a missing sheet must never crash the game
         print(f"[flags] could not load {SHEET}: {exc}")
     return imgs

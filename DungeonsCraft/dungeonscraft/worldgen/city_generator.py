@@ -351,11 +351,14 @@ def _city_ring_and_edges(cv: _Canvas, edges: set, village: VillageData, flag=Non
     # the city's flag, on the OUTSIDE face of the wall on both sides of every gate (the torches
     # are on the inside face), so it is the first thing you see when you walk up to the city
     if flag:
-        for edge, tiles in (("W", [(1, 12), (1, 16)]), ("E", [(38, 12), (38, 16)]),
-                            ("N", [(17, 1), (21, 1)]), ("S", [(17, 28), (21, 28)])):
+        item = wf.item_for_symbol(flag)
+        # each flag faces OUT, away from the city (the way a visitor sees it), like a placed chair
+        # faces whoever is looking at it: west wall -> left, east -> right, north -> up, south -> down
+        for edge, facing, tiles in (("W", "left", [(1, 12), (1, 16)]), ("E", "right", [(38, 12), (38, 16)]),
+                                    ("N", "up", [(17, 1), (21, 1)]), ("S", "down", [(17, 28), (21, 28)])):
             if edge in edges:
                 for t in tiles:
-                    cv.flag(*t, flag)
+                    cv.flag(*t, wf.symbol_for_item(item, facing))
     village.wall_torches.update(cv.torches)
 
 

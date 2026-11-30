@@ -6790,7 +6790,10 @@ class GamePanel:
                 return
             if (tx, ty) in self.world.wall_torches:
                 return  # already has a torch/lever/sign/bell/flag here
-            self.world.wall_torches[(tx, ty)] = wall_flags.SYMBOL_OF_ITEM[item_name]
+            # Like a chair: the flag FACES the player (placed looking up at a wall it hangs down, the
+            # default; from the side it points at you). Aim with the mouse to choose the direction.
+            facing = furniture.chair_facing_for_look(self._furniture_look(ptx, pty, tx, ty))
+            self.world.wall_torches[(tx, ty)] = wall_flags.symbol_for_item(item_name, facing)
             self._remove_item_from_slot(self._selected_slot, 1)
             self.sound.play_place()
             self.player.start_placing()
