@@ -94,6 +94,9 @@ PARTICLE_COLORS: dict[str, list[tuple[int, int, int]]] = {
 from dungeonscraft.world.plants import PLANT_PARTICLE_COLORS
 PARTICLE_COLORS.update(PLANT_PARTICLE_COLORS)   # mushroom / flower petals
 
+from dungeonscraft.world import flags as _flags
+PARTICLE_COLORS.update(_flags.PARTICLE_COLORS)   # cloth scraps of a broken wall flag
+
 # Base (display_scale=1) pixel size for break-effect particles — no size
 # randomization, retro block-break particles are uniform little flecks,
 # not varied debris. Multiplied by scale in ParticleSystem. Kept as its

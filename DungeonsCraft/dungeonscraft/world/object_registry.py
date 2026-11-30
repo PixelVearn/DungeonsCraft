@@ -36,6 +36,7 @@ from pathlib import Path
 import pygame
 from dungeonscraft.world.composting import COMPOSTER_SYMBOLS, build_composter_images
 from dungeonscraft.world import furniture
+from dungeonscraft.world import flags
 
 _CELL = 16  # Tiles1 cell size
 
@@ -313,6 +314,10 @@ class ObjectRegistry:
         # Furniture (tables with their 4 autotile pieces "Tbl#l" ..., chairs, thrones): solid, see
         # blocking_objects above. Art: assets/tiles/props (see world/furniture.py).
         self.images.update(furniture.build_object_images(project_dir, tile_px))
+
+        # Wall flags (world/flags.py): wall-mounted like the bell (they live in world.wall_torches,
+        # never free-standing, not solid). Art: assets/tiles/props/Flags1.png.
+        self.images.update(flags.build_object_images(project_dir, tile_px))
 
         # Double doors: "Cd#l" / "Cd#r" (and Cdo, |, D) are the left / right leaf of two doors side by
         # side, cut from the single-door art (see world/doors.py).

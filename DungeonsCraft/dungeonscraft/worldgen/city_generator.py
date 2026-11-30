@@ -44,6 +44,7 @@ from dungeonscraft.worldgen.village_generator import (
     VillageData, VillagerSpec, IX0, IX1, IY0, IY1, WALL, DOOR, BED, CHEST, TORCH, BELL,
     _make_building, _flip, _reachable, decorate_template, human_name, house_torch_spots)
 from dungeonscraft.world import furniture as fu
+from dungeonscraft.world import flags as wf
 from dungeonscraft.world.doors import CASTLE_DOOR
 
 # ── Where do cities go? ──────────────────────────────────────────────────
@@ -71,6 +72,11 @@ class CityInfo:
     ccx: int
     ccy: int
     name: str
+    flag: str = wf.ALL_ITEMS[0]       # the city's own flag (an item name from world/flags.py)
+
+    @property
+    def flag_symbol(self) -> str:
+        return wf.SYMBOL_OF_ITEM[self.flag]
 
     @property
     def city_id(self) -> str:
@@ -141,7 +147,9 @@ class CityPlanner:
         k = (ccx, ccy)
         if k not in self._info:
             rng = self.root_rng.branch(f"city_name_{ccx}_{ccy}")
-            self._info[k] = CityInfo(ccx, ccy, rng.choice(_CITY_PRE) + rng.choice(_CITY_SUF))
+            # The flag has its OWN branch, so the city's name (above) is exactly what it always was.
+            flag = wf.flag_for_city(self.root_rng.branch(f"city_flag_{ccx}_{ccy}"))
+            self._info[k] = CityInfo(ccx, ccy, rng.choice(_CITY_PRE) + rng.choice(_CITY_SUF), flag)
         return self._info[k]
 
     def all_centers(self, radius: int):
@@ -262,6 +270,11 @@ class _Canvas:
         if self.objs.get((x, y)) in (STONE_WALL, BWALL, WALL):
             self.torches[(x, y)] = TORCH
 
+    def flag(self, x, y, symbol):
+        """Hang a city flag (wall-mounted, like a torch) -- only ever on a wall tile."""
+        if self.objs.get((x, y)) in (STONE_WALL, BWALL, WALL):
+            self.torches[(x, y)] = symbol
+
     def rows(self):
         return ["".join(r) for r in self.grid]
 
@@ -270,8 +283,9 @@ def _pave(cv: _Canvas, x0, y0, x1, y1):
     cv.fill(x0, y0, x1, y1, STREET)
 
 
-def _plaza(cv: _Canvas, village: VillageData, px: int, py: int, half_w=3, half_h=2, bell_dx=-2):
-    """Stone plaza: 4 torch pillars at its corners and the bell pillar (no campfire: this is a city)."""
+def _plaza(cv: _Canvas, village: VillageData, px: int, py: int, half_w=3, half_h=2, bell_dx=-2, flag=None):
+    """Stone plaza: 4 torch pillars at its corners, the bell pillar and (given `flag`, the city's flag
+    symbol) a flag pillar facing it across the north edge (no campfire: this is a city)."""
     _pave(cv, px - half_w, py - half_h, px + half_w, py + half_h)
     for tx, ty in ((px - half_w, py - half_h), (px + half_w, py - half_h),
                    (px - half_w, py + half_h), (px + half_w, py + half_h)):
@@ -280,11 +294,15 @@ def _plaza(cv: _Canvas, village: VillageData, px: int, py: int, half_w=3, half_h
     village.bell_tile = (px + bell_dx, py - half_h)
     cv.put(*village.bell_tile, STREET, BWALL)
     village.wall_torches[village.bell_tile] = BELL
+    if flag:
+        flag_tile = (px - bell_dx, py - half_h)         # mirrors the bell
+        cv.put(*flag_tile, STREET, BWALL)
+        village.wall_torches[flag_tile] = flag
     village.sign_tile = (px - half_w - 2, py - half_h)
     cv.put(*village.sign_tile, STREET, "Sg")
 
 
-def _city_ring_and_edges(cv: _Canvas, edges: set, village: VillageData):
+def _city_ring_and_edges(cv: _Canvas, edges: set, village: VillageData, flag=None):
     """The two-tile outer wall on the city's outer sides: gate (3 wide) where the avenue meets it,
     corner towers, torches."""
     gate_rows = range(13, 16)
@@ -330,6 +348,14 @@ def _city_ring_and_edges(cv: _Canvas, edges: set, village: VillageData):
         if edge in edges:
             for t in tiles:
                 cv.torch(*t)
+    # the city's flag, on the OUTSIDE face of the wall on both sides of every gate (the torches
+    # are on the inside face), so it is the first thing you see when you walk up to the city
+    if flag:
+        for edge, tiles in (("W", [(1, 12), (1, 16)]), ("E", [(38, 12), (38, 16)]),
+                            ("N", [(17, 1), (21, 1)]), ("S", [(17, 28), (21, 28)])):
+            if edge in edges:
+                for t in tiles:
+                    cv.flag(*t, flag)
     village.wall_torches.update(cv.torches)
 
 
@@ -414,7 +440,7 @@ def _stamp_regular_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInf
     _pave(cv, 38, 1, 38, IY1)
     _pave(cv, 1, 1, IX1, 2)
     _pave(cv, 1, 28, IX1, 28)
-    _plaza(cv, village, 19, 14)
+    _plaza(cv, village, 19, 14, flag=info.flag_symbol)
 
     brng = rng.branch("buildings")
     drng = rng.branch("decor")
@@ -455,7 +481,7 @@ def _stamp_regular_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInf
         _place_building(cv, village, b, None)
 
     # outer wall (after buildings: slots are already clamped clear of it)
-    _city_ring_and_edges(cv, edges, village)
+    _city_ring_and_edges(cv, edges, village, info.flag_symbol)
 
     # street lamps along the avenue band, never on a door path
     door_cols = {d[0] for d in village.doors}
@@ -614,7 +640,7 @@ def _stamp_castle_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInfo
     _pave(cv, 1, 28, IX1, 28)
     _pave(cv, IX0, 24, IX1, 26)              # E-W avenue (3 wide)
     _pave(cv, 18, 23, 21, IY1)               # N-S avenue to the south district
-    _plaza(cv, village, 19, 25, half_w=5, half_h=2, bell_dx=-3)
+    _plaza(cv, village, 19, 25, half_w=5, half_h=2, bell_dx=-3, flag=info.flag_symbol)
 
     # ── compound: grass courtyard, cobbles in front, the stone-floor carpet strip ──
     cfill(1, 1, 30, 19, ".")
@@ -650,6 +676,10 @@ def _stamp_castle_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInfo
         cput(x, 11, red_o, CASTLE_DOOR)     # cput() clears the tile's object, which used to erase them
     for x in (8, 13, 18, 23):
         ctorch(x, 1)
+    # the city's flag: behind the thrones, either side of the keep's main doors, and either side of the
+    # compound gate
+    for (x, y) in ((14, 1), (17, 1), (14, 11), (17, 11), (13, 20), (18, 20)):
+        cv.flag(*C(x, y), info.flag_symbol)
     for y in (4, 9):
         ctorch(5, y)
         ctorch(26, y)

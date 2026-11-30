@@ -56,6 +56,7 @@ from dungeonscraft.liquids import lava
 from dungeonscraft.liquids import swim
 from dungeonscraft.world import wheat_look
 from dungeonscraft.world import furniture
+from dungeonscraft.world import flags as wall_flags
 from dungeonscraft.world import composting
 from dungeonscraft.liquids import fragile as lava_fragile   # which objects water / lava wipe away
 from dungeonscraft.gameplay import crafting
@@ -142,6 +143,8 @@ class GamePanel:
         "bookshelf", "sugar_cane", "cobweb",
         # tables, chairs, thrones, carpets (see world/furniture.py)
         *furniture.ALL_ITEMS,
+        # wall flags: hung on walls only, taken from the cities' walls (see world/flags.py)
+        *wall_flags.ALL_ITEMS,
         # mushrooms + flowers (see plants.py)
         "mushroom_brown", "mushroom_red", "flower_dandelion",
         "flower_marigold", "flower_cornflower", "flower_poppy",
@@ -6486,6 +6489,12 @@ class GamePanel:
         if item_name == "cauldron":
             return self.world.objects.get((tx, ty)) == "K"
 
+        if item_name in wall_flags.SYMBOL_OF_ITEM:
+            # A flag is wall-mounted ONLY, exactly like the bell: a free wall tile, never open ground.
+            is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
+            return (is_natural_wall or is_placed_wall) and (tx, ty) not in self.world.wall_torches
+
         if item_name == "bell":
             # Wall-mount ONLY (same mounting slot a wall torch uses): there
             # is no free-standing bell, so anything that isn't a free wall
@@ -6771,6 +6780,21 @@ class GamePanel:
                 return
             # Not a wall tile — fall through to the normal free-standing
             # lever placement rules below (open ground, objects dict).
+
+        # Flags — wall-mounted ONLY, like the bell: same wall_torches slot,
+        # one symbol per flag (see world/flags.py), never on open ground.
+        if item_name in wall_flags.SYMBOL_OF_ITEM:
+            is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
+            if not (is_natural_wall or is_placed_wall):
+                return
+            if (tx, ty) in self.world.wall_torches:
+                return  # already has a torch/lever/sign/bell/flag here
+            self.world.wall_torches[(tx, ty)] = wall_flags.SYMBOL_OF_ITEM[item_name]
+            self._remove_item_from_slot(self._selected_slot, 1)
+            self.sound.play_place()
+            self.player.start_placing()
+            return
 
         # Bell — wall-mounted ONLY, in the same wall_torches slot a wall
         # torch uses (so it can sit on a village pillar, a house wall, a

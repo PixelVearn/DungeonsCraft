@@ -5,6 +5,7 @@ from dungeonscraft.core.fonts import legacy_font
 from dungeonscraft.liquids import lava
 from dungeonscraft.world.plants import plant_icon_for_item, PLANT_ITEM_NAMES, PLANT_ITEM_HINTS, PLANT_ITEMS
 from dungeonscraft.world import furniture
+from dungeonscraft.world import flags
 from dungeonscraft.gameplay.nomads import ITEM_NAMES as NOMAD_ITEM_NAMES, ITEM_HINTS as NOMAD_ITEM_HINTS
 
 _DEPTH_NAMES  = {0: "", 1: "Dungeon", 2: "Deep Dungeon"}
@@ -447,9 +448,11 @@ _ITEM_USE_HINT = {
 ITEM_NAMES.update(PLANT_ITEM_NAMES)
 ITEM_NAMES.update(NOMAD_ITEM_NAMES)
 ITEM_NAMES.update(furniture.ITEM_NAMES)
+ITEM_NAMES.update(flags.ITEM_NAMES)
 _ITEM_USE_HINT.update(PLANT_ITEM_HINTS)
 _ITEM_USE_HINT.update(NOMAD_ITEM_HINTS)
 _ITEM_USE_HINT.update(furniture.ITEM_HINTS)
+_ITEM_USE_HINT.update(flags.ITEM_HINTS)
 
 _EQUIP_SLOT_LABEL = {"helmet": "Head", "chestplate": "Chest",
                      "leggings": "Legs", "boots": "Feet", "offhand": "Hand"}
@@ -562,7 +565,7 @@ class UI:
 
     def _furniture_raw(self, name: str):
         """16x16 art of a furniture / carpet item (assets/tiles/props), cached; None for any other item."""
-        if name not in furniture.ALL_ITEMS:
+        if name not in furniture.ALL_ITEMS and name not in flags.SYMBOL_OF_ITEM:   # (wall flags share this cache)
             return None
         cache = getattr(self, "_furniture_raw_cache", None)
         if cache is None:
@@ -571,7 +574,8 @@ class UI:
             raw = None
             try:
                 if self._tiles_dir is not None:
-                    raw = furniture.item_icon(self._tiles_dir.parent.parent, name)
+                    root = self._tiles_dir.parent.parent
+                    raw = flags.item_icon(root, name) if name in flags.SYMBOL_OF_ITEM else furniture.item_icon(root, name)
             except Exception:
                 raw = None
             cache[name] = raw

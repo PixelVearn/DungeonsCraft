@@ -55,6 +55,7 @@ from __future__ import annotations
 
 from dungeonscraft.world.object_registry import RAIL_SYMBOLS
 from dungeonscraft.world import furniture
+from dungeonscraft.world import flags
 from dungeonscraft.world.composting import COMPOSTER_SYMBOLS
 from dungeonscraft.world.plants import PLANT_KIND_BY_SYMBOL, PLANT_HP, PLANT_DROPS
 
@@ -538,6 +539,9 @@ def break_kind_for_symbol(symbol: str, wall_material: str | None = None) -> str 
     fk = furniture.break_kind(symbol)       # tables, chairs, thrones (objects) and carpets (ground chars)
     if fk is not None:
         return fk
+    fk = flags.break_kind(symbol)           # wall flags (wall-mounted, live in wall_torches)
+    if fk is not None:
+        return fk
     if symbol in RAIL_SYMBOLS:
         return "rail"
     return None
@@ -690,4 +694,8 @@ BREAK_DROPS.update(furniture.FURNITURE_DROPS)
 MINING_TOOL_CATEGORY.update({k: "axe" for k in furniture.FURNITURE_DROPS})
 # ...except the cloth of a cloth table: it comes off by hand, like a carpet on the floor.
 MINING_TOOL_CATEGORY.pop(furniture.KIND_CLOTH_TABLE, None)
+
+# Wall flags (world/flags.py): cloth, taken down by hand in 2 hits; each colour drops itself.
+BREAKABLE_HP.update(flags.FLAG_HP)
+BREAK_DROPS.update(flags.FLAG_DROPS)
 BREAK_DROPS.update(PLANT_DROPS)
