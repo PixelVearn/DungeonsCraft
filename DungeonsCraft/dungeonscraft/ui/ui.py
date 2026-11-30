@@ -48,6 +48,8 @@ _ITEM_TILES1_CELL = {
     "book":        (14, 12),  # Book — 3 paper + 1 leather
     "bookshelf":   (12, 12),  # Bookshelf — the stronghold shelf sprite
     "fence":      (9, 11),    # Wooden fence — placeable, blocks movement but not sight
+    "stone_fence": (13, 13),  # Stone fence — same, stone; a pickaxe breaks it fastest
+    "smooth_stone_fence": (12, 13),  # Smooth stone fence — refined stone variant
     "bell":       (8, 12),    # Bell — wall-mounted alarm, rings for the village
     "cobweb":     (16, 12),   # Cobweb — placeable, slows whoever is stuck in it
     "string":     (17, 12),   # String — from cobwebs (see breakables.cobweb_drop)
@@ -282,6 +284,8 @@ ITEM_NAMES = {
     "book":        "Book",
     "bookshelf":   "Bookshelf",
     "fence":      "Fence",
+    "stone_fence": "Stone Fence",
+    "smooth_stone_fence": "Smooth Stone Fence",
     "lever":      "Lever",
     "bell":       "Bell",
     "cobweb":     "Cobweb",
@@ -396,6 +400,9 @@ _ITEM_USE_HINT = {
     "smooth_stone":   "RMB: Place",
     "obsidian":       "RMB: Place",
     "wood_block":     "RMB: Place",
+    "fence":          "RMB: Place",
+    "stone_fence":    "RMB: Place (a pickaxe breaks it fastest)",
+    "smooth_stone_fence": "RMB: Place (a pickaxe breaks it fastest)",
     "wood_floor":     "RMB: Place",
     "stone_floor":    "RMB: Place",
     "grass":          "RMB: Place",

@@ -97,7 +97,8 @@ class WorldMap:
         self._invalidate_wall_cache()
         # Wall objects are solid — "#" map tile + Wr/Ws/Ww placed objects.
         # Tc/Fu/An (Crafting Table / Furnace / Anvil) are placed stations —
-        # solid, same as a chest. F (fence) and K (campfire) are solid too.
+        # solid, same as a chest. F (wooden fence), Sf (stone fence) and
+        # Smf (smooth stone fence) and K (campfire) are solid too.
         # "Sg" (free-standing sign) is ALSO solid — a deliberate departure
         # from real Minecraft (vanilla signs have no collision at all) —
         # see game_panel.py's sign placement code for why. "Sw" (the
@@ -105,10 +106,10 @@ class WorldMap:
         # here) is intentionally absent: the wall it's mounted on is
         # already solid, same reasoning that already keeps "L" (torch)
         # and "Lv" (lever) out of this set.
-        self.blocking_objects = {"h", "Le", "T", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
         # Solid objects you can still SEE through (a fence is just bars): line of sight ignores
         # them (see pathfinding.has_line_of_sight / SEE_THROUGH); walking is still blocked.
-        self.see_through_objects = {"F"}
+        self.see_through_objects = {"F", "Sf", "Smf"}
         self.see_through: frozenset = frozenset()
         # Solid BODIES that are not tiles (right now: parked / rolling minecarts), as pixel rects in
         # the same space as the tiles. game_panel refreshes the list every frame. Because every

@@ -138,7 +138,8 @@ class GamePanel:
         "rock", "stone", "smooth_stone", "obsidian", "wood_block", "rail",
         "crafting_table", "furnace", "anvil", "chest", "torch",
         "door", "dungeon_door", "wood_floor", "stone_floor",
-        "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "lever", "campfire", "bed",
+        "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "stone_fence",
+        "smooth_stone_fence", "lever", "campfire", "bed",
         "sign", "cauldron", "composter", "lectern", "bell",
         "bookshelf", "sugar_cane", "cobweb",
         # tables, chairs, thrones, carpets (see world/furniture.py)
@@ -6392,7 +6393,8 @@ class GamePanel:
     # up in world.blocking_objects are solid, and only those are refused over an entity.
     _PLACED_SYMBOL = {
         "rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww", "crafting_table": "Tc", "furnace": "Fu",
-        "anvil": "An", "chest": "c", "torch": "L", "fence": "F", "lever": "Lv", "campfire": "K",
+        "anvil": "An", "chest": "c", "torch": "L", "fence": "F", "stone_fence": "Sf",
+        "smooth_stone_fence": "Smf", "lever": "Lv", "campfire": "K",
         "composter": "Co", "lectern": "Le", "door": "|", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
         "bookshelf": "Bk", "cobweb": "Cw0",     # (cobweb is not solid, so it never blocks placement)
         # furniture: all solid (a carpet is ground, not an object, so it is not listed)
@@ -6996,6 +6998,10 @@ class GamePanel:
                 self._placed_torch_seconds_remaining[self._wkey((tx, ty))] = secs
         elif item_name == "fence":
             self.world.objects[(tx, ty)] = "F"
+        elif item_name == "stone_fence":
+            self.world.objects[(tx, ty)] = "Sf"
+        elif item_name == "smooth_stone_fence":
+            self.world.objects[(tx, ty)] = "Smf"
         elif item_name == "lever":
             # No state of its own to initialize — a lever doesn't store
             # anything; _interact_lever (triggered on click, same as a

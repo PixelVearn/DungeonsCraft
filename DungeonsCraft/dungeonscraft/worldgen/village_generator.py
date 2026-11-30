@@ -84,7 +84,7 @@ WALL, DOOR, BED, CHEST, LECTERN, TORCH = "Ww", "|", "Bd", "c", "Le", "L"
 BELL = "Bl"       # wall-mounted bell (see object_registry.py)
 BARRACKS_SIGN = ["Barracks"]     # the only building sign a village has
 # (doors are deliberately NOT here: villagers open them, so for reachability they are floor)
-SOLID_OBJECTS = {"Ww", "Bd", "c", "Le", "T", "F", "K", "An", "Fu", "Tc", "Sg", "h", "C", "cm", "cs", "Ck", "Co",
+SOLID_OBJECTS = {"Ww", "Bd", "c", "Le", "T", "F", "Sf", "Smf", "K", "An", "Fu", "Tc", "Sg", "h", "C", "cm", "cs", "Ck", "Co",
                  "Ws", "Wm", "Bk"} | set(fu.BLOCKING_FURNITURE)
 
 # Human villages share of all villages (the rest are elf villages). See VillagePlanner.race_of.

@@ -169,7 +169,8 @@ class ObjectRegistry:
         # "L" (torch) is intentionally NOT solid — walkable, like a placed light.
         # "Lv" (lever) is intentionally NOT solid — mounted on a surface,
         # same as a torch, you walk right past it.
-        # "F" (fence) and "K" (campfire) ARE solid, matching real Minecraft.
+        # "F" (wooden fence), "Sf" (stone fence), "Smf" (smooth stone fence)
+        # and "K" (campfire) ARE solid, matching real Minecraft.
         # "Sg" (free-standing sign) IS solid — same idea as a fence post,
         # and per this game's own design choice (real Minecraft signs are
         # actually non-solid; this project deliberately diverges — see
@@ -183,7 +184,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "Le", "T", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / "DungeonsCraft_Tiles1.png"
@@ -253,6 +254,8 @@ class ObjectRegistry:
             "Sc1": from_tiles1(6, 3),   # Sugar cane, small (growing)
             "Sc2": from_tiles1(7, 3),   # Sugar cane, fully grown
             "F":  from_tiles1(9, 11),   # Fence (placeable, solid)
+            "Sf": from_tiles1(13, 13),  # Stone fence (placeable, solid)
+            "Smf": from_tiles1(12, 13), # Smooth stone fence (placeable, solid)
             "Lv": from_tiles1(10, 11),  # Lever (placeable, not solid) — static fallback;
                                         # animated frames loaded separately, see below
             "K":  from_tiles1(11, 11),  # Campfire (placeable, solid) — static fallback;

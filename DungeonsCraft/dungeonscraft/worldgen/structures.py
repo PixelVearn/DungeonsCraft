@@ -6,7 +6,8 @@ characters + an objects dict), the same way dungeon_generator.py always did
 its "special" bits.  Only existing map characters / object symbols are used:
 
     floor    M dirt, N wood, O stone          wall  # rock, S stone
-    objects  F fence, L torch, Lv lever, Cd castle door (the stronghold's inner doors), Id iron door, Wm smooth
+    objects  F wooden fence, Sf stone fence, Smf smooth stone fence, L torch,
+             Lv lever, Cd castle door (the stronghold's inner doors), Id iron door, Wm smooth
              stone, cm / cs chests (mineshaft / stronghold loot), rails r*,
              Bk bookshelf + Cw0..Cw3 cobwebs (new, drawn by world/structure_art.py)
     lava     A (the real lava tile -- vault only)
@@ -55,7 +56,7 @@ DIRS4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
 
 # Object symbols that block walking (doors are NOT here: they can be opened).
 SOLID_OBJECTS = frozenset({
-    "F", "Bk", "Wm", "Wr", "Ws", "Ww", "Wo", "c", "cm", "cs", "C", "K", "Tc",
+    "F", "Sf", "Smf", "Bk", "Wm", "Wr", "Ws", "Ww", "Wo", "c", "cm", "cs", "C", "K", "Tc",
     "Fu", "An", "Le", "Bd", "Co", "Sg", "Ck",
 })
 
@@ -899,8 +900,10 @@ def _build_plan(rng, cols, rows, sw, sh):
                     for y in list(range(ry, ry + 3)) + (list(range(ry + 5, ry + rh)) if double else []):
                         lg[y][sx] = "S"
             for (x0, front, lever_row, b1, b2) in all_cells:
-                objs[(x0, front)] = "F"
-                objs[(x0 + 2, front)] = "F"
+                # A stronghold is a stone prison: the bars beside each iron
+                # cell door are stone fences, not wooden ones.
+                objs[(x0, front)] = "Sf"
+                objs[(x0 + 2, front)] = "Sf"
                 objs[(x0 + 1, front)] = "Id"
                 objs[(x0 + 1, lever_row)] = "Lv"
                 plan.must_reach.append((x0 + 1, lever_row))
@@ -930,6 +933,18 @@ def _build_plan(rng, cols, rows, sw, sh):
             if free(far, res):
                 objs[far] = "cs"
                 plan.must_reach.append(far)
+                # A low smooth-stone rail either side of the altar chest,
+                # running along the far wall: this is the stronghold's
+                # dressed-stone chapel, so it gets the refined fence rather
+                # than the prison's rough one. The rails sit PERPENDICULAR to
+                # the chest's facing, so they never wall off the only way in.
+                if fdx != 0:                      # chest against an E/W wall
+                    rails = ((far[0], far[1] - 1), (far[0], far[1] + 1))
+                else:                             # chest against a N/S wall
+                    rails = ((far[0] - 1, far[1]), (far[0] + 1, far[1]))
+                for rail in rails:
+                    if free(rail, res):
+                        objs[rail] = "Smf"
             for tip in ((room.cx - 1, room.cy), (room.cx + 1, room.cy)):
                 if STRUCTURE_TORCHES and free(tip, res) and tip != far:
                     objs[tip] = "L"

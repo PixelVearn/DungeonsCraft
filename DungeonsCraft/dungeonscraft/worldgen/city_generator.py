@@ -689,6 +689,10 @@ def _stamp_castle_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInfo
     # throne hall: carpet strip (above), the two thrones, two long dining tables
     cput(15, 3, red_o, fu.THRONE_KING)
     cput(16, 3, red_o, fu.THRONE_QUEEN)
+    # a low smooth-stone railing either side of the throne dais (dressed
+    # stone for the royal keep, where a wooden fence would look out of place)
+    cput(14, 3, "O", "Smf")
+    cput(17, 3, "O", "Smf")
     for x in (12, 13, 14, 17, 18, 19):
         cput(x, 6, "O", fu.TABLE)
         cput(x, 5, "O", fu.CHAIR_BY_FACING["down"])

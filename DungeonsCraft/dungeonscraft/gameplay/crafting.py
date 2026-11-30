@@ -588,6 +588,18 @@ CRAFTING_RECIPES_TABLE: list[Recipe] = [
         ["wood_plank", "stick", "wood_plank"],
         ["wood_plank", "stick", "wood_plank"],
     )),
+    # Stone fences — Minecraft's wall shape (a 2x3 block of the material),
+    # 6 per craft. "rock" is this game's rough cobblestone, so the rough
+    # stone fence comes from it; smooth stone (smelted rock, the block the
+    # stone wall itself is made of) gives the refined fence.
+    Recipe("stone_fence", 6, _r(
+        ["rock", "rock", "rock"],
+        ["rock", "rock", "rock"],
+    )),
+    Recipe("smooth_stone_fence", 6, _r(
+        ["smooth_stone", "smooth_stone", "smooth_stone"],
+        ["smooth_stone", "smooth_stone", "smooth_stone"],
+    )),
     # Lever — stick on cobblestone (this game's "rock"), single column.
     Recipe("lever", 1, _r(
         ["stick"],
@@ -1042,6 +1054,8 @@ RECIPE_CATEGORY: dict[str, str] = {
     "wood_block": "building", "wood_floor": "building",
     "stone_floor": "building", "door": "building", "dungeon_door": "building",
     "fence": "building",
+    "stone_fence": "building",
+    "smooth_stone_fence": "building",
     "rail": "building",
     # ── Furniture & Utility (everything else — stations, light,
     #    storage, and decor) ──

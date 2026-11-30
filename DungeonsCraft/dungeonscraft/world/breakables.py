@@ -19,6 +19,11 @@ ParticleSystem / FireParticleSystem from particles, not from here.
 Object symbols (from object_registry / dungeon_generator):
   "T"                         — tree
   "Wr", "Ws", "Ww"            — sandbox wall objects: rock / stone / wood
+  "F", "Sf", "Smf"            — fences: wooden / stone / smooth stone.
+                                 All are pickaxe- or axe-category for the
+                                 mining speed bonus; the stone ones are
+                                 never tool-gated (a pickaxe is simply the
+                                 fast way through them).
   "#"                         — map-tile wall (rock/stone/wood depending
                                  on the local wall_type — see game_panel's
                                  _local_wall_type_at)
@@ -118,7 +123,8 @@ _LIGHT_KIND = {"L": "torch"}
 # breaking either one is identical in every other respect (same HP,
 # same drop, same text-state cleanup — see game_panel.py's
 # _hit_breakable_objects).
-_DECOR_KIND = {"Lv": "lever", "F": "fence", "K": "campfire", "Bd": "bed",
+_DECOR_KIND = {"Lv": "lever", "F": "fence", "Sf": "stone_fence",
+               "Smf": "smooth_stone_fence", "K": "campfire", "Bd": "bed",
                "Sg": "sign", "Sw": "sign",
                # Cauldron-on-campfire: breaks into the cauldron item and
                # leaves the campfire behind (see game_panel break branch).
@@ -377,6 +383,9 @@ MINING_TOOL_CATEGORY: dict[str, str] = {
     "station_table": "axe", "chest": "axe", "door": "axe",
     "fence": "axe", "lectern": "axe", "composter": "axe",
     "bookshelf": "axe",
+    # Stone fences are pickaxe territory: bare hands still work, but a
+    # pickaxe's tier multiplier is what makes them quick to take down.
+    "stone_fence": "pickaxe", "smooth_stone_fence": "pickaxe",
     # Floors / dirt-type blocks are shovel territory.
     "floor_wood": "shovel", "floor_stone": "shovel",
     "floor_grass": "shovel", "floor_sand": "shovel", "floor_dirt": "shovel",
@@ -594,6 +603,12 @@ BREAKABLE_HP: dict[str, int] = {
     "lever": 1,
     "bell": 9,    # metal: needs a pickaxe, a few hits (see _hit_breakable_objects)
     "fence": 4,
+    # Stone fences are tougher than the wooden one but NOT pickaxe-gated:
+    # any tool (or bare hands) can chip them down, a pickaxe is just much
+    # faster (8 -> wood 4, stone 2, iron 2, gold 1 swings).
+    "stone_fence": 8,
+    # Refined, denser stone: a couple of swings more for every tier.
+    "smooth_stone_fence": 12,
     "campfire": 2,
     "cauldron": 3,
     "composter": 6,
@@ -665,6 +680,8 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "lever": ("lever", 1),
     "bell": ("bell", 1),
     "fence": ("fence", 1),
+    "stone_fence": ("stone_fence", 1),
+    "smooth_stone_fence": ("smooth_stone_fence", 1),
     "campfire": ("campfire", 1),
     "cauldron": ("cauldron", 1),
     "composter": ("composter", 1),

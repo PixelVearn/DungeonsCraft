@@ -53,6 +53,8 @@ PARTICLE_COLORS: dict[str, list[tuple[int, int, int]]] = {
     "cobweb": [(236, 236, 242), (176, 178, 190)],       # silk threads
     "lever": [(120, 120, 125), (90, 60, 40)],           # stone base, wood handle
     "fence": [(150, 105, 60), (110, 75, 45)],           # plank brown, darker post
+    "stone_fence": [(118, 118, 124), (84, 84, 90)],     # rough stone grey chips
+    "smooth_stone_fence": [(150, 152, 156), (112, 114, 120)],  # pale polished stone chips
     "lectern": [(150, 105, 60), (110, 75, 45)],         # lectern: wood chips
     "table": [(165, 120, 70), (120, 80, 45)],           # furniture (world/furniture.py): wood chips
     "tablecloth_table": [(180, 60, 70), (165, 120, 70)],
