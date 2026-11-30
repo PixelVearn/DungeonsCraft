@@ -189,7 +189,10 @@
 	Stronghold or castle door closed = c10,r13
 
 	Stronghold or castle door open = c11,r13
-	
+
+	Smooth stone fence = c12,r13
+
+	Stone fence = c13,r13
 
  
 
