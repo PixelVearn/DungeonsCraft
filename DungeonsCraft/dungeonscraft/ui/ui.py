@@ -401,7 +401,7 @@ _ITEM_USE_HINT = {
     "obsidian":       "RMB: Place",
     "wood_block":     "RMB: Place",
     "fence":          "RMB: Place",
-    "stone_fence":    "RMB: Place (a pickaxe breaks it fastest)",
+    "stone_fence":    "RMB: Place (made from stone walls; a pickaxe breaks it fastest)",
     "smooth_stone_fence": "RMB: Place (a pickaxe breaks it fastest)",
     "wood_floor":     "RMB: Place",
     "stone_floor":    "RMB: Place",

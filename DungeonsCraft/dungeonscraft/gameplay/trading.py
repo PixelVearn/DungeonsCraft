@@ -177,8 +177,8 @@ PROFESSIONS: dict[str, Profession] = {
         _o(("wood", 8), (C, 1), 16, 2, 1),
         _o(("wood_plank", 24), (C, 1), 12, 2, 1),        # 1 wood = 4 planks: no longer worth 3x as much
         _o((C, 1), ("fence", 6), 8, 2, 1),
-        _o((C, 1), ("stone_fence", 6), 8, 2, 2),          # stone needs a steadier builder
-        _o((C, 2), ("smooth_stone_fence", 6), 8, 3, 3),   # dressed stone: finer work
+        _o((C, 1), ("smooth_stone_fence", 6), 8, 2, 2),   # smooth stone: one tier lighter
+        _o((C, 3), ("stone_fence", 6), 8, 4, 3),          # built from stone walls: the strongest fence
         _o((C, 1), ("door", 1), 6, 2, 1),
         _o((C, 1), ("crafting_table", 1), 4, 3, 1),
         _o(("stone", 4), (C, 1), 12, 3, 2),

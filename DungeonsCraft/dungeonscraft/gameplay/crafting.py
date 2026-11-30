@@ -589,12 +589,14 @@ CRAFTING_RECIPES_TABLE: list[Recipe] = [
         ["wood_plank", "stick", "wood_plank"],
     )),
     # Stone fences — Minecraft's wall shape (a 2x3 block of the material),
-    # 6 per craft. "rock" is this game's rough cobblestone, so the rough
-    # stone fence comes from it; smooth stone (smelted rock, the block the
-    # stone wall itself is made of) gives the refined fence.
+    # 6 per craft. The stone fence is built from STONE WALLS (the crafted
+    # "stone" block, itself 9 smooth stone) so it is exactly as tough as
+    # the wall it comes from. The smooth-stone fence uses the raw
+    # smooth-stone block: one tier lighter, but still far stronger than
+    # the wooden fence.
     Recipe("stone_fence", 6, _r(
-        ["rock", "rock", "rock"],
-        ["rock", "rock", "rock"],
+        ["stone", "stone", "stone"],
+        ["stone", "stone", "stone"],
     )),
     Recipe("smooth_stone_fence", 6, _r(
         ["smooth_stone", "smooth_stone", "smooth_stone"],

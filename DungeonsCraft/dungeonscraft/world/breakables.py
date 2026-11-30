@@ -603,11 +603,13 @@ BREAKABLE_HP: dict[str, int] = {
     "lever": 1,
     "bell": 9,    # metal: needs a pickaxe, a few hits (see _hit_breakable_objects)
     "fence": 4,
-    # Stone fences are tougher than the wooden one but NOT pickaxe-gated:
-    # any tool (or bare hands) can chip them down, a pickaxe is just much
-    # faster (8 -> wood 4, stone 2, iron 2, gold 1 swings).
-    "stone_fence": 8,
-    # Refined, denser stone: a couple of swings more for every tier.
+    # Stone fences mirror the walls they are made from: the stone fence is
+    # as tough as a STONE WALL (24 HP) and the smooth-stone fence as tough
+    # as a smooth-stone wall (12 HP) -- both far stronger than wood (4).
+    # Neither is pickaxe-gated: bare hands can still chip them down, a
+    # pickaxe is just the fast way (stone fence: bare 24, wood 12, stone 6,
+    # iron 4, gold 2 swings).
+    "stone_fence": 24,
     "smooth_stone_fence": 12,
     "campfire": 2,
     "cauldron": 3,
