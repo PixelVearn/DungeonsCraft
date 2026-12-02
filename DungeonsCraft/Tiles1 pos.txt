@@ -194,6 +194,8 @@
 
 	Stone fence = c13,r13
 
+	Cursed skull = c14,r13
+
  
 
 	empty heart (UI or player health like minecraft) = c0,r0
