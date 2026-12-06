@@ -254,9 +254,36 @@ class NetherfallMixin:
             lava.STEP = rules.OVERWORLD_LAVA_STEP
         lava.STEP = rules.NETHER_LAVA_STEP if self.current_depth == DEPTH_NETHER else rules.OVERWORLD_LAVA_STEP
         self._nf_check_gate_step(dt)
+        self._nf_tick_portal_hum(dt)
         self._nf_tick_fire_auras(dt)
         if self.current_depth == DEPTH_NETHER:
             self._nf_tick_boss(dt)
+
+    def _nf_tick_portal_hum(self, dt: float) -> None:
+        """Loop portal_hum_loop.wav quietly around the nearest open gate (fades with distance).
+
+        Only a box a little wider than the hum's max range is scanned -- a gate farther than
+        that is silent anyway -- so this stays cheap even in a 5x5-chunk viewport."""
+        ts = self.tile_size
+        px, py = self.player.rect.center
+        ptx, pty = px // ts, py // ts
+        radius = int(self.sound.PORTAL_HUM_MAX_RANGE_TILES) + 1
+        best = None
+        rows = self.world.rows
+        for ty in range(max(0, pty - radius), min(self.world.h, pty + radius + 1)):
+            row = rows[ty]
+            for tx in range(max(0, ptx - radius), min(self.world.w, ptx + radius + 1)):
+                if row[tx] != C.GATE_OPEN:
+                    continue
+                dx = (tx * ts + ts * 0.5 - px) / ts
+                dy = (ty * ts + ts * 0.5 - py) / ts
+                d = (dx * dx + dy * dy) ** 0.5
+                if best is None or d < best[0]:
+                    best = (d, dx)
+        if best is None:
+            self.sound.update_portal_ambience(dt, None)
+        else:
+            self.sound.update_portal_ambience(dt, best[0], best[1])
 
     def _nf_tick_fire_auras(self, dt: float) -> None:
         ts = self.tile_size

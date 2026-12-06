@@ -12961,6 +12961,7 @@ class GamePanel(NetherfallMixin):
             self.sound.update(dt)
             if self.paused or self.game_over:
                 self.sound.stop_minecart_ambience()
+                self.sound.stop_portal_ambience()
             if self.player is not None:
                 # Where "the ears" are, for every positional sound this frame.
                 self.sound.set_listener(self.player.rect.centerx,
@@ -13396,6 +13397,7 @@ class GamePanel(NetherfallMixin):
                         self.sound.stop_music()
                         self.sound.stop_fire_ambience()
                         self.sound.stop_lava_ambience()
+                        self.sound.stop_portal_ambience()
                         self.sound.play_gameover()
                         self._gameover_sfx_played = True
 
@@ -13466,6 +13468,7 @@ class GamePanel(NetherfallMixin):
         self.sound.stop_fire_ambience()
         self.sound.stop_lava_ambience()
         self.sound.stop_minecart_ambience()
+        self.sound.stop_portal_ambience()
         pygame.mixer.stop()   # leftover sfx channels (does not touch mixer.music)
 
         # ── Autosave on exit — always, every time ─────────────────────
@@ -13487,6 +13490,7 @@ class GamePanel(NetherfallMixin):
         click sounds use new channels, so they still work). Resume continues them."""
         try:
             self.sound.stop_minecart_ambience()      # cart rumble: gone for good, restarts if it still rolls
+            self.sound.stop_portal_ambience()        # gate hum: likewise
             pygame.mixer.pause()
         except Exception:
             pass
@@ -13532,6 +13536,7 @@ class GamePanel(NetherfallMixin):
             self.sound.stop_fire_ambience()
             self.sound.stop_lava_ambience()
             self.sound.stop_minecart_ambience()
+            self.sound.stop_portal_ambience()
             return False, "main_menu"
 
         elif action == "save":

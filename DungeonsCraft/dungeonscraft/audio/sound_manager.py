@@ -110,6 +110,16 @@ class SoundManager:
         self._cart_volume  = 0.0     # current smoothed 0.0-1.0 volume
         self._cart_pan     = 0.0     # current smoothed -1 (left) .. +1 (right)
 
+        # ── Portal hum (see update_portal_ambience) ───────────────────────────
+        # portal_hum_loop.wav already loops cleanly (it is meant to), so no seamless-loop
+        # processing is needed: it is simply looped while an open Cursed-Skull gate is near,
+        # with its volume / pan re-set every frame from the player's distance to that gate.
+        self.sfx_portal_hum = self._load_sound("sound vearn/portal_hum_loop.wav")
+        self._portal_channel = None
+        self._portal_playing = False
+        self._portal_volume  = 0.0   # current smoothed 0.0-1.0 volume
+        self._portal_pan     = 0.0   # current smoothed -1 (left) .. +1 (right)
+
         # ── Lava (see lava.py) ────────────────────────────────────────
         # Lava has no ambient loop any more: it sounds alive through random bubble pops near a
         # pool (lava_bubble_1 / lava_bubble_4 / lava_pop, one chosen at random each time) plus the one-shots made
@@ -634,6 +644,79 @@ class SoundManager:
                 pass
         self._cart_channel = None
         self._cart_playing = False
+
+    # ------------------------------------------------------------------
+    # Portal hum -- portal_hum_loop.wav, looped quietly while a Cursed-Skull gate
+    # is open near the player. Like the fire / cart loops it uses one channel whose
+    # volume and pan are re-set every frame; unlike them it is deliberately quiet
+    # (PORTAL_HUM_LEVEL) so it sits *under* the one-shot portal_open swell rather
+    # than competing with it, and fades out with distance.
+    # ------------------------------------------------------------------
+    PORTAL_HUM_FULL_VOLUME_TILES = 2.5    # this close or closer = loudest
+    PORTAL_HUM_MAX_RANGE_TILES   = 12.0   # completely inaudible past this
+    PORTAL_HUM_LEVEL             = 0.55   # the loop itself is quiet -- never the main event
+    PORTAL_HUM_SMOOTH_RATE       = 4.0    # how fast volume chases its target (per second)
+
+    def _portal_channel_alive(self) -> bool:
+        ch = self._portal_channel
+        if ch is None:
+            return False
+        try:
+            return bool(ch.get_busy()) and ch.get_sound() is self.sfx_portal_hum
+        except Exception:
+            return False
+
+    def update_portal_ambience(self, dt: float, nearest_distance_tiles: float | None,
+                               dx_tiles: float = 0.0):
+        """Call once per frame. `nearest_distance_tiles`: distance (in TILES) to the nearest
+        open gate, or None when none is open / in range. Starts the hum lazily, fades it in /
+        out with distance and pan, and stops the channel once it has faded to silence."""
+        if self.sfx_portal_hum is None:
+            return
+        if nearest_distance_tiles is None:
+            self.stop_portal_ambience()
+            return
+
+        self._portal_pan += (self._pan_from_dx(dx_tiles) - self._portal_pan) * min(1.0, 8.0 * dt)
+        target = self.PORTAL_HUM_LEVEL * self._distance_falloff(
+            nearest_distance_tiles, self.PORTAL_HUM_FULL_VOLUME_TILES,
+            self.PORTAL_HUM_MAX_RANGE_TILES)
+        if target <= 0.0:
+            self.stop_portal_ambience()              # out of earshot: silent at once
+            return
+
+        if target != self._portal_volume:
+            self._portal_volume += (target - self._portal_volume) * \
+                min(1.0, self.PORTAL_HUM_SMOOTH_RATE * dt)
+            if abs(target - self._portal_volume) < 0.003:
+                self._portal_volume = target
+
+        if self._portal_volume > 0.0 and not self._portal_channel_alive():
+            try:
+                self._portal_channel = self.sfx_portal_hum.play(loops=-1)
+            except Exception:
+                self._portal_channel = None
+            self._portal_playing = self._portal_channel is not None
+        if self._portal_channel is not None and self._portal_playing:
+            try:
+                v = self._portal_volume * self._sfx_volume
+                l, r = self._pan_gains(self._portal_pan)
+                self._portal_channel.set_volume(min(1.0, v * l), min(1.0, v * r))
+            except Exception:
+                pass
+        if self._portal_volume <= 0.0 and self._portal_playing:
+            self.stop_portal_ambience()
+
+    def stop_portal_ambience(self):
+        """Silence the gate hum at once (pause, game over, menu, gate closed)."""
+        self._portal_volume = 0.0
+        if self._portal_channel is not None and self._portal_playing:
+            try:
+                self._portal_channel.stop()
+            except Exception:
+                pass
+        self._portal_channel = None
+        self._portal_playing = False
 
     # ------------------------------------------------------------------
     # Lava sounds: random bubble pops (see play_at("lava_pop")), no ambient loop.
