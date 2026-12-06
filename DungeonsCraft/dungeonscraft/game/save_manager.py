@@ -503,6 +503,7 @@ def _serialise_game(game_panel) -> dict:
         "wx":          gp.world_state.player_wx,   # visual coords (continuous)
         "wy":          gp.world_state.player_wy,
         "depth":       gp.current_depth,
+        "netherfall":  gp.netherfall_save(),     # Vearn defeated?, visited?  (skull gates live in chunk_tile_cache)
         "hp":          gp.player.hp if gp.player else 10,
         "max_hp":      gp.player.max_hp if gp.player else 10,
         "hunger":      gp.player.hunger if gp.player else 20,
@@ -1716,6 +1717,7 @@ class SaveManager:
         gp.sheep.clear()
         gp._world_monsters.clear()
 
+        gp.netherfall_load(data.get("netherfall"))
         # ── Step 3: Navigate to saved position ──────────────────────
         gp.current_depth = depth
         gp._cx = cx

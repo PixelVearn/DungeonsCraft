@@ -97,6 +97,11 @@ from dungeonscraft.world.plants import PLANT_PARTICLE_COLORS
 PARTICLE_COLORS.update(PLANT_PARTICLE_COLORS)   # mushroom / flower petals
 
 from dungeonscraft.world import flags as _flags
+PARTICLE_COLORS.update({
+    "tree_crimson": [(92, 20, 56), (176, 40, 70)],      # crimson stem + fungus cap (Netherfall)
+    "wall_crimson": [(88, 24, 52), (140, 48, 84)],
+    "hit_magma":    [(255, 150, 40), (210, 50, 20)],     # magma slime hit
+})
 PARTICLE_COLORS.update(_flags.PARTICLE_COLORS)   # cloth scraps of a broken wall flag
 
 # Base (display_scale=1) pixel size for break-effect particles — no size

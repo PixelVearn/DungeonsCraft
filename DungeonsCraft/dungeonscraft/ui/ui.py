@@ -6,10 +6,11 @@ from dungeonscraft.liquids import lava
 from dungeonscraft.world.plants import plant_icon_for_item, PLANT_ITEM_NAMES, PLANT_ITEM_HINTS, PLANT_ITEMS
 from dungeonscraft.world import furniture
 from dungeonscraft.world import flags
+from dungeonscraft.netherfall import items as nether_items
 from dungeonscraft.gameplay.nomads import ITEM_NAMES as NOMAD_ITEM_NAMES, ITEM_HINTS as NOMAD_ITEM_HINTS
 
-_DEPTH_NAMES  = {0: "", 1: "Dungeon", 2: "Deep Dungeon"}
-_DEPTH_COLORS = {1: (200, 160, 100), 2: (140, 120, 200)}
+_DEPTH_NAMES  = {0: "", 1: "Dungeon", 2: "Deep Dungeon", 4: "Netherfall"}
+_DEPTH_COLORS = {1: (200, 160, 100), 2: (140, 120, 200), 4: (230, 80, 60)}
 
 # ── Inventory layout constants ────────────────────────────────────────────────
 HOTBAR_SLOTS = 9
@@ -456,6 +457,8 @@ ITEM_NAMES.update(PLANT_ITEM_NAMES)
 ITEM_NAMES.update(NOMAD_ITEM_NAMES)
 ITEM_NAMES.update(furniture.ITEM_NAMES)
 ITEM_NAMES.update(flags.ITEM_NAMES)
+ITEM_NAMES.update(nether_items.ITEM_NAMES)
+_ITEM_USE_HINT.update(nether_items.ITEM_HINTS)
 _ITEM_USE_HINT.update(PLANT_ITEM_HINTS)
 _ITEM_USE_HINT.update(NOMAD_ITEM_HINTS)
 _ITEM_USE_HINT.update(furniture.ITEM_HINTS)
@@ -572,7 +575,8 @@ class UI:
 
     def _furniture_raw(self, name: str):
         """16x16 art of a furniture / carpet item (assets/tiles/props), cached; None for any other item."""
-        if name not in furniture.ALL_ITEMS and name not in flags.SYMBOL_OF_ITEM:   # (wall flags share this cache)
+        if name not in furniture.ALL_ITEMS and name not in flags.SYMBOL_OF_ITEM \
+                and name not in nether_items.NETHER_ITEMS:   # (wall flags + Netherfall items share this cache)
             return None
         cache = getattr(self, "_furniture_raw_cache", None)
         if cache is None:
@@ -582,7 +586,10 @@ class UI:
             try:
                 if self._tiles_dir is not None:
                     root = self._tiles_dir.parent.parent
-                    raw = flags.item_icon(root, name) if name in flags.SYMBOL_OF_ITEM else furniture.item_icon(root, name)
+                    if name in nether_items.NETHER_ITEMS:
+                        raw = nether_items.item_icon(root, name)
+                    else:
+                        raw = flags.item_icon(root, name) if name in flags.SYMBOL_OF_ITEM else furniture.item_icon(root, name)
             except Exception:
                 raw = None
             cache[name] = raw

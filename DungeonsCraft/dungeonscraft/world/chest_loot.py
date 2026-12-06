@@ -56,7 +56,21 @@ _LOOT_TABLE_STRONGHOLD: list = [
     ("potion",       15, 2, 4),
 ]
 
+SKULLS_PER_STRONGHOLD_CHEST = (2, 4)
+
+# Netherfall fortress chests: nether-flavoured haul, and NO cursed skulls.
+_LOOT_TABLE_FORTRESS: list = [
+    ("gold_ingot",    24, 1, 4),
+    ("coin",          22, 6, 18),
+    ("raw_gold",      14, 1, 3),
+    ("iron_ingot",    14, 1, 3),
+    ("potion",        14, 1, 3),
+    ("iron_sword",     6, 1, 1),
+    ("coal",          10, 2, 6),
+]
+
 _TABLES: dict[str, list] = {
+    "fortress":   _LOOT_TABLE_FORTRESS,
     "house":      _LOOT_TABLE_HOUSE,
     "mineshaft":  _LOOT_TABLE_MINESHAFT,
     "stronghold": _LOOT_TABLE_STRONGHOLD,
@@ -65,6 +79,7 @@ _TABLES: dict[str, list] = {
 # Stronghold chests feel like a genuine haul, not just "one better item" —
 # a couple more stacks than the other two tables.
 _NUM_STACKS_RANGE: dict[str, tuple] = {
+    "fortress":   (4, 6),
     "house":      (3, 5),
     "mineshaft":  (3, 5),
     "stronghold": (4, 7),
@@ -127,5 +142,12 @@ def generate_chest_loot(cx: int, cy: int, depth: int = 0,
         pos = rng.choice(empty)
         chosen_positions.add(pos)
         slots[pos] = (name, count)
+
+    # Cursed Skulls (the keys to Netherfall) are NOT craftable -- they come from stronghold chests only,
+    # and every stronghold chest holds some (the skull gate needs 12 in all).
+    if loot_kind == "stronghold":
+        empty = [i for i in range(CHEST_SIZE) if i not in chosen_positions]
+        if empty:
+            slots[rng.choice(empty)] = ("cursed_skull", rng.randint(*SKULLS_PER_STRONGHOLD_CHEST))
 
     return slots

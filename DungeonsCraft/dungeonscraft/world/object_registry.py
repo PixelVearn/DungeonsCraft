@@ -158,7 +158,7 @@ RAIL_SYMBOLS: set[str] = {
 
 
 class ObjectRegistry:
-    def __init__(self, project_dir: Path, display_scale: int):
+    def __init__(self, project_dir: Path, display_scale: int, sheet_name: str = "DungeonsCraft_Tiles1.png"):
         self.display_scale = display_scale
         tiles_dir = project_dir / "assets" / "tiles"
 
@@ -184,10 +184,12 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "Le", "T", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
 
         # Load Tiles1 spritesheet — the single source for every object now
-        tiles1_path = tiles_dir / "DungeonsCraft_Tiles1.png"
+        tiles1_path = tiles_dir / sheet_name
+        if not tiles1_path.exists():
+            tiles1_path = tiles_dir / "DungeonsCraft_Tiles1.png"
         try:
             tiles1 = pygame.image.load(str(tiles1_path)).convert_alpha()
         except Exception:
@@ -202,6 +204,15 @@ class ObjectRegistry:
 
         house = from_tiles1(12, 6)
         tree  = from_tiles1(13, 6)
+
+        # Netherfall's crimson wood: "Tn" = a crimson tree, "Wn" = a crimson wall.  Both are always
+        # cut from the recoloured Netherfall sheet, so a crimson wall you carry home keeps its colour.
+        def from_nether(col, row):
+            try:
+                nsheet = pygame.image.load(str(tiles_dir / "netherfall" / "DungeonsCraft_Tiles_Nether.png")).convert_alpha()
+                return _crop_tile(nsheet, col, row, tile_px)
+            except Exception:
+                return from_tiles1(col, row)
         lectern = from_tiles1(10, 6)
 
         # ── Wall objects (sandbox-ready) ──
@@ -219,6 +230,8 @@ class ObjectRegistry:
             "p": from_tiles1(16, 10),   # red potion (pickup)
             "h": house,
             "T": tree,
+            "Tn": from_nether(13, 6),   # crimson tree (Netherfall)
+            "Wn": from_nether(8, 7),    # crimson wall (made of crimson planks)
             "Le": lectern,
             "c": from_tiles1(7, 11),    # chest (closed) — house loot
             "C": from_tiles1(8, 11),    # chest (open) — universal open sprite for all chest kinds

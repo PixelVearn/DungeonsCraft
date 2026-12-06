@@ -47,8 +47,10 @@ from dungeonscraft.ui.ui import UI, CRAFT_TABLE_SIZE, CRAFT_ANVIL_SIZE, ITEM_NAM
 from dungeonscraft.world.world_map import WorldMap
 from dungeonscraft.world import doors as door_symbols
 from dungeonscraft.world.world_state import (WorldState, CHUNK_W, CHUNK_H,
-                         DEPTH_OVERWORLD, DEPTH_DUNGEON, DEPTH_DEEP,
+                         DEPTH_OVERWORLD, DEPTH_DUNGEON, DEPTH_DEEP, DEPTH_NETHER,
                          wall_type_for_depth)
+from dungeonscraft.netherfall.dimension import NetherfallMixin   # Netherfall: second dimension, Vearn, skull gate
+from dungeonscraft.netherfall import constants as NF
 from dungeonscraft.worldgen.seed_generator import SeededRNG
 from dungeonscraft.gameplay import anvil_repair
 from dungeonscraft.liquids import water
@@ -123,7 +125,7 @@ LOAD_RADIUS = 1   # gives 3×3 chunks
 # Transition uses tile-based check — no margin constant needed
 
 
-class GamePanel:
+class GamePanel(NetherfallMixin):
     profiler = NULL_PROFILER      # a real FrameProfiler is created in __init__
 
     # Every item name that can be placed into the world via RMB (sandbox
@@ -135,7 +137,7 @@ class GamePanel:
     # NOTE: "wood" (the log item) is deliberately NOT placeable -- it used to
     # spawn a tree. Trees are grown from "sapling" only.
     PLACEABLE_ITEMS = frozenset((
-        "rock", "stone", "smooth_stone", "obsidian", "wood_block", "rail",
+        "rock", "stone", "smooth_stone", "obsidian", "wood_block", "crimson_wall", "rail",
         "crafting_table", "furnace", "anvil", "chest", "torch",
         "door", "dungeon_door", "wood_floor", "stone_floor",
         "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "stone_fence",
@@ -209,6 +211,7 @@ class GamePanel:
 
         self.tileset = TileSet(project_dir / "assets" / "tiles", self.display_scale)
         self.object_registry = ObjectRegistry(project_dir, self.display_scale)
+        self._nf_init()      # Netherfall state (see netherfall/dimension.py)
 
         self.seed_manager = SeedManager(project_dir)
         self.seed_manager.load_or_create_seed()
@@ -1307,6 +1310,8 @@ class GamePanel:
         #    input_manager just re-reads the same settings/bindings) ──
         self.tileset = TileSet(self.project_dir / "assets" / "tiles", new_scale)
         self.object_registry = ObjectRegistry(self.project_dir, new_scale)
+        self.display_scale = new_scale
+        self._nf_reset_art()      # rebuild the Netherfall art at the new scale if we are in it
         self.particles = ParticleSystem(scale=new_scale)
         self.fire_particles = FireParticleSystem(scale=new_scale)
         self.lighting.prewarm(self.tile_size)
@@ -1390,6 +1395,7 @@ class GamePanel:
         self._spawned_chunks.clear()
         self._spawned_chunks_d1.clear()
         self._spawned_chunks_d2.clear()
+        self._nf_reset_for_new_world()
         self.monsters.clear()
         self.sheep.clear()
         self._monster_drop_done.clear()
@@ -2819,7 +2825,7 @@ class GamePanel:
         """
         if self.player is None or self.world is None:
             return
-        if self.current_depth not in (DEPTH_OVERWORLD, DEPTH_DUNGEON, DEPTH_DEEP):
+        if self.current_depth not in (DEPTH_OVERWORLD, DEPTH_DUNGEON, DEPTH_DEEP, DEPTH_NETHER):
             return
 
         r  = self._viewport_r
@@ -2866,7 +2872,7 @@ class GamePanel:
         """
         if self.player is None:
             return
-        if self.current_depth not in (DEPTH_OVERWORLD, DEPTH_DUNGEON, DEPTH_DEEP):
+        if self.current_depth not in (DEPTH_OVERWORLD, DEPTH_DUNGEON, DEPTH_DEEP, DEPTH_NETHER):
             return
         if self._transition_cooldown > 0:
             return
@@ -3227,6 +3233,7 @@ class GamePanel:
 
     def _build_world(self, rows, objects, monster_placements,
                      player_spawn, spawn_tile=None, wall_torches=None):
+        self._apply_dimension_art()      # Netherfall uses its own recoloured tile / object sheets
         cleaned_rows, spawn_pos, monsters, objs = spawn_entities_from_layout(
             project_dir=self.project_dir,
             rows=rows,
@@ -3841,7 +3848,7 @@ class GamePanel:
                 if cache_key in self._chest_inv_cache:
                     contents = self._chest_inv_cache.pop(cache_key)
                 else:
-                    contents = self._fresh_chest_loot((tx, ty), self._CHEST_LOOT_KIND.get(symbol, "house"))
+                    contents = self._fresh_chest_loot((tx, ty), self._chest_loot_kind(symbol))
                 for item in contents:
                     if item:
                         wear = item[2] if len(item) > 2 else None
@@ -3898,7 +3905,7 @@ class GamePanel:
                     # exists — hence save=False here specifically.
                     self._close_sign_editor(save=False)
             item_name, item_count = BREAK_DROPS[kind]
-            if kind == "tree":
+            if kind in ("tree", "tree_crimson"):
                 # Trees drop a random amount of wood (1-3), not always
                 # exactly the fixed count BREAK_DROPS holds — same
                 # reasoning as the sapling drop just below: BREAK_DROPS
@@ -5283,6 +5290,8 @@ class GamePanel:
         (till grass/dirt into a road — a tool action that doesn't
         consume anything, unlike everything else in this function).
         """
+        if self._nf_try_skull_interact():       # Cursed Skulls <-> skull-gate frames (works empty-handed too)
+            return
         if self._selected_slot >= len(self._slots):
             return
         slot = self._slots[self._selected_slot]
@@ -5523,6 +5532,9 @@ class GamePanel:
     def _pour_water(self):
         """RMB with a water bucket on a hole (dry or already flooded): the hole
         becomes a permanent water source, and the empty bucket comes back."""
+        if self._nf_in_nether():                # Minecraft rule: water can't be placed in the Nether
+            self._nf_evaporate_water()
+            return
         tile = self._reachable_tile_under_mouse()
         if tile is None:
             return
@@ -6001,7 +6013,7 @@ class GamePanel:
         debug = getattr(self, "debug", None)
         if debug is not None and getattr(debug, "full_bright", False):
             return 0.0
-        return DayNightClock.night_alpha(playtime, is_underground=is_underground)
+        return self._nf_night_alpha_cap(DayNightClock.night_alpha(playtime, is_underground=is_underground))
 
     def _night_vision_light(self) -> list:
         """Night Vision's glow: one small light centred on the local
@@ -6714,6 +6726,10 @@ class GamePanel:
 
         if tx < 0 or ty < 0 or ty >= self.world.h or tx >= self.world.w:
             return
+        if self._nf_blocks_placement(item_name):      # no beds / crops in Netherfall
+            return
+        if self.world.rows[ty][tx] in NF.GATE_CHARS:  # the skull gate's floor tiles are fixed
+            return
 
         # Tables, chairs, thrones and carpets (world/furniture.py).
         if item_name in furniture.ALL_ITEMS:
@@ -6956,8 +6972,9 @@ class GamePanel:
         if self._entity_blocks_placement(tx, ty, item_name):
             return  # something is standing there: a solid block can't be placed inside it
 
-        if item_name in ("rock", "stone", "smooth_stone", "obsidian", "wood_block"):
-            wall_symbol = {"rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww"}[item_name]
+        if item_name in ("rock", "stone", "smooth_stone", "obsidian", "wood_block", "crimson_wall"):
+            wall_symbol = {"rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww",
+                           "crimson_wall": "Wn"}[item_name]
             self.world.objects[(tx, ty)] = wall_symbol
             # Walls sit on a dirt base, not grass — match what breaking leaves behind.
             if self.world.rows[ty][tx] == ".":
@@ -7102,6 +7119,13 @@ class GamePanel:
     # Which loot table each closed-chest symbol variant should roll from.
     _CHEST_LOOT_KIND = {"c": "house", "cm": "mineshaft", "cs": "stronghold"}
 
+    def _chest_loot_kind(self, symbol: str) -> str:
+        """Loot table of a chest symbol.  A stronghold-style chest inside a Netherfall FORTRESS rolls the
+        fortress table (gold, coins, potions -- and no Cursed Skulls: those come from strongholds only)."""
+        if symbol == "cs" and self.current_depth == DEPTH_NETHER:
+            return "fortress"
+        return self._CHEST_LOOT_KIND.get(symbol, "house")
+
     def _chest_key(self, tile: tuple[int, int]) -> tuple:
         """Stable cache key of the chest at LOCAL viewport `tile`: ("chest_inv", wx, wy, depth).
 
@@ -7210,7 +7234,7 @@ class GamePanel:
             self._chest_slots = list(self._chest_inv_cache[cache_key])
         else:
             self._chest_slots = self._fresh_chest_loot(
-                tile, self._CHEST_LOOT_KIND.get(original_symbol, "house"))
+                tile, self._chest_loot_kind(original_symbol))
 
         self.chest_open = True
         self._close_inventory()   # returns craft-grid items / held drag first
@@ -8935,6 +8959,7 @@ class GamePanel:
             sources.append((self.player.rect.centerx, self.player.rect.centery,
                             LightKind.TORCH))
 
+        sources.extend(self._nf_light_sources(start_tx, end_tx, start_ty, end_ty))   # skull gates, Vearn
         return sources
 
     def _is_position_lit(self, px: float, py: float) -> bool:
@@ -9142,6 +9167,8 @@ class GamePanel:
         px, py = self.player.rect.center
         # Weighted by repetition.
         monster_types = ["slime", "slime", "undead", "undead"]
+        if self.current_depth == DEPTH_NETHER:
+            monster_types = ["magma_slime", "magma_slime", "undead"]
         # Undead are night creatures: on the overworld they never spawn
         # while it's day (or dawn/dusk). Underground is_night() is always
         # True, so dungeons keep spawning them at any time.
@@ -13100,6 +13127,7 @@ class GamePanel:
                 self._tick_fire_ambience(dt)
                 self._tick_monster_spawning(dt)
                 self._tick_sheep_spawning(dt)
+                self._nf_tick(dt)               # Netherfall: gate, Vearn, music, fire auras
 
                 # Update player world-px by delta each frame
                 if hasattr(self.player, '_world_px'):
@@ -13219,8 +13247,11 @@ class GamePanel:
                         # exactly the reported bug: any single armor piece
                         # worth >= this hit's own 1-point size reduced it
                         # straight to zero, making the player immune).
-                        dmg = crafting.apply_armor_reduction(self.MONSTER_TOUCH_DAMAGE, self.equipped)
+                        _touch = getattr(m, "TOUCH_DAMAGE", self.MONSTER_TOUCH_DAMAGE)   # magma slime hits harder
+                        dmg = crafting.apply_armor_reduction(_touch, self.equipped)
                         if self.player.take_damage(dmg, attacker=m):
+                            if getattr(m, "IGNITE_SECONDS", 0) and self._effects.get("fire", 0.0) <= 0.0:
+                                self.player.burn_t = max(getattr(self.player, "burn_t", 0.0), m.IGNITE_SECONDS)
                             # Same raw (pre-reduction) value the reduction
                             # above used — see _consume_armor_durability's
                             # own docstring for why it needs the raw hit
@@ -13581,6 +13612,7 @@ class GamePanel:
         self.water.draw_flow(self.screen, self.camera.offset, self.tile_size, self.world, self.tileset)
         self.lava.draw(self.screen, self.camera.offset, self.tile_size, self.world, self.tileset)
         self.water.draw_fx(self.screen, self.camera.offset, self.tile_size)
+        self._nf_draw_world_fx()        # open skull gates (animated) + Vearn's ground telegraphs
         self.profiler.mark("world")
         self.item_drops.draw(self.screen, int(self.camera.offset.x), int(self.camera.offset.y),
                              self.current_depth,
@@ -13599,6 +13631,7 @@ class GamePanel:
         for s in self.sheep:
             if _view.colliderect(s.rect) or getattr(s, "leashed", False):
                 s.draw(self.screen, self.camera.offset)
+        self._nf_draw_air_fx()          # Vearn's orbs, pillars, shockwave
         self._draw_minecarts()
         self._draw_animal_leads()
         self._draw_player_sprite()
@@ -13742,6 +13775,8 @@ class GamePanel:
             pygame.draw.rect(box, (90, 200, 120, 255), box.get_rect(), 2, border_radius=6)
             self.screen.blit(box, (box_x, box_y))
             self.screen.blit(txt_surf, (box_x + pad_x, box_y + pad_y))
+
+        self._nf_draw_hud()             # Vearn's boss bar -- on top of the lighting pass and the HUD
 
         # Draw custom cursor last so it's always on top of everything
         if hasattr(self, 'input_manager'):

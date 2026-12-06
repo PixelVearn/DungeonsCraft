@@ -196,10 +196,11 @@ class SoundManager:
     # (capitals and parentheses included -- Linux / macOS are case-sensitive).
     OVERWORLD_MUSIC = "Voxel_Horizon.wav"
     CAVE_MUSIC      = "Dungeon.wav"
+    NETHER_MUSIC    = "Obsidian_Sanctum_of_Vearn.wav"    # Netherfall (the whole dimension)
     MENU_MUSIC      = "Crystalline_Echoes_(Prelude).ogg"
 
     def _music_path(self, zone: str) -> Path:
-        name = self.OVERWORLD_MUSIC if zone == "overworld" else self.CAVE_MUSIC
+        name = {"overworld": self.OVERWORLD_MUSIC, "nether": self.NETHER_MUSIC}.get(zone, self.CAVE_MUSIC)
         return self.sound_dir / name
 
     def _start_music(self, zone: str):
@@ -254,6 +255,37 @@ class SoundManager:
             return                      # already playing the right track
         self._current_zone = "cave"
         self._start_music("cave")
+
+    def play_nether_music(self):
+        """Switch to the Netherfall track (Obsidian Sanctum of Vearn) immediately."""
+        if self._current_zone == "nether" and pygame.mixer.music.get_busy():
+            return
+        self._current_zone = "nether"
+        self._start_music("nether")
+
+    def play_vearn(self, name: str, x_px: float | None = None, y_px: float | None = None,
+                   volume: float = 1.0):
+        """One-shot from assets/sound/sound vearn/<name>.wav (Vearn's spells, the skull gate ...).
+        With a position the sound is spatial (quieter / panned with distance), without it is flat."""
+        cache = self.__dict__.setdefault("_vearn_sfx", {})
+        snd = cache.get(name)
+        if snd is None and name not in cache:
+            snd = cache[name] = self._load_sound(f"sound vearn/{name}.wav")
+        if snd is None:
+            return
+        if x_px is None:
+            vol, pan = 1.0, 0.0
+        else:
+            dx, dy = self._offset_tiles(x_px, y_px)
+            vol = self._distance_falloff((dx * dx + dy * dy) ** 0.5, 6.0, 20.0)
+            pan = self._pan_from_dx(dx)
+        if vol <= 0.0:
+            return
+        try:
+            snd.set_volume(max(0.0, min(1.0, volume * vol)))
+            snd.play()
+        except Exception:
+            pass
 
     def set_music_volume(self, v: float):
         self._music_volume = max(0.0, min(1.0, v))

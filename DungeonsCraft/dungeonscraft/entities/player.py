@@ -228,7 +228,7 @@ class Player(LivingEntity):
         # cost double.
         self.ENERGY_PLACE_COST = 1.0
         self.ENERGY_PLACE_WALL_MULT = 2.0
-        self.PLACE_WALL_ITEMS = frozenset({"rock", "stone", "smooth_stone", "wood_block", "obsidian"})
+        self.PLACE_WALL_ITEMS = frozenset({"rock", "stone", "smooth_stone", "wood_block", "obsidian", "crimson_wall"})
         # An action (swing or placement) that drains the last of your energy is pure
         # overexertion: it costs this many extra hunger points (20-point scale).
         self.HUNGER_EXHAUSTED_ACTION_COST = 1

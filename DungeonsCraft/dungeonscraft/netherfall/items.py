@@ -1,0 +1,33 @@
+"""Netherfall items: names, hints and the icon loader (icons are plain PNGs in assets/tiles/netherfall/items/)."""
+from __future__ import annotations
+from pathlib import Path
+
+import pygame
+
+ITEM_NAMES = {
+    "cursed_skull":  "Cursed Skull",
+    "crimson_stem":  "Crimson Stem",
+    "crimson_plank": "Crimson Plank",
+    "crimson_wall":  "Crimson Wall",
+}
+ITEM_HINTS = {
+    "cursed_skull":  "RMB on a skull-gate frame: seat it (RMB again to take it back)",
+    "crimson_stem":  "Crimson wood from Netherfall: craft into planks",
+    "crimson_plank": "Crimson wood: craft 9 into walls",
+    "crimson_wall":  "RMB: Place",
+}
+NETHER_ITEMS = frozenset(ITEM_NAMES)
+_cache: dict = {}
+
+
+def item_icon(project_dir: Path, name: str) -> pygame.Surface | None:
+    """16x16 icon of a Netherfall item, or None if `name` isn't one."""
+    if name not in NETHER_ITEMS:
+        return None
+    if name not in _cache:
+        try:
+            _cache[name] = pygame.image.load(
+                str(Path(project_dir) / "assets" / "tiles" / "netherfall" / "items" / f"{name}.png")).convert_alpha()
+        except Exception:
+            _cache[name] = None
+    return _cache[name]

@@ -51,7 +51,9 @@ from collections import deque
 
 from dungeonscraft.world.doors import CASTLE_DOOR
 
-WALK = "MNO"                         # walkable floor characters
+# walkable floor characters.  The last three are the (unbreakable, walkable) frame / core tiles of the
+# Cursed-Skull gate that a "portal stronghold" keeps in its vault (see netherfall/skull_gate.py).
+WALK = "MNO\u03a9\u03a8\u039e"
 DIRS4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
 
 # Object symbols that block walking (doors are NOT here: they can be opened).
@@ -581,10 +583,11 @@ def _door_leaks(plan) -> bool:
     return False
 
 
-def _build_plan(rng, cols, rows, sw, sh):
+def _build_plan(rng, cols, rows, sw, sh, portal=None):
     fw = 2 + cols * sw + STREET * (cols - 1)
     fh = 2 + rows * sh + STREET * (rows - 1)
     plan = _Plan(fw, fh)
+    plan.portal = portal         # None, or {"filled": [frame offsets that already hold a skull]}
     lg, objs = plan.lg, plan.objs
 
     def slot_xy(c, r):
@@ -949,6 +952,16 @@ def _build_plan(rng, cols, rows, sw, sh):
                 if STRUCTURE_TORCHES and free(tip, res) and tip != far:
                     objs[tip] = "L"
 
+        elif k == "vault" and plan.portal is not None:
+            # PORTAL STRONGHOLD: the vault holds the Cursed-Skull gate instead of the lava-moat chest.
+            from dungeonscraft.netherfall.skull_gate import stamp_gate
+            cx, cy = room.cx, room.cy
+            stamp_gate(lg, cx, cy, filled=plan.portal.get("filled", ()))
+            plan.must_reach.append((cx, cy))
+            for (tx_, ty_) in ((cx - 3, cy - 3), (cx + 3, cy - 3), (cx - 3, cy + 3), (cx + 3, cy + 3)):
+                if 0 <= tx_ < plan.fw and 0 <= ty_ < plan.fh and lg[ty_][tx_] == "O" and (tx_, ty_) not in objs:
+                    objs[(tx_, ty_)] = "L" if STRUCTURE_TORCHES else "Wm"
+
         elif k == "vault":
             cx, cy = room.cx, room.cy
             p = room.ports[0] if room.ports else (rx, cy)
@@ -991,7 +1004,7 @@ _STRONGHOLD_SIZES = [(3, 2, 9, 10), (3, 2, 8, 9), (2, 2, 12, 10),
                      (2, 2, 10, 9), (2, 2, 9, 8), (2, 2, 8, 7)]
 
 
-def carve_stronghold(grid, objects, rng, w, h, monsters, chance=0.28) -> bool:
+def carve_stronghold(grid, objects, rng, w, h, monsters, chance=0.28, portal=None) -> bool:
     """Stamp one stronghold into a deep-dungeon chunk (about `chance` of chunks).
 
     `monsters` is the chunk's [(kind, x, y)] list; it is edited in place (monsters that
@@ -1015,7 +1028,7 @@ def carve_stronghold(grid, objects, rng, w, h, monsters, chance=0.28) -> bool:
             box = {(x, y) for y in range(fy - 1, fy + fh + 1) for x in range(fx - 1, fx + fw + 1)}
             if box & prot:
                 continue
-            plan = _build_plan(srng.branch(f"plan{attempt}_{fx}_{fy}"), cols, rows, sw, sh)
+            plan = _build_plan(srng.branch(f"plan{attempt}_{fx}_{fy}"), cols, rows, sw, sh, portal=portal)
             if plan is None:
                 break
             if _stamp(grid, objects, monsters, plan, fx, fy, w, h):

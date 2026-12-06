@@ -60,12 +60,14 @@ DEPTH_OVERWORLD = 0
 DEPTH_DUNGEON   = 1
 DEPTH_DEEP      = 2
 DEPTH_MINE      = 3   # biome patch only, not a full level
+DEPTH_NETHER    = 4   # Netherfall: a separate dimension reached through a skull gate (see netherfall/)
 
 _WALL_FOR_DEPTH = {
     DEPTH_OVERWORLD: "rock",
     DEPTH_DUNGEON:   "rock",
     DEPTH_DEEP:      "rock",  # primarily rock — _sprinkle_stone_patches adds occasional stone variety
     DEPTH_MINE:      "wood",
+    DEPTH_NETHER:    "rock",   # drawn with the recoloured Netherfall sheet (dark nether rock)
 }
 
 
@@ -351,14 +353,41 @@ class WorldState:
                 for (lx, ly), sym in dun_chunk.objects.items()
                 if sym == "d"
             ]
+            self._ensure_portal_anchors()
             return generate_deep_chunk(rng, cx, cy, CHUNK_W, CHUNK_H,
                                        entry_positions=deep_entries,
                                        world_seed=self.root_rng.seed)
+
+        elif depth == DEPTH_NETHER:
+            from dungeonscraft.netherfall.nether_gen import generate_nether_chunk
+            return generate_nether_chunk(rng, cx, cy, CHUNK_W, CHUNK_H,
+                                         world_seed=self.root_rng.seed)
 
         else:
             # Fallback
             rows = ["#" * CHUNK_W] + [("#" + "M" * (CHUNK_W - 2) + "#") for _ in range(CHUNK_H - 2)] + ["#" * CHUNK_W]
             return ChunkData(rows=rows, objects={}, monster_placements=[])
+
+    def _ensure_portal_anchors(self) -> None:
+        """Pick the 3 strongholds nearest the origin that REALLY built a skull gate (about 4 in 10
+        stronghold attempts fail on their own), so a gate is always findable close to spawn."""
+        from dungeonscraft.worldgen import dungeon_generator as dg
+        seed = self.root_rng.seed
+        if dg.has_portal_anchors(seed):
+            return
+        dg.set_portal_anchors(seed, ())             # guard against re-entry while probing
+        found = []
+        for (cx, cy) in dg.portal_candidates(seed):
+            dun = self.get_chunk(cx, cy, DEPTH_DUNGEON)
+            entries = [p for p, sym in dun.objects.items() if sym == "d"]
+            probe = dg.generate_deep_chunk(self.root_rng.branch(f"chunk_{cx}_{cy}_d{DEPTH_DEEP}"), cx, cy,
+                                           CHUNK_W, CHUNK_H, entry_positions=entries,
+                                           world_seed=seed, force_portal=True)
+            if any(("\u03a9" in row or "\u03a8" in row) for row in probe.rows):
+                found.append((cx, cy))
+                if len(found) >= dg.PORTAL_ANCHORS:
+                    break
+        dg.set_portal_anchors(seed, found)
 
     def _gen_overworld_chunk(self, cx: int, cy: int, rng: SeededRNG) -> ChunkData:
         from dungeonscraft.worldgen.map_generator import generate_outdoor_map

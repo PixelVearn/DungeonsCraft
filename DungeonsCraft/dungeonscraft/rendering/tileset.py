@@ -87,12 +87,12 @@ def _solid(color: tuple, size: int) -> pygame.Surface:
 
 
 class TileSet:
-    def __init__(self, tiles_dir: Path, display_scale: int):
+    def __init__(self, tiles_dir: Path, display_scale: int, sheet_name: str = "DungeonsCraft_Tiles1.png"):
         self.display_scale = display_scale
         tile_px = 16 * display_scale   # e.g. 32px at scale=2
 
-        # ── Single source: DungeonsCraft_Tiles1.png ────────────────────
-        sh = _load_sheet("DungeonsCraft_Tiles1.png", tiles_dir)
+        # ── Single source: DungeonsCraft_Tiles1.png (Netherfall passes its recoloured copy) ──
+        sh = _load_sheet(sheet_name, tiles_dir)
         # Lava + obsidian have no art in the sheet: paint them into free cells (in memory).
         # Must happen before anything reads the sheet (the shore autotiler does).
         lava.paint_art(sh)
@@ -221,6 +221,24 @@ class TileSet:
         for _ch in furniture.CARPET_CHARS:
             self.images[_ch] = _carpet_floors[furniture.carpet_info(_ch)[1]]
         self.carpet_art = furniture.CarpetArt(Path(tiles_dir).parent.parent, tile_px, _carpet_floors)
+
+        # ── Netherfall: the Cursed-Skull gate is made of ordinary FLOOR tiles ──────────────
+        from dungeonscraft.netherfall import constants as _nf
+        _gate_dir = Path(tiles_dir).parent / "tiles" / "skull_gate"
+
+        def _gate_img(name: str, fallback: pygame.Surface) -> pygame.Surface:
+            try:
+                img = pygame.image.load(str(_gate_dir / name)).convert_alpha()
+                return img if img.get_width() == tile_px else pygame.transform.scale(img, (tile_px, tile_px))
+            except Exception:
+                return fallback
+        self.images[_nf.GATE_FRAME_EMPTY] = _gate_img("portal_frame_empty.png", tile_stone_floor)
+        self.images[_nf.GATE_FRAME_SKULL] = _gate_img("portal_frame_skull.png", tile_stone_floor)
+        self.images[_nf.GATE_FRAME_LIT]   = _gate_img("portal_frame_skull_lit.png", tile_stone_floor)
+        self.images[_nf.GATE_CORE]        = tile_stone_floor
+        # the open gate: frame 1 of the swirl (the animated frames are drawn live, see world_map)
+        self.gate_open_frames = [_gate_img(f"portal_open_{i}.png", tile_stone_floor) for i in range(1, 5)]
+        self.images[_nf.GATE_OPEN] = self.gate_open_frames[0]
 
         self.solid_tiles: set[str] = {
             "#", "V", "S",

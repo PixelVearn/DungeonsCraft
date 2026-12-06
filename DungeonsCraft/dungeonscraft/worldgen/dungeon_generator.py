@@ -70,6 +70,57 @@ def _structure_slot(cx: int, cy: int, world_seed: int, salt: int, radius: int) -
 
 
 # ---------------------------------------------------------------------------
+# Portal strongholds -- the ones whose vault holds the Cursed-Skull gate to Netherfall
+# ---------------------------------------------------------------------------
+_SALT_PORTAL = 0x5047        # "PG"
+PORTAL_CHANCE = 0.18         # any other stronghold has this chance of being a portal stronghold ...
+PORTAL_ANCHORS = 3           # ... and the 3 strongholds closest to the world origin always are
+_PORTAL_SEARCH_RADIUS = 7    # (chunks) how far from the origin the anchors are looked for
+_anchor_cache: dict = {}
+
+
+def portal_candidates(world_seed: int) -> list:
+    """Stronghold slots near the origin, closest first (not every slot manages to build a stronghold)."""
+    r = _PORTAL_SEARCH_RADIUS
+    cands = [(cx, cy) for cy in range(-r, r + 1) for cx in range(-r, r + 1)
+             if _structure_slot(cx, cy, world_seed, _SALT_STRONGHOLD, STRONGHOLD_SPACING)]
+    cands.sort(key=lambda c: (c[0] * c[0] + c[1] * c[1], c))
+    return cands
+
+
+def set_portal_anchors(world_seed: int, chunks) -> None:
+    """WorldState verifies which candidates really built a gate and registers the winners here."""
+    _anchor_cache[world_seed] = frozenset(chunks)
+
+
+def has_portal_anchors(world_seed: int) -> bool:
+    return world_seed in _anchor_cache
+
+
+def _portal_anchor_chunks(world_seed: int) -> frozenset:
+    got = _anchor_cache.get(world_seed)
+    if got is None:          # direct generator calls (tests): plain nearest-first guess, not cached
+        return frozenset(portal_candidates(world_seed)[:PORTAL_ANCHORS])
+    return got
+
+
+def is_portal_stronghold(cx: int, cy: int, world_seed: int) -> bool:
+    """Deterministic: does the stronghold of deep chunk (cx, cy) hold a skull gate?"""
+    if not _structure_slot(cx, cy, world_seed, _SALT_STRONGHOLD, STRONGHOLD_SPACING):
+        return False
+    return (cx, cy) in _portal_anchor_chunks(world_seed) or \
+        _hash01(world_seed, cx, cy, _SALT_PORTAL) < PORTAL_CHANCE
+
+
+def _portal_spec(cx: int, cy: int, world_seed: int) -> dict:
+    """Which of the gate's 12 frames already hold a skull (0-3, never all) -- same answer every time."""
+    import random
+    from dungeonscraft.netherfall.skull_gate import pre_filled_offsets
+    r = random.Random((int(world_seed) * 1000003) ^ (cx * 7919) ^ (cy * 104729) ^ _SALT_PORTAL)
+    return {"filled": pre_filled_offsets(r.random, max_filled=3)}
+
+
+# ---------------------------------------------------------------------------
 # Wall-mounting
 # ---------------------------------------------------------------------------
 # Dungeon structures place their torches/levers as free-standing objects on
@@ -664,6 +715,7 @@ def generate_deep_chunk(
     h: int = CHUNK_H,
     entry_positions: list[tuple[int, int]] | None = None,
     world_seed: int = 0,
+    force_portal: bool = False,
 ) -> ChunkData:
     """
     Generate a L=2 deep dungeon chunk.
@@ -712,7 +764,8 @@ def generate_deep_chunk(
     # attempted in a chunk that wins the stronghold spacing hash, so no two
     # strongholds ever generate within STRONGHOLD_SPACING chunks of each other.
     if _structure_slot(cx, cy, world_seed, _SALT_STRONGHOLD, STRONGHOLD_SPACING):
-        carve_stronghold(grid, objects, rng, w, h, monsters, chance=1.0)
+        _portal = _portal_spec(cx, cy, world_seed) if (force_portal or is_portal_stronghold(cx, cy, world_seed)) else None
+        carve_stronghold(grid, objects, rng, w, h, monsters, chance=1.0, portal=_portal)
 
     # Cave mushrooms (deep: poisonous red only).
     rows = ["".join(row) for row in grid]

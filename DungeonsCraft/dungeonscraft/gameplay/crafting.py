@@ -455,6 +455,9 @@ CRAFTING_RECIPES_BASIC: list[Recipe] = [
     Recipe("wood_plank", 4, _r(
         ["wood"],
     )),
+    Recipe("crimson_plank", 4, _r(          # Netherfall wood
+        ["crimson_stem"],
+    )),
     Recipe("torch", 4, _r(
         ["coal"],
         ["stick"],
@@ -548,6 +551,11 @@ CRAFTING_RECIPES_TABLE: list[Recipe] = [
         ["wood_plank", "wood_plank", "wood_plank"],
         ["wood_plank", "wood_plank", "wood_plank"],
         ["wood_plank", "wood_plank", "wood_plank"],
+    )),
+    Recipe("crimson_wall", 3, _r(           # Netherfall wood wall
+        ["crimson_plank", "crimson_plank", "crimson_plank"],
+        ["crimson_plank", "crimson_plank", "crimson_plank"],
+        ["crimson_plank", "crimson_plank", "crimson_plank"],
     )),
     Recipe("stone_floor", 3, _r(
         ["smooth_stone", "smooth_stone", "smooth_stone"],
@@ -1054,6 +1062,7 @@ RECIPE_CATEGORY: dict[str, str] = {
     "stick": "building", "wood_plank": "building", "stone": "building",
     "smooth_stone": "building",
     "wood_block": "building", "wood_floor": "building",
+    "crimson_stem": "building", "crimson_plank": "building", "crimson_wall": "building",
     "stone_floor": "building", "door": "building", "dungeon_door": "building",
     "fence": "building",
     "stone_fence": "building",

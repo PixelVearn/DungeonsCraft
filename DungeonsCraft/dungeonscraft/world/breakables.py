@@ -66,7 +66,8 @@ from dungeonscraft.world.plants import PLANT_KIND_BY_SYMBOL, PLANT_HP, PLANT_DRO
 
 # Sandbox wall object symbol -> wall kind suffix
 _WALL_OBJECT_KIND = {"Wr": "wall_rock", "Ws": "wall_stone", "Ww": "wall_wood",
-                     "Wm": "wall_smooth", "Wo": "wall_obsidian"}
+                     "Wm": "wall_smooth", "Wo": "wall_obsidian",
+                     "Wn": "wall_crimson"}      # Netherfall: a wall of crimson planks
 
 # Map-tile ore wall symbol -> ore kind
 # "Q" = obsidian (water met a lava source, see lava.py): mined like an ore, but only with an IRON pickaxe
@@ -379,6 +380,7 @@ MINING_TOOL_CATEGORY: dict[str, str] = {
     "station_furnace": "pickaxe", "station_anvil": "pickaxe",
     "dungeon_door": "pickaxe", "bell": "pickaxe",
     "tree": "axe", "wall_wood": "axe",
+    "tree_crimson": "axe", "wall_crimson": "axe",
     # Wooden furniture is axe territory too (like Minecraft).
     "station_table": "axe", "chest": "axe", "door": "axe",
     "fence": "axe", "lectern": "axe", "composter": "axe",
@@ -517,6 +519,8 @@ def break_kind_for_symbol(symbol: str, wall_material: str | None = None) -> str 
     """
     if symbol == "T":
         return "tree"
+    if symbol == "Tn":
+        return "tree_crimson"       # Netherfall's crimson tree
     if symbol in _WALL_OBJECT_KIND:
         return _WALL_OBJECT_KIND[symbol]
     if symbol in _ORE_TILE_KIND:
@@ -579,6 +583,8 @@ def is_ore_kind(kind: str) -> bool:
 # at 1 and break instantly, like Minecraft, without wearing the tool.
 BREAKABLE_HP: dict[str, int] = {
     "tree": 6,
+    "tree_crimson": 6,
+    "wall_crimson": 6,
     "wall_rock": 6,
     "wall_smooth": 12,
     "wall_obsidian": 40,         # same as the natural obsidian tile
@@ -658,6 +664,8 @@ def cobweb_drop(tool_name: str | None) -> tuple[str, int]:
 # lumped together as generic "rock".
 BREAK_DROPS: dict[str, tuple[str, int]] = {
     "tree": ("wood", 1),
+    "tree_crimson": ("crimson_stem", 1),     # Netherfall wood: its own recoloured items
+    "wall_crimson": ("crimson_wall", 1),
     "wall_rock": ("rock", 1),
     "wall_stone": ("stone", 1),
     "wall_smooth": ("smooth_stone", 1),
