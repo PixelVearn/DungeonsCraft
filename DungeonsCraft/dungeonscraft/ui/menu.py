@@ -917,7 +917,7 @@ class Menu:
             clicked   = False
             click_pos = None
 
-            items = ["Resume", "Player Skin", "Settings", "Credits", "Main Menu", "Quit"]
+            items = ["Resume", "Player Skin", "Settings", "Main Menu", "Quit"]
             note_txt = "Progress is saved automatically"
 
             for event in pygame.event.get():
@@ -962,9 +962,8 @@ class Menu:
             r_res  = self._btn(items[0], self.font_mid, cx_p, by)
             r_skin = self._btn(items[1], self.font_mid, cx_p, by + gap)
             r_set  = self._btn(items[2], self.font_mid, cx_p, by + gap*2)
-            r_cred = self._btn(items[3], self.font_mid, cx_p, by + gap*3)
-            r_menu = self._btn(items[4], self.font_mid, cx_p, by + gap*4)
-            r_quit = self._btn(items[5], self.font_mid, cx_p, by + gap*5, warn=True)
+            r_menu = self._btn(items[3], self.font_mid, cx_p, by + gap*3)
+            r_quit = self._btn(items[4], self.font_mid, cx_p, by + gap*4, warn=True)
 
             note = self._r(note_txt, self.font_small, C_DIM)
             self._cx(note, py + ph - pm - note.get_height())
@@ -985,9 +984,6 @@ class Menu:
                     self._play(self._snd_confirm)
                     self.screen.blit(bg_snap, (0, 0))
                     self._run_settings(overlay=True)
-                elif r_cred.collidepoint(mp):
-                    self._play(self._snd_confirm)
-                    self._run_credits(overlay=True)
                 elif r_menu.collidepoint(mp):
                     self._play(self._snd_confirm)
                     return {"action": "main_menu"}
