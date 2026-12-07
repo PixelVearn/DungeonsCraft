@@ -147,17 +147,25 @@ class TileSet:
         # blended into the normal wall colours on every side that touches
         # another wall of the same material (see wall_autotile.py). None if
         # the spritesheet is missing — WorldMap then just draws flat tiles.
-        self.wall_autotiler: WallAutotiler | None = (
-            WallAutotiler(sh, tile_px) if sh is not None else None
-        )
-        # Netherfall passes a RECOLOURED sheet, so every wall drawn from it turns red -- including the
-        # ones the PLAYER builds.  Walls you place keep their normal look (like the crimson wall keeps
-        # its colour in the overworld); only generated walls (fortress, rock outcrops) use the Nether art.
-        # WorldMap picks this twin for placed wall objects (see _fused_wall_surface).
-        if self.wall_autotiler is not None and sheet_name != "DungeonsCraft_Tiles1.png":
+        # The crimson wall ("Wn") lives on the Netherfall sheet; both dimensions need its art.
+        _nether_sheet = (sh if sheet_name != "DungeonsCraft_Tiles1.png"
+                         else _load_sheet("netherfall/DungeonsCraft_Tiles_Nether.png", tiles_dir))
+        self.wall_autotiler: WallAutotiler | None = None
+        if sh is not None and sheet_name == "DungeonsCraft_Tiles1.png":
+            self.wall_autotiler = WallAutotiler(sh, tile_px, crimson_sheet=_nether_sheet)
+        elif sh is not None:
+            # Netherfall passes a RECOLOURED sheet.  The autotiler recipes hard-code the normal sheet's
+            # colours, so the Nether autotiler is built against the normal one (`reference`) and recolours
+            # its variants with the exact sheet-to-sheet colour mapping: fortress bricks, nether rock and
+            # the crimson wall fuse like every other wall.
+            # Walls the PLAYER places keep their normal look (like the crimson wall keeps its colour in
+            # the overworld); only generated walls use the Nether art.  WorldMap picks `placed_twin`
+            # for placed wall objects (see _fused_wall_surface).
             _main_sheet = _load_sheet("DungeonsCraft_Tiles1.png", tiles_dir)
-            self.wall_autotiler.placed_twin = (
-                WallAutotiler(_main_sheet, tile_px) if _main_sheet is not None else None)
+            _twin = (WallAutotiler(_main_sheet, tile_px, crimson_sheet=_nether_sheet)
+                     if _main_sheet is not None else None)
+            self.wall_autotiler = WallAutotiler(sh, tile_px, reference=_twin, crimson_sheet=_nether_sheet)
+            self.wall_autotiler.placed_twin = _twin
 
         # Water and holes are "liquid" cells: the ground around them gets
         # shore bands (grass, dirt, road, sand... each in its own colours),

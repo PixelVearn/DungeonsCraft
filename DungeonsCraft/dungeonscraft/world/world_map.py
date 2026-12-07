@@ -21,7 +21,8 @@ from dungeonscraft.liquids.water import GROUND as _FLOOR_CHARS   # bare floors a
 FUSE_ACROSS_MATERIALS = True    # EXPERIMENT: all wall types blend together. Set back to False to restore separate materials.
 
 # Placed wall OBJECTS (sandbox) -> wall sprite
-_WALL_OBJECT_SPRITE = {"Wr": "rock", "Ws": "stone", "Ww": "wood", "Wm": "smooth", "Wo": "obsidian"}
+_WALL_OBJECT_SPRITE = {"Wr": "rock", "Ws": "stone", "Ww": "wood", "Wm": "smooth", "Wo": "obsidian",
+                       "Wn": "crimson"}
 # Map-tile characters that are walls (besides "#", whose material depends on
 # the depth / nearby wood floor — see _local_wall_type) -> wall sprite
 _WALL_CHAR_SPRITE = {"S": "stone", "g": "gold", "i": "iron", "b": "coal", "Q": "obsidian"}

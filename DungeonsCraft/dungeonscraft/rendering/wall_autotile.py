@@ -188,6 +188,29 @@ _RECIPES: dict[str, dict] = {
                  edge_ref_row=11),
 }
 
+# Crimson wall (Netherfall, "Wn"): the wood wall's geometry in crimson colours.  It has no sprite of its
+# own here -- its variants are the wood variants recoloured (see WallAutotiler._recolour).
+_RECIPES["crimson"] = dict(_RECIPES["wood"], material="crimson")
+
+
+def _colour_map(ref: pygame.Surface, new: pygame.Surface) -> dict:
+    """{colour on `ref`: colour at the same pixel on `new`} for every opaque pixel, or {} when the
+    two sprites are identical.  The Netherfall sheet is made by re-mapping each tile's colours onto a
+    new ramp (tools/make_netherfall_assets.py), so this recovers that mapping exactly."""
+    out: dict = {}
+    differs = False
+    for y in range(_CELL):
+        for x in range(_CELL):
+            a = ref.get_at((x, y))
+            if a[3] == 0:
+                continue
+            b = new.get_at((x, y))
+            ka, kb = (a[0], a[1], a[2]), (b[0], b[1], b[2])
+            out.setdefault(ka, kb)
+            if ka != kb:
+                differs = True
+    return out if differs else {}
+
 
 def _hash(x: int, y: int) -> int:
     """Small deterministic integer hash (no RNG state to worry about)."""
@@ -220,17 +243,45 @@ class WallAutotiler:
     def known(sprite_id: str) -> bool:
         return sprite_id in _RECIPES
 
-    def __init__(self, sheet: pygame.Surface | None, tile_px: int):
+    def __init__(self, sheet: pygame.Surface | None, tile_px: int,
+                 reference: "WallAutotiler | None" = None,
+                 crimson_sheet: pygame.Surface | None = None):
+        """`reference`: an autotiler built from the NORMAL sheet, given when `sheet` is a recoloured
+        copy of it (Netherfall).  The recipes above hard-code the normal sheet's colours, so for every
+        wall that was recoloured the variant is built from the normal art and then recoloured with the
+        exact colour mapping between the two sheets -- the Nether walls then fuse like any other wall.
+        `crimson_sheet`: a sheet holding the crimson wall at (8,7) (the Netherfall sheet), so the
+        "crimson" wall works in both dimensions."""
         self.tile_px = tile_px
         self._base: dict[str, pygame.Surface] = {}     # untouched 16x16 sprites
         self._cache: dict[tuple, pygame.Surface] = {}
+        # sprite id -> (autotiler that builds the normal-art variant, its sprite id, colour map)
+        self._recoloured: dict[str, tuple] = {}
+        self._recolour_cache: dict[tuple, pygame.Surface] = {}
+        self._nearest: dict[tuple, tuple] = {}
         if sheet is None:
             return
         for sid, rec in _RECIPES.items():
+            if sid == "crimson":
+                continue
             col, row = rec["cell"]
             raw = pygame.Surface((_CELL, _CELL), pygame.SRCALPHA)
             raw.blit(sheet, (0, 0), pygame.Rect(col * _CELL, row * _CELL, _CELL, _CELL))
             self._base[sid] = raw
+        if reference is not None and reference._base:
+            for sid in list(self._base):
+                cmap = _colour_map(reference._base[sid], self._base[sid])
+                if cmap:
+                    self._recoloured[sid] = (reference, sid, cmap)
+        if crimson_sheet is not None:
+            raw = pygame.Surface((_CELL, _CELL), pygame.SRCALPHA)
+            raw.blit(crimson_sheet, (0, 0), pygame.Rect(8 * _CELL, 7 * _CELL, _CELL, _CELL))
+            self._base["crimson"] = raw
+            src = reference if (reference is not None and reference._base) else self
+            # "wood" of the NORMAL art is the template; the colours come from the crimson sheet
+            cmap = _colour_map(src._base["wood"], raw)
+            if cmap:
+                self._recoloured["crimson"] = (src, "wood", cmap)
 
     @property
     def ready(self) -> bool:
@@ -252,6 +303,12 @@ class WallAutotiler:
         seam: it picks WHICH rock slice is copied across each joint, so the
         joints don't repeat every tile.  The joint between (tx,ty) and
         (tx,ty+1) gets the same slice on both tiles so the cracks line up."""
+        if sprite_id == "crimson" and "crimson" not in self._base:
+            sprite_id = "wood"                       # no crimson art available: plain wood wall
+        rc = self._recoloured.get(sprite_id)
+        if rc is not None:
+            src, src_sid, cmap = rc
+            return self._recolour(sprite_id, src.variant(src_sid, mask, pos), cmap)
         mask = self.normalise(mask)
         top_v = bot_v = 0
         if pos is not None and _RECIPES[sprite_id].get("seam"):
@@ -268,6 +325,35 @@ class WallAutotiler:
         return surf
 
     # ------------------------------------------------------------------
+    def _recolour(self, sprite_id: str, surf: pygame.Surface, cmap: dict) -> pygame.Surface:
+        """`surf` (built from the normal art, cached by its own autotiler) with every colour
+        translated through `cmap`.  Colours the fusing adds that are not on the sprite itself
+        (e.g. a shade line) take the translation of the closest colour that is."""
+        key = (sprite_id, id(surf))
+        out = self._recolour_cache.get(key)
+        if out is not None:
+            return out
+        out = surf.copy()
+        w, h = out.get_size()
+        keys = list(cmap)
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = out.get_at((x, y))
+                if a == 0:
+                    continue
+                c = (r, g, b)
+                m = cmap.get(c)
+                if m is None:
+                    m = self._nearest.get((sprite_id, c))
+                    if m is None:
+                        k = min(keys, key=lambda q: (q[0] - r) ** 2 + (q[1] - g) ** 2 + (q[2] - b) ** 2)
+                        m = self._nearest[(sprite_id, c)] = cmap[k]
+                out.set_at((x, y), (m[0], m[1], m[2], a))
+        self._recolour_cache[key] = out
+        self._recolour_surfs = getattr(self, "_recolour_surfs", [])
+        self._recolour_surfs.append(surf)          # keep id(surf) unique: the source cache owns it anyway
+        return out
+
     def _build(self, sprite_id: str, mask: int,
                top_v: int = 0, bot_v: int = 0) -> pygame.Surface:
         base = self._base[sprite_id]
