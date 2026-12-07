@@ -29,7 +29,7 @@ OUT_ITEMS = OUT_TILES / "items"
 # Palettes (dark -> light)
 # --------------------------------------------------------------------------
 NETHERRACK  = [(46, 14, 18), (72, 22, 26), (104, 36, 38), (132, 50, 48)]
-NYLIUM      = [(66, 12, 26), (98, 18, 36), (128, 28, 44), (154, 42, 58)]      # crimson grass
+NYLIUM      = [(10, 64, 72), (18, 104, 112), (24, 138, 142), (30, 180, 138)]   # WARPED nylium: Minecraft's blue-green Nether grass
 SOUL_SAND   = [(50, 40, 38), (76, 62, 52), (100, 84, 68), (126, 106, 88)]
 BASALT      = [(26, 26, 32), (42, 42, 50), (60, 60, 72), (84, 84, 98)]
 BRICK       = [(34, 12, 18), (58, 20, 28), (84, 32, 40), (112, 46, 54)]         # nether brick
@@ -85,7 +85,7 @@ def make_sheet() -> Image.Image:
     sheet = Image.open(ASSETS / "tiles" / "DungeonsCraft_Tiles1.png").convert("RGBA")
     S = sheet.copy()
     rc = lambda cr, ramp, sel=None: recolor_cell(S, cellbox(*cr), ramp, sel)
-    rc((13, 7), NYLIUM)        # grass          -> crimson nylium
+    rc((13, 7), NYLIUM)        # grass          -> warped nylium (teal)
     rc((14, 7), NETHERRACK)    # dirt           -> netherrack
     rc((15, 7), BASALT)        # road           -> basalt path
     rc((16, 7), SOUL_SAND)     # sand           -> soul sand

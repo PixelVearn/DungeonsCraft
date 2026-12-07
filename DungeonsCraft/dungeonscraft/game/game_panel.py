@@ -3482,7 +3482,7 @@ class GamePanel(NetherfallMixin):
         unlock is permanent. Locked recipes are hidden from the book
         entirely (see _recipe_book_visible_recipes).
         """
-        for recipe in crafting.all_book_recipes():
+        for recipe in crafting.all_recipe_variants():      # every variant: crimson-wood versions count too
             if recipe.output in self._unlocked_recipes:
                 continue
             needed = recipe.ingredient_counts()

@@ -896,6 +896,31 @@ for _out, _n, _shape in _furniture.recipes():
     (CRAFTING_RECIPES_BASIC if max(_rc.grid_size) <= 2 and _out != _furniture.ITEM_CHAIR
      else CRAFTING_RECIPES_TABLE).append(_rc)
 
+# ── Netherfall wood works like any other wood (Minecraft: every log / plank type is interchangeable) ──
+# Every recipe that needs logs ("wood") or planks ("wood_plank") gets a crimson twin that needs crimson
+# stems / crimson planks instead -- the same "several recipes, one output" mechanism the suspicious soup
+# uses, so matching, the recipe book, auto-fill and shift-click all work with no special cases.
+# Left out on purpose: the log->planks and planks->wall recipes (they already have their own crimson
+# versions, and an oak plank must never come out of a crimson stem).
+NETHER_WOOD_SUBSTITUTES = {"wood": "crimson_stem", "wood_plank": "crimson_plank"}
+_NO_NETHER_TWIN = frozenset({"wood_plank", "wood_block", "crimson_plank", "crimson_wall"})
+
+
+def _add_nether_wood_twins(recipes: list) -> None:
+    twins = []
+    for r in recipes:
+        if r.output in _NO_NETHER_TWIN:
+            continue
+        if not any(k in NETHER_WOOD_SUBSTITUTES for k in r.ingredient_counts()):
+            continue
+        twins.append(Recipe(r.output, r.output_count,
+                            [[NETHER_WOOD_SUBSTITUTES.get(c, c) if c else c for c in row] for row in r.shape]))
+    recipes.extend(twins)
+
+
+for _list in (CRAFTING_RECIPES_BASIC, CRAFTING_RECIPES_TABLE, CRAFTING_RECIPES_ANVIL):
+    _add_nether_wood_twins(_list)
+
 CRAFTING_RECIPES_TABLE_FULL: list[Recipe] = CRAFTING_RECIPES_BASIC + CRAFTING_RECIPES_TABLE
 
 
@@ -1115,6 +1140,13 @@ def all_book_recipes() -> list[Recipe]:
             seen.add(r.output)
             combined.append(r)
     return combined
+
+
+def all_recipe_variants() -> list[Recipe]:
+    """Like all_book_recipes() but WITHOUT de-duplicating by output: every variant of every recipe
+    (oak and crimson versions, one stew per flower...).  Used by the unlock check, which must notice
+    that owning only crimson planks is enough to unlock the crafting table."""
+    return CRAFTING_RECIPES_TABLE_FULL + CRAFTING_RECIPES_ANVIL
 
 
 def recipe_by_output(output: str) -> Recipe | None:

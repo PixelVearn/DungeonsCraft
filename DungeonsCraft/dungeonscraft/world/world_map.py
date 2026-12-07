@@ -434,7 +434,11 @@ class WorldMap:
             pos = (tx, ty)
             if self.abs_pos_fn is not None:
                 pos = self.abs_pos_fn(tx, ty)   # stable across chunk/viewport shifts
-            surf = autotiler.variant(sid, mask, pos)
+            tiler = autotiler
+            if self.objects.get(key) in _WALL_OBJECT_SPRITE:
+                # a wall the player PLACED keeps its normal art even in Netherfall (recoloured sheet)
+                tiler = getattr(autotiler, "placed_twin", None) or autotiler
+            surf = tiler.variant(sid, mask, pos)
         self._wall_surf_cache[key] = surf
         return surf
 

@@ -215,13 +215,26 @@ class ObjectRegistry:
                 return from_tiles1(col, row)
         lectern = from_tiles1(10, 6)
 
+        # Walls the player PLACES keep their normal art even when this registry is the recoloured
+        # Netherfall one (otherwise a stone wall turns into a red fortress wall, a wood wall pink).
+        _main_sheet = [None]
+        def from_main(col, row):
+            if sheet_name == "DungeonsCraft_Tiles1.png":
+                return from_tiles1(col, row)
+            if _main_sheet[0] is None:
+                try:
+                    _main_sheet[0] = pygame.image.load(str(tiles_dir / "DungeonsCraft_Tiles1.png")).convert_alpha()
+                except Exception:
+                    return from_tiles1(col, row)
+            return _crop_tile(_main_sheet[0], col, row, tile_px)
+
         # ── Wall objects (sandbox-ready) ──
         # Wr = rock wall (c7r6), Ws = dungeon wall (c8r6), Ww = wood wall (c8r7)
-        wall_rock    = from_tiles1(7, 6)
-        wall_dungeon = from_tiles1(8, 6)
-        wall_wood    = from_tiles1(8, 7)
-        wall_smooth  = from_tiles1(8, 5)   # Wm = smooth stone (c8r5)
-        wall_obsidian = from_tiles1(7, 5)  # Wo = obsidian (c7r5)
+        wall_rock    = from_main(7, 6)
+        wall_dungeon = from_main(8, 6)
+        wall_wood    = from_main(8, 7)
+        wall_smooth  = from_main(8, 5)   # Wm = smooth stone (c8r5)
+        wall_obsidian = from_main(7, 5)  # Wo = obsidian (c7r5)
 
         self.images: dict[str, pygame.Surface] = {
             "|": from_tiles1(11, 10),   # door (closed)

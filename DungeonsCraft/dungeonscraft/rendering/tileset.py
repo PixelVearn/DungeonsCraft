@@ -150,6 +150,14 @@ class TileSet:
         self.wall_autotiler: WallAutotiler | None = (
             WallAutotiler(sh, tile_px) if sh is not None else None
         )
+        # Netherfall passes a RECOLOURED sheet, so every wall drawn from it turns red -- including the
+        # ones the PLAYER builds.  Walls you place keep their normal look (like the crimson wall keeps
+        # its colour in the overworld); only generated walls (fortress, rock outcrops) use the Nether art.
+        # WorldMap picks this twin for placed wall objects (see _fused_wall_surface).
+        if self.wall_autotiler is not None and sheet_name != "DungeonsCraft_Tiles1.png":
+            _main_sheet = _load_sheet("DungeonsCraft_Tiles1.png", tiles_dir)
+            self.wall_autotiler.placed_twin = (
+                WallAutotiler(_main_sheet, tile_px) if _main_sheet is not None else None)
 
         # Water and holes are "liquid" cells: the ground around them gets
         # shore bands (grass, dirt, road, sand... each in its own colours),
