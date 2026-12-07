@@ -161,6 +161,14 @@ def _recolor(band_grid, base_rgb):
     return out
 
 
+_GRASS_REF = (103, 162, 92)
+
+
+def _is_original_grass(rgb) -> bool:
+    """True when the "grass" ground still has the overworld's green (False for e.g. crimson nylium)."""
+    return sum(abs(a - b) for a, b in zip(rgb, _GRASS_REF)) < 40
+
+
 _TRANSPARENT = (0, 0, 0, 0)
 
 
@@ -219,11 +227,13 @@ class ShoreComposer:
 
         self.bands: dict[str, dict[str, list]] = {}
         for style, cell in STYLE_CELLS.items():
-            if style == "grass":
+            base_rgb = _most_common_opaque(read_cell(*cell))
+            if style == "grass" and _is_original_grass(base_rgb):
                 # The artist's own grass shore: used untouched.
                 self.bands[style] = grass_bands
             else:
-                base_rgb = _most_common_opaque(read_cell(*cell))
+                # Other grounds -- and a recoloured "grass" such as Netherfall's crimson nylium, whose
+                # shore used to stay overworld-green -- get the band recoloured to their own palette.
                 self.bands[style] = {k: _recolor(g, base_rgb)
                                      for k, g in grass_bands.items()}
         self._cache: dict = {}

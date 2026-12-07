@@ -26,7 +26,7 @@ from dungeonscraft.entities.melee_monster import MeleeMonster
 from dungeonscraft.entities.monster import MOVE_DIRECTION_ORDER
 from dungeonscraft.netherfall.constants import VEARN_MAX_HP
 
-SPRITE_UPSCALE = 2          # Vearn is drawn 2x bigger than a normal mob (he is a boss)
+SPRITE_UPSCALE = 1          # 1 = Vearn is drawn at his real 16x16 art size, like every other mob (was 2 = 32x32)
 
 # --- damage table ---------------------------------------------------------------------------
 DMG_MELEE = 4
@@ -118,6 +118,14 @@ class Vearn(MeleeMonster):
         self.home_px: tuple | None = None  # centre of the arena (set by game_panel every frame)
         self.arena_radius_px = 0.0
         self.defeated_reported = False
+        # smooth boss-bar state (see draw_hud)
+        self._bar_fill = None          # eased fill fraction that is drawn
+        self._bar_trail = None         # pale "damage taken" chunk that drains a moment later
+        self._bar_hold = 0.0
+        self._bar_target_prev = None
+        self._bar_alpha = 0.0
+        self._bar_ms = None
+        self._bar_phase_col = None
         self._spell_cd = 2.0
         self._summon_cd = 6.0
         self._clock = 0.0
@@ -395,27 +403,105 @@ class Vearn(MeleeMonster):
             screen.blit(img, (w["x"] - r - cx, w["y"] - r - cy))
 
     def draw(self, screen, camera_offset):
+        self._hp_bar_t = 0.0            # the big screen bar replaces the small floating one
         super().draw(screen, camera_offset)
 
+    # ── boss bar ─────────────────────────────────────────────────────────────────────────
+    BAR_TOP = 8                      # px from the top of the screen (Minecraft-style, top centre)
+
+    def _bar_visible(self) -> bool:
+        return self._bar_alpha > 0.01
+
+    def _tick_bar(self) -> None:
+        """Ease the bar toward the real HP with real elapsed time (frame-rate independent)."""
+        now = pygame.time.get_ticks()
+        dt = 0.0 if self._bar_ms is None else min(0.1, max(0.0, (now - self._bar_ms) / 1000.0))
+        self._bar_ms = now
+        target = max(0.0, min(1.0, self.hp_fraction))
+        if self._bar_fill is None:                       # first frame: no sweep from zero
+            self._bar_fill = self._bar_trail = self._bar_target_prev = target
+        if target < self._bar_target_prev - 1e-6:        # just got hit: the trail waits, then drains
+            self._bar_hold = 0.45
+        self._bar_target_prev = target
+        self._bar_fill += (target - self._bar_fill) * (1.0 - math.exp(-12.0 * dt))
+        if abs(self._bar_fill - target) < 0.0005:
+            self._bar_fill = target
+        if self._bar_trail < self._bar_fill:
+            self._bar_trail = self._bar_fill
+        elif self._bar_hold > 0:
+            self._bar_hold -= dt
+        else:
+            self._bar_trail += (self._bar_fill - self._bar_trail) * (1.0 - math.exp(-3.5 * dt))
+        want = 1.0 if (self.engaged or self.dying) else 0.0
+        step = dt * (4.0 if want > self._bar_alpha else 1.6)      # quick in, slow out
+        self._bar_alpha = min(want, self._bar_alpha + step) if want > self._bar_alpha \
+            else max(want, self._bar_alpha - step)
+        # phase colour glides instead of snapping
+        goal = (190, 40, 30) if self.phase == 1 else (230, 110, 20) if self.phase == 2 else (255, 60, 200)
+        if self._bar_phase_col is None:
+            self._bar_phase_col = goal
+        else:
+            k = 1.0 - math.exp(-6.0 * dt)
+            self._bar_phase_col = tuple(c + (g - c) * k for c, g in zip(self._bar_phase_col, goal))
+
+    def hud_height(self, screen: pygame.Surface, font=None) -> int:
+        """Pixels the bar uses at the top of the screen (0 when hidden) -- toasts move below it."""
+        if not self._bar_visible():
+            return 0
+        fh = (font.get_linesize() if font is not None else max(16, self.tile_size // 2))
+        h = max(8, self.tile_size // 4)
+        return int((self.BAR_TOP + fh + 2 + h + 10) * min(1.0, self._bar_alpha * 2))
+
     def draw_hud(self, screen: pygame.Surface, font=None) -> None:
-        """Big boss bar across the top of the screen while he is alive and the player is near."""
-        if self.dying or not self.engaged:
+        """Boss bar, top centre: name above, smooth fill, pale damage trail, phase ticks."""
+        self._tick_bar()
+        if not self._bar_visible():
             return
-        w = int(screen.get_width() * 0.6)
-        h = max(10, self.tile_size // 3)
-        x = (screen.get_width() - w) // 2
-        y = max(8, int(self.tile_size * 1.7))      # below the toast line
-        pygame.draw.rect(screen, (20, 8, 8), (x - 3, y - 3, w + 6, h + 6))
-        col = (190, 40, 30) if self.phase == 1 else (230, 110, 20) if self.phase == 2 else (255, 60, 200)
-        pygame.draw.rect(screen, (60, 20, 20), (x, y, w, h))
-        pygame.draw.rect(screen, col, (x, y, int(w * self.hp_fraction), h))
-        for t in (0.33, 0.66):
-            pygame.draw.line(screen, (20, 8, 8), (x + int(w * t), y), (x + int(w * t), y + h), 2)
         if font is None:
             try:
                 font = pygame.font.Font(None, max(16, self.tile_size // 2))
             except Exception:
                 font = None
-        if font is not None:
-            txt = font.render(self.HP_BAR_NAME, True, (255, 230, 210))
-            screen.blit(txt, (x + (w - txt.get_width()) // 2, y + h + 4))
+        sw = screen.get_width()
+        w = max(120, min(int(sw * 0.5), self.tile_size * 14))
+        h = max(8, self.tile_size // 4)
+        name = font.render(self.HP_BAR_NAME, True, (255, 232, 214)) if font is not None else None
+        name_h = name.get_height() + 2 if name is not None else 0
+        pad = 3
+        surf = pygame.Surface((w + pad * 2, name_h + h + pad * 2), pygame.SRCALPHA)
+        by = name_h
+        if name is not None:
+            shadow = font.render(self.HP_BAR_NAME, True, (20, 6, 6))
+            nx = (surf.get_width() - name.get_width()) // 2
+            surf.blit(shadow, (nx + 1, 1))
+            surf.blit(name, (nx, 0))
+        bar = pygame.Rect(pad, by + pad, w, h)
+        rad = max(2, h // 3)
+        pygame.draw.rect(surf, (14, 5, 6, 235), bar.inflate(pad * 2, pad * 2), border_radius=rad + 2)   # frame
+        pygame.draw.rect(surf, (58, 20, 22, 255), bar, border_radius=rad)                                  # empty
+        col = tuple(int(c) for c in self._bar_phase_col)
+
+        def fill_to(frac, color):
+            fw = max(0.0, frac) * w
+            full = int(fw)
+            part = fw - full
+            if full >= 1:
+                pygame.draw.rect(surf, color, (bar.x, bar.y, full, h), border_radius=rad)
+            if part > 0.02 and full < w:                       # sub-pixel leading edge: no stepping
+                edge = pygame.Surface((1, h), pygame.SRCALPHA)
+                edge.fill((*color, int(255 * part)))
+                surf.blit(edge, (bar.x + full, bar.y))
+        fill_to(self._bar_trail, (236, 214, 190))               # pale chunk that was just lost
+        fill_to(self._bar_fill, col)
+        # soft highlight on the upper third of the fill
+        hl_w = int(self._bar_fill * w)
+        if hl_w > 2:
+            hl = pygame.Surface((hl_w, max(1, h // 3)), pygame.SRCALPHA)
+            hl.fill((255, 255, 255, 55))
+            surf.blit(hl, (bar.x, bar.y + 1))
+        for t in (0.33, 0.66):
+            x = bar.x + int(w * t)
+            pygame.draw.line(surf, (14, 5, 6, 255), (x, bar.y), (x, bar.bottom - 1), 2)
+        pygame.draw.rect(surf, (120, 70, 60, 255), bar, 1, border_radius=rad)
+        surf.set_alpha(int(255 * min(1.0, self._bar_alpha)))
+        screen.blit(surf, ((sw - surf.get_width()) // 2, self.BAR_TOP))

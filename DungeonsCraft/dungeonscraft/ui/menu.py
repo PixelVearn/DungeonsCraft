@@ -366,7 +366,7 @@ class Menu:
     # CREDITS  (data lives in ui/credits.py)
     # ═════════════════════════════════════════════════════════════════════════
 
-    def _credits_rows(self, max_w: int):
+    def _credits_rows(self, max_w: int, victory: bool = False):
         """Flatten ui/credits.py into drawable (surface, extra_space_after) rows."""
         rows = []
         gap = self.font_small.get_linesize() // 2
@@ -383,7 +383,8 @@ class Menu:
                 out.append(line)
             return out or [""]
 
-        for heading, lines in _credits.CREDITS:
+        sections = (list(_credits.VICTORY) if victory else []) + list(_credits.CREDITS)
+        for heading, lines in sections:
             for t in wrap(heading, self.font_mid):
                 rows.append((self._r(t, self.font_mid, C_ACCENT), 0))
             for ln in lines:
@@ -394,14 +395,14 @@ class Menu:
             rows.append((self._r(t, self.font_mid, C_TITLE), 0))
         return rows
 
-    def _run_credits(self, overlay=False):
+    def _run_credits(self, overlay=False, victory=False):
         """Endless credits roll: the text rises from the bottom by itself, fading in and out
         at the edges, and the end flows straight back into the beginning with no stop and no
         jump. Hold Down / Space / the mouse button to speed up, Up to pause, mouse wheel to
         nudge (either way, it wraps). Esc or Back closes."""
         bg_snap = self.screen.copy() if overlay else None
         m = max(6, self.sh // 40)
-        rows = self._credits_rows(max(80, int(self.sw * 0.9)))
+        rows = self._credits_rows(max(80, int(self.sw * 0.9)), victory=victory)
         # y offset of every row inside the strip, and the strip's total height
         ys, y = [], 0
         for surf, extra in rows:
@@ -444,7 +445,7 @@ class Menu:
             else:
                 self.screen.fill(C_BG)
 
-            title = self._r(f"{_credits.GAME_TITLE} - Credits", self.font_big, C_TITLE)
+            title = self._r(f"{_credits.GAME_TITLE} - Credits" if not victory else "Victory!", self.font_big, C_TITLE)
             self._cx(title, m)
             back_cy = self.sh - m - self.font_mid.get_linesize() // 2 - 8
             r_back = self._btn("Back", self.font_mid, self.sw // 2, back_cy)

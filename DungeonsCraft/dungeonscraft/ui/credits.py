@@ -34,4 +34,14 @@ CREDITS = [
     ]),
 ]
 
+# Shown at the very top of the roll the first time you come home after killing Vearn (like Minecraft's
+# End poem + credits).  Same (heading, [lines]) format as CREDITS.
+VICTORY = [
+    ("Vearn, the Demon King, has fallen", [
+        "The gate burns out behind you.",
+        "Netherfall is quiet at last.",
+        "You are going home.",
+    ]),
+]
+
 THANKS = "Thanks for playing!"

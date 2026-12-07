@@ -27,14 +27,18 @@ from dungeonscraft.world.world_state import (DEPTH_OVERWORLD, DEPTH_DEEP, DEPTH_
                                              CHUNK_W, CHUNK_H, wall_type_for_depth)
 
 
+_STATE_DEFAULT = {"vearn_defeated": False, "entered": False, "credits_seen": False}
+
+
 class NetherfallMixin:
 
     # ── setup ────────────────────────────────────────────────────────────────────────────
     def _nf_init(self) -> None:
-        self.netherfall_state = {"vearn_defeated": False, "entered": False}
+        self.netherfall_state = dict(_STATE_DEFAULT)
         self._art_main = None
         self._art_nether = None
         self._nf_gate_cd = 0.0
+        self._nf_portal_t = 0.0            # seconds spent standing in an open gate (0 .. PORTAL_CHARGE_TIME)
         self._nf_vearn_ref = None
         self._nf_fire_acc: dict = {}
         self._nf_clock = 0.0
@@ -44,13 +48,13 @@ class NetherfallMixin:
 
     def netherfall_load(self, data) -> None:
         self._nf_init() if not hasattr(self, "netherfall_state") else None
-        self.netherfall_state = {"vearn_defeated": False, "entered": False}
+        self.netherfall_state = dict(_STATE_DEFAULT)
         if isinstance(data, dict):
             self.netherfall_state.update({k: bool(v) for k, v in data.items() if k in self.netherfall_state})
         self._nf_vearn_ref = None
 
     def _nf_reset_for_new_world(self) -> None:
-        self.netherfall_state = {"vearn_defeated": False, "entered": False}
+        self.netherfall_state = dict(_STATE_DEFAULT)
         self._nf_vearn_ref = None
         if hasattr(self, "_spawned_chunks_d4"):
             self._spawned_chunks_d4.clear()
@@ -157,18 +161,30 @@ class NetherfallMixin:
 
     # ── enter / leave ────────────────────────────────────────────────────────────────────
     def _nf_check_gate_step(self, dt: float) -> None:
+        """Minecraft-style portal: stand in an open gate for PORTAL_CHARGE_TIME seconds to travel.
+        Stepping out lets the charge drain; arriving somewhere gives a short grace period."""
         if self._nf_gate_cd > 0:
             self._nf_gate_cd -= dt
+            self._nf_portal_t = 0.0
             return
-        if self.game_over or self.player is None or self.world is None:
+        on_gate = False
+        if not self.game_over and self.player is not None and self.world is not None \
+                and self.current_depth in (DEPTH_DEEP, DEPTH_NETHER):
+            ts = self.tile_size
+            tx, ty = self.player.rect.centerx // ts, self.player.rect.centery // ts
+            on_gate = self._nf_char(tx, ty) == C.GATE_OPEN
+        if not on_gate:
+            self._nf_portal_t = max(0.0, self._nf_portal_t - dt * rules.PORTAL_DECAY_RATE)
             return
-        ts = self.tile_size
-        tx, ty = self.player.rect.centerx // ts, self.player.rect.centery // ts
-        if self._nf_char(tx, ty) != C.GATE_OPEN:
+        if self._nf_portal_t <= 0.0:
+            self.sound.play_vearn("portal_enter", volume=0.55)       # the portal starts to hum louder
+        self._nf_portal_t += dt
+        if self._nf_portal_t < rules.PORTAL_CHARGE_TIME:
             return
+        self._nf_portal_t = 0.0
         if self.current_depth == DEPTH_DEEP:
             self._enter_netherfall()
-        elif self.current_depth == DEPTH_NETHER:
+        else:
             self._leave_netherfall()
 
     def _enter_netherfall(self) -> None:
@@ -201,6 +217,7 @@ class NetherfallMixin:
         self._stash_mobs(DEPTH_NETHER)
         self.monsters, self.sheep = [], []
         lava.STEP = rules.OVERWORLD_LAVA_STEP
+        self._nf_roll_credits_once()
         spawn = getattr(self, "player_spawn_point", None)
         if spawn is not None and spawn[2] != DEPTH_NETHER:
             self._respawn_at_world_tile(spawn[0], spawn[1], spawn[2])
@@ -211,6 +228,23 @@ class NetherfallMixin:
         self._nf_gate_cd = 1.5
         self._nf_toast("You made it home.", 3.0)
         self.save_manager.autosave(self, reason="left Netherfall")
+
+    def _nf_roll_credits_once(self) -> None:
+        """Like the End in Minecraft: the first trip home after the boss is dead rolls the credits
+        (Esc / Back skips them), then you wake up at your spawn point."""
+        st = self.netherfall_state
+        if not st.get("vearn_defeated") or st.get("credits_seen"):
+            return
+        st["credits_seen"] = True                    # set first: a crash/quit in the credits won't repeat them
+        menu = getattr(self, "_menu_ref", None)
+        if menu is None or not hasattr(menu, "_run_credits"):
+            return
+        try:
+            self.sound.stop_portal_ambience()
+            menu._run_credits(overlay=False, victory=True)
+        except Exception:
+            pass
+        self.clock.tick()                            # don't let the credits' time become one huge dt
 
     # ── rules ────────────────────────────────────────────────────────────────────────────
     def _nf_blocks_placement(self, item_name: str) -> bool:
@@ -457,7 +491,30 @@ class NetherfallMixin:
         if v is not None:
             v.draw_air_fx(self.screen, self.camera.offset)
 
+    def _nf_boss_bar_offset(self) -> int:
+        """Height the boss bar takes at the top of the screen, so toasts can sit below it."""
+        v = self._nf_find_vearn() if self.current_depth == DEPTH_NETHER else None
+        if v is None:
+            return 0
+        return v.hud_height(self.screen, getattr(self.ui, "font_small", None))
+
+    def _nf_draw_portal_overlay(self) -> None:
+        """Violet, pulsing screen tint that deepens while you stand in a gate (Minecraft's nausea)."""
+        t = getattr(self, "_nf_portal_t", 0.0)
+        if t <= 0.0:
+            return
+        p = min(1.0, t / rules.PORTAL_CHARGE_TIME)
+        sw, sh = self.screen.get_size()
+        ov = getattr(self, "_nf_portal_surf", None)
+        if ov is None or ov.get_size() != (sw, sh):
+            ov = self._nf_portal_surf = pygame.Surface((sw, sh))
+            ov.fill((110, 40, 190))
+        pulse = 0.5 + 0.5 * math.sin(self._nf_clock * (5.0 + 6.0 * p))
+        ov.set_alpha(int(215 * (p ** 1.4) * (0.78 + 0.22 * pulse)))
+        self.screen.blit(ov, (0, 0))
+
     def _nf_draw_hud(self) -> None:
+        self._nf_draw_portal_overlay()
         v = self._nf_find_vearn()
         if v is not None:
             v.draw_hud(self.screen, getattr(self.ui, "font_small", None))

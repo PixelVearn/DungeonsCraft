@@ -12424,6 +12424,7 @@ class GamePanel(NetherfallMixin):
             option) knows which slot number to show/save into.
         """
         self._current_slot = current_slot
+        self._menu_ref = menu          # Netherfall: the credits roll after Vearn (see dimension.py)
         running = True
         loop_result = "quit"
 
@@ -13774,7 +13775,7 @@ class GamePanel(NetherfallMixin):
             box_w = txt_surf.get_width() + pad_x * 2
             box_h = txt_surf.get_height() + pad_y * 2
             box_x = sw // 2 - box_w // 2
-            box_y = 14
+            box_y = 14 + self._nf_boss_bar_offset()      # sits under Vearn's bar while it is on screen
             box = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
             box.fill((20, 20, 30, 210))
             pygame.draw.rect(box, (90, 200, 120, 255), box.get_rect(), 2, border_radius=6)
