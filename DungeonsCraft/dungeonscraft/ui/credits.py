@@ -38,7 +38,6 @@ CREDITS = [
 # End poem + credits).  Same (heading, [lines]) format as CREDITS.
 VICTORY = [
     ("Vearn, the Demon King, has fallen", [
-        "The gate burns out behind you.",
         "Netherfall is quiet at last.",
         "You are going home.",
     ]),
