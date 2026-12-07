@@ -366,6 +366,77 @@ class Menu:
     # CREDITS  (data lives in ui/credits.py)
     # ═════════════════════════════════════════════════════════════════════════
 
+    def _victory_banner(self, heading: str, lines, max_w: int) -> pygame.Surface:
+        """The "Vearn has fallen" block of the victory credits: a framed crimson-and-gold plate with a
+        glowing title, so it can't be mistaken for an ordinary credits line."""
+        GOLD, GOLD_HI, GOLD_LO = (255, 214, 70), (255, 245, 170), (150, 105, 20)
+        EMBER, PLATE, CREAM = (255, 96, 40), (34, 8, 14), (255, 232, 205)
+        pad = max(8, self.sh // 36)
+
+        def wrap(text, font, width):
+            out, line = [], ""
+            for w in text.split():
+                t = (line + " " + w).strip()
+                if line and font.size(t)[0] > width:
+                    out.append(line); line = w
+                else:
+                    line = t
+            return out + ([line] if line else [])
+
+        inner_w = max(60, max_w - pad * 4)
+        title_lines = wrap(heading.upper(), self.font_big, inner_w) or [""]
+        # a title line = dark outline + ember glow + gold face
+        def title_surf(text):
+            face = self._r(text, self.font_big, GOLD)
+            glow = self._r(text, self.font_big, EMBER)
+            dark = self._r(text, self.font_big, (20, 4, 6))
+            o = 3
+            s = pygame.Surface((face.get_width() + o * 2, face.get_height() + o * 2), pygame.SRCALPHA)
+            for dx in (-2, 0, 2):
+                for dy in (-2, 0, 2):
+                    if dx or dy:
+                        s.blit(glow, (o + dx, o + dy))
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):
+                s.blit(dark, (o + dx, o + dy))
+            s.blit(face, (o, o))
+            return s
+        titles = [title_surf(t) for t in title_lines]
+        subs = []
+        for ln in lines:
+            for t in wrap(ln, self.font_mid, inner_w):
+                subs.append(self._r(t, self.font_mid, CREAM))
+        banner_label = self._r("- VICTORY -", self.font_small, EMBER)
+
+        gap = max(4, self.font_small.get_linesize() // 3)
+        content_h = banner_label.get_height() + gap
+        content_h += sum(t.get_height() for t in titles) + gap * 2
+        content_h += sum(t.get_height() for t in subs) + gap * max(0, len(subs) - 1)
+        w = min(max_w, max([t.get_width() for t in titles] + [t.get_width() for t in subs]
+                           + [banner_label.get_width()]) + pad * 4)
+        h = content_h + pad * 2
+        surf = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(surf, (*PLATE, 235), surf.get_rect(), border_radius=8)
+        # soft ember glow rising from the bottom edge
+        glow = pygame.Surface((w, h), pygame.SRCALPHA)           # own layer: blit blends, draw.line would overwrite alpha
+        for i in range(h // 2):
+            a = int(70 * (1 - i / (h / 2)) ** 2)
+            pygame.draw.line(glow, (200, 50, 20, a), (4, h - 3 - i), (w - 5, h - 3 - i))
+        surf.blit(glow, (0, 0))
+        pygame.draw.rect(surf, GOLD, surf.get_rect(), 3, border_radius=8)             # outer gold frame
+        pygame.draw.rect(surf, GOLD_LO, surf.get_rect().inflate(-10, -10), 1, border_radius=5)
+        for cx_, cy_ in ((6, 6), (w - 7, 6), (6, h - 7), (w - 7, h - 7)):             # corner diamonds
+            pygame.draw.polygon(surf, GOLD_HI, [(cx_, cy_ - 5), (cx_ + 5, cy_), (cx_, cy_ + 5), (cx_ - 5, cy_)])
+        y = pad
+        surf.blit(banner_label, ((w - banner_label.get_width()) // 2, y)); y += banner_label.get_height() + gap
+        for t in titles:
+            surf.blit(t, ((w - t.get_width()) // 2, y)); y += t.get_height()
+        y += gap
+        pygame.draw.line(surf, GOLD, (pad * 2, y), (w - pad * 2, y), 2)                 # rule under the title
+        y += gap
+        for t in subs:
+            surf.blit(t, ((w - t.get_width()) // 2, y)); y += t.get_height() + gap
+        return surf
+
     def _credits_rows(self, max_w: int, victory: bool = False):
         """Flatten ui/credits.py into drawable (surface, extra_space_after) rows."""
         rows = []
@@ -383,8 +454,11 @@ class Menu:
                 out.append(line)
             return out or [""]
 
-        sections = (list(_credits.VICTORY) if victory else []) + list(_credits.CREDITS)
-        for heading, lines in sections:
+        if victory:
+            for heading, lines in _credits.VICTORY:
+                rows.append((self._victory_banner(heading, lines, max_w), 0))
+                rows.append((None, gap * 3))
+        for heading, lines in _credits.CREDITS:
             for t in wrap(heading, self.font_mid):
                 rows.append((self._r(t, self.font_mid, C_ACCENT), 0))
             for ln in lines:

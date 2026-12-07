@@ -3,7 +3,7 @@ vearn.py -- Vearn, the Demon King of Netherfall (the "dragon").  Beat him to ope
 
 Stats (the player has 10 HP):
     HP 150          an iron sword hits for 4  ->  ~38 hits
-    melee swing     4 damage, big reach
+    melee swing     4 damage, big reach, quick (0.22 s wind-up, then the hit)
     hellfire orb    3 damage + burning   (phase 1: 1 orb, phase 2: 3-fan, phase 3: 5-fan + faster)
     eruption        4 damage + burning   a red circle warns ~1.1 s before the fire pillar (3/5/7 pillars)
     ground slam     3 damage + knockback a red circle warns 0.9 s, only if you stand next to him
@@ -80,8 +80,8 @@ class Vearn(MeleeMonster):
     DROPS = ()
 
     ATTACK_DAMAGE = DMG_MELEE
-    ATTACK_FRAME_TIMES = (0.38, 0.14, 0.24)
-    ATTACK_COOLDOWN = 1.1
+    ATTACK_FRAME_TIMES = (0.22, 0.10, 0.18)   # wind-up, STRIKE (the damage frame), recovery -- was (0.38, 0.14, 0.24)
+    ATTACK_COOLDOWN = 0.85                     # was 1.1
     ATTACK_REACH_TILES = 1.35
     ATTACK_ARC_DEGREES = 95.0
 

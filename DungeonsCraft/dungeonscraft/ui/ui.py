@@ -1103,20 +1103,33 @@ class UI:
         pitch = self.hud_line_pitch()
         if seed_display:
             surf = self.font_small.render(f"Seed: {seed_display}",
-                                          True, (180, 180, 180))
-            screen.blit(surf, (screen.get_width() - surf.get_width() - 8, 8))
+                                          True, (225, 225, 225))
+            self._draw_hud_label(screen, surf, 8)
 
         depth_name = _DEPTH_NAMES.get(depth, "")
         if depth_name:
             color = _DEPTH_COLORS.get(depth, (255, 255, 255))
             ds = self.font_small.render(depth_name, True, color)
-            screen.blit(ds, (screen.get_width() - ds.get_width() - 8, 8 + pitch))
+            self._draw_hud_label(screen, ds, 8 + pitch, border=color)
 
         if coords:
-            cs = self.font_small.render(coords, True, (200, 220, 255))
-            screen.blit(cs, (screen.get_width() - cs.get_width() - 8, 8 + 2 * pitch))
+            cs = self.font_small.render(coords, True, (215, 232, 255))
+            self._draw_hud_label(screen, cs, 8 + 2 * pitch)
 
-    HUD_LINE_GAP = 3   # px of breathing room between the top-right HUD lines
+    def _draw_hud_label(self, screen, text_surf, y, border=None):
+        """Seed / depth / coordinates sit on a dark translucent plate (with a thin border in the
+        depth's colour for the depth line) so they stay readable on any ground -- snow, sand, lava."""
+        pad_x, pad_y = 6, 1
+        w, h = text_surf.get_width() + pad_x * 2, text_surf.get_height() + pad_y * 2
+        x = screen.get_width() - 8 + pad_x - w + 2          # text keeps its old right edge (8 px)
+        plate = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(plate, (10, 10, 16, 180), plate.get_rect(), border_radius=4)
+        if border is not None:
+            pygame.draw.rect(plate, (*border, 200), plate.get_rect(), 1, border_radius=4)
+        screen.blit(plate, (x, y - pad_y))
+        screen.blit(text_surf, (x + pad_x, y))
+
+    HUD_LINE_GAP = 5   # px of breathing room between the top-right HUD lines
 
     def hud_line_pitch(self) -> int:
         """Vertical distance between consecutive top-right HUD lines."""

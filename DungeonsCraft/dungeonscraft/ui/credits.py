@@ -7,6 +7,18 @@ Each section is (heading, [lines]).  A line may be plain text.
 
 GAME_TITLE = "DungeonsCraft"
 
+# Shown at the very top of the roll the first time you come home after killing Vearn (like Minecraft's
+# End poem + credits).  Same (heading, [lines]) format as CREDITS, but menu.py draws it as a big framed
+# crimson-and-gold "VICTORY" banner (see Menu._victory_banner) so it stands out from the normal credits.
+VICTORY = [
+    ("Vearn, the Demon King, has fallen", [
+        "Netherfall is quiet at last.",
+        "You are going home.",
+    ]),
+]
+
+THANKS = "Thanks for playing!"
+
 CREDITS = [
     ("Programming", [
         "Claude (Anthropic)",
@@ -34,13 +46,3 @@ CREDITS = [
     ]),
 ]
 
-# Shown at the very top of the roll the first time you come home after killing Vearn (like Minecraft's
-# End poem + credits).  Same (heading, [lines]) format as CREDITS.
-VICTORY = [
-    ("Vearn, the Demon King, has fallen", [
-        "Netherfall is quiet at last.",
-        "You are going home.",
-    ]),
-]
-
-THANKS = "Thanks for playing!"
