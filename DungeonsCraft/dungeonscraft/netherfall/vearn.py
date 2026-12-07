@@ -87,6 +87,11 @@ class Vearn(MeleeMonster):
 
     HP_BAR_NAME = "Vearn, the Demon King"
 
+    # Normal mobs flinch by borrowing the first frames of their DEATH art.  Vearn's death frames are big
+    # 32x32 "collapsing" sprites, so every hit looked like he started dying -- he gets no flinch frames:
+    # he keeps his walk / attack sprite and just takes the knockback + hit particles.
+    HURT_FRAMES = ()
+
     # ── sprites ──────────────────────────────────────────────────────────────────────────
     def _load_sprites(self) -> None:
         k = max(1, self.scale) * SPRITE_UPSCALE
