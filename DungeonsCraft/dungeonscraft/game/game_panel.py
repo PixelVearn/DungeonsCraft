@@ -2028,6 +2028,8 @@ class GamePanel(NetherfallMixin):
         mob.rect.x, mob.rect.y = int(mob.pos.x), int(mob.pos.y)
         mob._world_px, mob._world_py = float(mob.pos.x), float(mob.pos.y)
         self._reset_mob_nav_cache(mob)
+        if hasattr(mob, "on_thaw"):             # bosses drop spells that belong to the old view
+            mob.on_thaw()
         (self.monsters if kind == "monster" else self.sheep).append(mob)
 
     def _thaw_chunks(self, chunk_keys, depth: int) -> None:
@@ -3151,6 +3153,8 @@ class GamePanel(NetherfallMixin):
             m.pos.y  -= py_shift
             m.rect.x  = int(m.pos.x)
             m.rect.y  = int(m.pos.y)
+            if hasattr(m, "shift_world"):       # bosses keep spells / an arena centre in this same frame
+                m.shift_world(-px_shift, -py_shift)
             # Despawn only if farther than 128 tiles from player in screen space
             dist_tiles = max(
                 abs(m.rect.centerx - self.player.rect.centerx) / ts,
@@ -3158,7 +3162,10 @@ class GamePanel(NetherfallMixin):
             )
             # Villagers are never just dropped here: they are frozen WITH their exact
             # position by VillageManager.freeze_outside() just below (chunk residency).
-            if dist_tiles > DESPAWN_HARD_TILES and not getattr(m, "is_villager", False):
+            # Persistent mobs (Vearn) are never dropped either -- a dropped boss would be respawned at
+            # full health; _freeze_unloaded_mobs() below parks him in his chunk instead.
+            if (dist_tiles > DESPAWN_HARD_TILES and not getattr(m, "is_villager", False)
+                    and not getattr(m, "persistent", False)):
                 continue
             kept.append(m)
 

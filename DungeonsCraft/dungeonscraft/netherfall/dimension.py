@@ -378,6 +378,8 @@ class NetherfallMixin:
             if center is not None:
                 vearn.home_px = (center[0] * ts + ts // 2, center[1] * ts + ts // 2)
                 vearn.arena_radius_px = (C.ARENA_RADIUS + 0.4) * ts
+            else:
+                vearn.home_px = None            # arena chunk not loaded: no centre to clamp to
             vearn.alive_minions = sum(1 for m in self.monsters
                                       if type(m).__name__ == "MagmaSlime" and not m.is_dying())
             self._nf_drain_vearn(vearn)

@@ -1,5 +1,5 @@
 """
-vearn.py -- Vearn, the Demon King of Netherfall (the "dragon").  Beat him to open the way home.
+vearn.py -- Vearn, King of Netherfall (the "dragon").  Beat him to open the way home.
 
 Stats (the player has 10 HP):
     HP 150          an iron sword hits for 4  ->  ~38 hits
@@ -85,7 +85,7 @@ class Vearn(MeleeMonster):
     ATTACK_REACH_TILES = 1.35
     ATTACK_ARC_DEGREES = 95.0
 
-    HP_BAR_NAME = "Vearn, the Demon King"
+    HP_BAR_NAME = "Vearn, King of Netherfall"
 
     # Normal mobs flinch by borrowing the first frames of their DEATH art.  Vearn's death frames are big
     # 32x32 "collapsing" sprites, so every hit looked like he started dying -- he gets no flinch frames:
@@ -290,12 +290,46 @@ class Vearn(MeleeMonster):
         self._keep_in_arena()
         self._tick_spells(dt, player_rect)
 
+    # ── chunk changes (see GamePanel._shift_viewport / _thaw_or_freeze) ───────────────────
+    def shift_world(self, dx: float, dy: float) -> None:
+        """The viewport slid by (dx, dy) pixels (the player crossed a chunk border).  Vearn himself is moved
+        like every monster; everything ELSE he keeps in screen coordinates has to slide with the grid, or
+        the arena clamp drags him a whole chunk away and his fire lands where the arena USED to be."""
+        if self.home_px is not None:
+            self.home_px = (self.home_px[0] + dx, self.home_px[1] + dy)
+        for lst in (self.orbs, self.pillars, self.waves, self.sigils):
+            for e in lst:
+                e["x"] += dx
+                e["y"] += dy
+        if self.casting is not None and self.casting.get("target") is not None:
+            tx, ty = self.casting["target"]
+            self.casting["target"] = (tx + dx, ty + dy)
+        self._path = []                       # tile path / goals were in the old grid's coordinates
+        for attr in ("_wander_target", "_last_goal", "_unreachable_goal"):
+            if hasattr(self, attr):
+                setattr(self, attr, None)
+
+    def on_thaw(self) -> None:
+        """Back in a loaded chunk after being frozen (or stashed while the player was on another level).
+        His spells were in the coordinates of a view that no longer exists: drop them, forget the arena
+        centre until game_panel sets it again, and give a short breather before the next cast."""
+        self.casting = None
+        self.orbs.clear(); self.pillars.clear(); self.waves.clear(); self.sigils.clear()
+        self.home_px = None
+        self.engaged = False
+        self._spell_cd = max(self._spell_cd, 1.5)
+
     def _keep_in_arena(self) -> None:
         if not self.home_px or self.arena_radius_px <= 0:
             return
         hx, hy = self.home_px
         dx, dy = self.rect.centerx - hx, self.rect.centery - hy
         d = math.hypot(dx, dy)
+        if d > self.arena_radius_px * 4:
+            # Nowhere near the arena: the centre is stale (the view slid), not Vearn lost.  Clamping to it
+            # would teleport him a whole chunk away -- wait for game_panel to hand over the fresh centre.
+            self.home_px = None
+            return
         if d > self.arena_radius_px:
             k = self.arena_radius_px / d
             nx, ny = hx + dx * k, hy + dy * k

@@ -38,7 +38,7 @@ CREDITS = [
 # End poem + credits).  Same (heading, [lines]) format as CREDITS, but menu.py draws it as a big framed
 # crimson-and-gold "VICTORY" banner (see Menu._victory_banner) so it stands out from the normal credits.
 VICTORY = [
-    ("Vearn, the Demon King, has fallen", [
+    ("Vearn, King of Netherfall, has fallen", [
         "Netherfall is quiet at last.",
         "You are going home.",
     ]),
