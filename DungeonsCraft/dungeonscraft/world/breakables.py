@@ -67,7 +67,9 @@ from dungeonscraft.world.plants import PLANT_KIND_BY_SYMBOL, PLANT_HP, PLANT_DRO
 # Sandbox wall object symbol -> wall kind suffix
 _WALL_OBJECT_KIND = {"Wr": "wall_rock", "Ws": "wall_stone", "Ww": "wall_wood",
                      "Wm": "wall_smooth", "Wo": "wall_obsidian",
-                     "Wn": "wall_crimson"}      # Netherfall: a wall of crimson planks
+                     "Wn": "wall_crimson",      # Netherfall: a wall of crimson planks
+                     "Wk": "wall_nether_rock",  # Netherfall: the red rock outcrops
+                     "Wf": "wall_fortress"}     # Netherfall: nether-brick fortress wall
 
 # Map-tile ore wall symbol -> ore kind
 # "Q" = obsidian (water met a lava source, see lava.py): mined like an ore, but only with an IRON pickaxe
@@ -311,6 +313,8 @@ WALL_MIN_TIER: dict[str, str] = {
     "wall_smooth": "stone",
     "wall_stone": "iron",
     "wall_obsidian": "iron",     # like the natural obsidian tile: iron pickaxe only
+    "wall_nether_rock": "wood",  # Netherfall: same hardness as the overworld rock / stone walls
+    "wall_fortress": "iron",
 }
 
 
@@ -375,6 +379,7 @@ MINING_SPEED_MULTIPLIER: dict[str, int] = {"wood": 2, "stone": 4, "iron": 6, "go
 # where a speed multiplier has no meaningful effect to model at all).
 MINING_TOOL_CATEGORY: dict[str, str] = {
     "wall_rock": "pickaxe", "wall_stone": "pickaxe", "wall_smooth": "pickaxe", "wall_obsidian": "pickaxe",
+    "wall_nether_rock": "pickaxe", "wall_fortress": "pickaxe",
     "ore_coal": "pickaxe", "ore_iron": "pickaxe", "ore_gold": "pickaxe",
     "ore_obsidian": "pickaxe",
     "station_furnace": "pickaxe", "station_anvil": "pickaxe",
@@ -589,6 +594,8 @@ BREAKABLE_HP: dict[str, int] = {
     "wall_smooth": 12,
     "wall_obsidian": 40,         # same as the natural obsidian tile
     "wall_stone": 24,
+    "wall_nether_rock": 6,
+    "wall_fortress": 24,
     "wall_wood": 6,
     "rail": 2,
     "ore_coal": 8,
@@ -668,6 +675,8 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "wall_crimson": ("crimson_wall", 1),
     "wall_rock": ("rock", 1),
     "wall_stone": ("stone", 1),
+    "wall_nether_rock": ("nether_rock", 1),     # Netherfall walls drop their OWN items
+    "wall_fortress": ("fortress_wall", 1),
     "wall_smooth": ("smooth_stone", 1),
     "wall_obsidian": ("obsidian", 1),
     "wall_wood": ("wood_block", 1),

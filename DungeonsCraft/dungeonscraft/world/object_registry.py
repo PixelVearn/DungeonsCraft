@@ -184,7 +184,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / sheet_name
@@ -245,6 +245,8 @@ class ObjectRegistry:
             "T": tree,
             "Tn": from_nether(13, 6),   # crimson tree (Netherfall)
             "Wn": from_nether(8, 7),    # crimson wall (made of crimson planks)
+            "Wk": from_nether(7, 6),    # nether rock wall (the red rock outcrops)
+            "Wf": from_nether(8, 6),    # fortress wall (nether brick)
             "Le": lectern,
             "c": from_tiles1(7, 11),    # chest (closed) — house loot
             "C": from_tiles1(8, 11),    # chest (open) — universal open sprite for all chest kinds

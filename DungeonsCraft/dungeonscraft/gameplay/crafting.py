@@ -1087,7 +1087,7 @@ RECIPE_CATEGORY: dict[str, str] = {
     "stick": "building", "wood_plank": "building", "stone": "building",
     "smooth_stone": "building",
     "wood_block": "building", "wood_floor": "building",
-    "crimson_stem": "building", "crimson_plank": "building", "crimson_wall": "building",
+    "crimson_stem": "building", "crimson_plank": "building", "crimson_wall": "building", "nether_rock": "building", "fortress_wall": "building",
     "stone_floor": "building", "door": "building", "dungeon_door": "building",
     "fence": "building",
     "stone_fence": "building",

@@ -110,6 +110,8 @@ def make_items(S: Image.Image) -> None:
     S.crop(cellbox(11, 8)).save(OUT_ITEMS / "crimson_stem.png")
     S.crop(cellbox(12, 8)).save(OUT_ITEMS / "crimson_plank.png")
     S.crop(cellbox(8, 7)).save(OUT_ITEMS / "crimson_wall.png")
+    S.crop(cellbox(7, 6)).save(OUT_ITEMS / "nether_rock.png")       # red rock wall  (drops from the Nether's '#' walls)
+    S.crop(cellbox(8, 6)).save(OUT_ITEMS / "fortress_wall.png")     # nether-brick wall (drops from fortress walls)
 
     base = Image.open(ASSETS / "tiles" / "DungeonsCraft_Tiles1.png").convert("RGBA")
     sk = base.crop(cellbox(14, 13))

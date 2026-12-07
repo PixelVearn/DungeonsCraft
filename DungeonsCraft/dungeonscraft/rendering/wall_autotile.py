@@ -188,9 +188,16 @@ _RECIPES: dict[str, dict] = {
                  edge_ref_row=11),
 }
 
-# Crimson wall (Netherfall, "Wn"): the wood wall's geometry in crimson colours.  It has no sprite of its
-# own here -- its variants are the wood variants recoloured (see WallAutotiler._recolour).
-_RECIPES["crimson"] = dict(_RECIPES["wood"], material="crimson")
+# Netherfall's own walls.  Each one has the geometry of an overworld wall in Nether colours, so it has no
+# recipe of its own: its variants are that wall's variants recoloured (see WallAutotiler._recolour).
+#   sprite id   -> (overworld wall it is built like, (col, row) of its art on the Netherfall sheet)
+_NETHER_TWINS = {
+    "crimson":    ("wood",  (8, 7)),     # "Wn" crimson wall (crimson planks)
+    "netherrock": ("rock",  (7, 6)),     # "Wk" the red rock outcrops
+    "fortress":   ("stone", (8, 6)),     # "Wf" nether-brick fortress wall
+}
+for _tid, (_tmpl, _cell) in _NETHER_TWINS.items():
+    _RECIPES[_tid] = dict(_RECIPES[_tmpl], material=_tid if _tid == "crimson" else _RECIPES[_tmpl]["material"])
 
 
 def _colour_map(ref: pygame.Surface, new: pygame.Surface) -> dict:
@@ -262,7 +269,7 @@ class WallAutotiler:
         if sheet is None:
             return
         for sid, rec in _RECIPES.items():
-            if sid == "crimson":
+            if sid in _NETHER_TWINS:
                 continue
             col, row = rec["cell"]
             raw = pygame.Surface((_CELL, _CELL), pygame.SRCALPHA)
@@ -273,15 +280,16 @@ class WallAutotiler:
                 cmap = _colour_map(reference._base[sid], self._base[sid])
                 if cmap:
                     self._recoloured[sid] = (reference, sid, cmap)
-        if crimson_sheet is not None:
-            raw = pygame.Surface((_CELL, _CELL), pygame.SRCALPHA)
-            raw.blit(crimson_sheet, (0, 0), pygame.Rect(8 * _CELL, 7 * _CELL, _CELL, _CELL))
-            self._base["crimson"] = raw
+        if crimson_sheet is not None:               # (the Netherfall sheet: art of the Nether-only walls)
             src = reference if (reference is not None and reference._base) else self
-            # "wood" of the NORMAL art is the template; the colours come from the crimson sheet
-            cmap = _colour_map(src._base["wood"], raw)
-            if cmap:
-                self._recoloured["crimson"] = (src, "wood", cmap)
+            for tid, (tmpl, (col, row)) in _NETHER_TWINS.items():
+                raw = pygame.Surface((_CELL, _CELL), pygame.SRCALPHA)
+                raw.blit(crimson_sheet, (0, 0), pygame.Rect(col * _CELL, row * _CELL, _CELL, _CELL))
+                self._base[tid] = raw
+                # the NORMAL art of the template wall is what gets fused; the colours come from the Nether art
+                cmap = _colour_map(src._base[tmpl], raw)
+                if cmap:
+                    self._recoloured[tid] = (src, tmpl, cmap)
 
     @property
     def ready(self) -> bool:
@@ -303,8 +311,8 @@ class WallAutotiler:
         seam: it picks WHICH rock slice is copied across each joint, so the
         joints don't repeat every tile.  The joint between (tx,ty) and
         (tx,ty+1) gets the same slice on both tiles so the cracks line up."""
-        if sprite_id == "crimson" and "crimson" not in self._base:
-            sprite_id = "wood"                       # no crimson art available: plain wood wall
+        if sprite_id in _NETHER_TWINS and sprite_id not in self._base:
+            sprite_id = _NETHER_TWINS[sprite_id][0]  # no Netherfall art available: the plain overworld wall
         rc = self._recoloured.get(sprite_id)
         if rc is not None:
             src, src_sid, cmap = rc

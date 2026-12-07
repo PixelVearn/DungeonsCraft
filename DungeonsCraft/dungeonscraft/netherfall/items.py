@@ -9,12 +9,16 @@ ITEM_NAMES = {
     "crimson_stem":  "Crimson Stem",
     "crimson_plank": "Crimson Plank",
     "crimson_wall":  "Crimson Wall",
+    "nether_rock":   "Nether Rock",
+    "fortress_wall": "Fortress Wall",
 }
 ITEM_HINTS = {
     "cursed_skull":  "RMB on a skull-gate frame: seat it (RMB again to take it back)",
     "crimson_stem":  "Crimson wood from Netherfall: craft into planks",
     "crimson_plank": "Crimson wood: craft 9 into walls",
     "crimson_wall":  "RMB: Place",
+    "nether_rock":   "Nether rock wall: RMB to place",
+    "fortress_wall": "Nether-brick fortress wall: RMB to place",
 }
 NETHER_ITEMS = frozenset(ITEM_NAMES)
 _cache: dict = {}

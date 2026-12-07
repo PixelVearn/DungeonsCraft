@@ -100,6 +100,8 @@ from dungeonscraft.world import flags as _flags
 PARTICLE_COLORS.update({
     "tree_crimson": [(92, 20, 56), (176, 40, 70)],      # crimson stem + fungus cap (Netherfall)
     "wall_crimson": [(88, 24, 52), (140, 48, 84)],
+    "wall_nether_rock": [(42, 20, 24), (86, 44, 48)],      # dark nether rock chips
+    "wall_fortress":    [(84, 32, 40), (140, 62, 72)],     # nether-brick chips
     "hit_magma":    [(255, 150, 40), (210, 50, 20)],     # magma slime hit
 })
 PARTICLE_COLORS.update(_flags.PARTICLE_COLORS)   # cloth scraps of a broken wall flag

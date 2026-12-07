@@ -137,7 +137,7 @@ class GamePanel(NetherfallMixin):
     # NOTE: "wood" (the log item) is deliberately NOT placeable -- it used to
     # spawn a tree. Trees are grown from "sapling" only.
     PLACEABLE_ITEMS = frozenset((
-        "rock", "stone", "smooth_stone", "obsidian", "wood_block", "crimson_wall", "rail",
+        "rock", "stone", "smooth_stone", "obsidian", "wood_block", "crimson_wall", "nether_rock", "fortress_wall", "rail",
         "crafting_table", "furnace", "anvil", "chest", "torch",
         "door", "dungeon_door", "wood_floor", "stone_floor",
         "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "stone_fence",
@@ -3701,11 +3701,15 @@ class GamePanel(NetherfallMixin):
         if is_map_wall and symbol == "#":
             wall_material = self.world._local_wall_type(tx, ty, self.wall_type)
             kind = break_kind_for_symbol(symbol, wall_material)
+            if kind == "wall_rock" and self.current_depth == DEPTH_NETHER:
+                kind = "wall_nether_rock"       # the red rock of Netherfall gives NETHER rock, not overworld rock
         elif is_map_wall and symbol == "S":
             # Explicit stone patch — always stone, regardless of the
             # chunk's default wall_type or wood-floor-adjacency blending
             # ("#" gets those; "S" is deliberately stone no matter what).
             kind = break_kind_for_symbol("#", "stone")
+            if self.current_depth == DEPTH_NETHER:
+                kind = "wall_fortress"          # a fortress wall gives a FORTRESS wall, not overworld stone
         else:
             kind = break_kind_for_symbol(symbol)
         if kind is None:
@@ -6435,6 +6439,7 @@ class GamePanel(NetherfallMixin):
     # up in world.blocking_objects are solid, and only those are refused over an entity.
     _PLACED_SYMBOL = {
         "rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww", "crafting_table": "Tc", "furnace": "Fu",
+        "crimson_wall": "Wn", "nether_rock": "Wk", "fortress_wall": "Wf",
         "anvil": "An", "chest": "c", "torch": "L", "fence": "F", "stone_fence": "Sf",
         "smooth_stone_fence": "Smf", "lever": "Lv", "campfire": "K",
         "composter": "Co", "lectern": "Le", "door": "|", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
@@ -6536,7 +6541,7 @@ class GamePanel(NetherfallMixin):
         if item_name in wall_flags.SYMBOL_OF_ITEM:
             # A flag is wall-mounted ONLY, exactly like the bell: a free wall tile, never open ground.
             is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo", "Wn", "Wk", "Wf")
             return (is_natural_wall or is_placed_wall) and (tx, ty) not in self.world.wall_torches
 
         if item_name == "bell":
@@ -6544,12 +6549,12 @@ class GamePanel(NetherfallMixin):
             # is no free-standing bell, so anything that isn't a free wall
             # tile is simply not a legal spot.
             is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo", "Wn", "Wk", "Wf")
             return (is_natural_wall or is_placed_wall) and (tx, ty) not in self.world.wall_torches
 
         if item_name in ("torch", "lever", "sign"):
             is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo", "Wn", "Wk", "Wf")
             if is_natural_wall or is_placed_wall:
                 return (tx, ty) not in self.world.wall_torches
             # Not a wall — falls through to the general rule below,
@@ -6786,7 +6791,7 @@ class GamePanel(NetherfallMixin):
         # set breakables.py already treats as "wall_*" kinds.
         if item_name == "torch":
             is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo", "Wn", "Wk", "Wf")
             if is_natural_wall or is_placed_wall:
                 if (tx, ty) in self.world.wall_torches:
                     return  # already has a torch — nothing to do
@@ -6816,7 +6821,7 @@ class GamePanel(NetherfallMixin):
         # world_map.py/world_state.py), same natural-or-placed-wall check.
         if item_name == "lever":
             is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo", "Wn", "Wk", "Wf")
             if is_natural_wall or is_placed_wall:
                 if (tx, ty) in self.world.wall_torches:
                     return  # already has a torch or lever here
@@ -6833,7 +6838,7 @@ class GamePanel(NetherfallMixin):
         # one symbol per flag (see world/flags.py), never on open ground.
         if item_name in wall_flags.SYMBOL_OF_ITEM:
             is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo", "Wn", "Wk", "Wf")
             if not (is_natural_wall or is_placed_wall):
                 return
             if (tx, ty) in self.world.wall_torches:
@@ -6852,7 +6857,7 @@ class GamePanel(NetherfallMixin):
         # dungeon wall or a player-built wall, and never on open ground).
         if item_name == "bell":
             is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo", "Wn", "Wk", "Wf")
             if not (is_natural_wall or is_placed_wall):
                 return
             if (tx, ty) in self.world.wall_torches:
@@ -6874,7 +6879,7 @@ class GamePanel(NetherfallMixin):
         # it again just to start writing on a sign they just put down.
         if item_name == "sign":
             is_natural_wall = self.world.rows[ty][tx] in self._WALL_MOUNT_TILES
-            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo")
+            is_placed_wall  = self.world.objects.get((tx, ty)) in ("Wr", "Ws", "Ww", "Wm", "Wo", "Wn", "Wk", "Wf")
             if is_natural_wall or is_placed_wall:
                 if (tx, ty) in self.world.wall_torches:
                     return  # already has a torch/lever/sign here
@@ -7002,9 +7007,10 @@ class GamePanel(NetherfallMixin):
         if self._entity_blocks_placement(tx, ty, item_name):
             return  # something is standing there: a solid block can't be placed inside it
 
-        if item_name in ("rock", "stone", "smooth_stone", "obsidian", "wood_block", "crimson_wall"):
+        if item_name in ("rock", "stone", "smooth_stone", "obsidian", "wood_block", "crimson_wall",
+                         "nether_rock", "fortress_wall"):
             wall_symbol = {"rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww",
-                           "crimson_wall": "Wn"}[item_name]
+                           "crimson_wall": "Wn", "nether_rock": "Wk", "fortress_wall": "Wf"}[item_name]
             self.world.objects[(tx, ty)] = wall_symbol
             # Walls sit on a dirt base, not grass — match what breaking leaves behind.
             if self.world.rows[ty][tx] == ".":

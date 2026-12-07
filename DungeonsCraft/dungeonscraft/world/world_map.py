@@ -22,7 +22,7 @@ FUSE_ACROSS_MATERIALS = True    # EXPERIMENT: all wall types blend together. Set
 
 # Placed wall OBJECTS (sandbox) -> wall sprite
 _WALL_OBJECT_SPRITE = {"Wr": "rock", "Ws": "stone", "Ww": "wood", "Wm": "smooth", "Wo": "obsidian",
-                       "Wn": "crimson"}
+                       "Wn": "crimson", "Wk": "netherrock", "Wf": "fortress"}
 # Map-tile characters that are walls (besides "#", whose material depends on
 # the depth / nearby wood floor — see _local_wall_type) -> wall sprite
 _WALL_CHAR_SPRITE = {"S": "stone", "g": "gold", "i": "iron", "b": "coal", "Q": "obsidian"}
@@ -107,7 +107,7 @@ class WorldMap:
         # here) is intentionally absent: the wall it's mounted on is
         # already solid, same reasoning that already keeps "L" (torch)
         # and "Lv" (lever) out of this set.
-        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
         # Solid objects you can still SEE through (a fence is just bars): line of sight ignores
         # them (see pathfinding.has_line_of_sight / SEE_THROUGH); walking is still blocked.
         self.see_through_objects = {"F", "Sf", "Smf"}
