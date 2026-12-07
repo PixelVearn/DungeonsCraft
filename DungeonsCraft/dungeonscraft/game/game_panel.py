@@ -1172,6 +1172,28 @@ class GamePanel(NetherfallMixin):
         # name.
         self._armor_equipped_uses_remaining.clear()
 
+    def _clear_player_status(self) -> None:
+        """Death wipes EVERY status, like Minecraft: burning, potion / soup effects, poison and regen
+        timers, lava / swim state, a half-drawn bow, a charging portal.  Called the moment you die
+        (so nothing keeps burning or ticking over the death animation) and again on respawn."""
+        self._clear_effects()                    # potions, regen, poison, invisibility, speed, stealth
+        self._drink_cooldown = 0.0
+        p = self.player
+        if p is not None:
+            for a in ("burn_t", "_burn_tick", "_flame_t", "_lava_hit_t", "_lava_t", "swim_t"):
+                if hasattr(p, a):
+                    setattr(p, a, 0.0)
+            p.in_lava = False
+            p.swimming = False
+            p.swim_mult = 1.0
+            p.swim_ring = None
+        self._bow.update({"drawing": False, "t": 0.0, "release_t": 0.0, "cd": 0.0})
+        self._nf_portal_t = 0.0
+        try:
+            self.particles.clear()               # leftover flame / smoke / ember bursts around the corpse
+        except Exception:
+            pass
+
     def respawn_after_death(self):
         """
         Minecraft-style respawn: reset the player (HP, hunger, and
@@ -1228,6 +1250,7 @@ class GamePanel(NetherfallMixin):
         # Reset player state but keep the same object
         if self.player is not None:
             self.player.reset_death()
+            self._clear_player_status()
             self.player.hp = self.player.max_hp
             self.player.hunger = self.player.max_hunger
             self.player.restore_energy()
@@ -13394,6 +13417,7 @@ class GamePanel(NetherfallMixin):
                     if not self._death_drops_spawned:
                         self._drop_inventory_on_death()
                         self._death_drops_spawned = True
+                        self._clear_player_status()      # no burning / potion effects over the corpse
                     if not self._gameover_sfx_played:
                         self.sound.stop_music()
                         self.sound.stop_fire_ambience()
