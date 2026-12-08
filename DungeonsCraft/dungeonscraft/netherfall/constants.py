@@ -22,4 +22,4 @@ NETHER_WOOD_ITEMS = ("crimson_stem", "crimson_plank", "crimson_wall")
 # -- Vearn ----------------------------------------------------------------------------------
 VEARN_MAX_HP = 150
 
-SEAL_RING_WIDTH = 1.3            # the obsidian ring is sealed out to ARENA_RADIUS + this (see nether_gen._stamp_sanctum)
+SEAL_RING_WIDTH = 3.5            # the obsidian ring is sealed out to ARENA_RADIUS + this (see nether_gen._stamp_sanctum)
