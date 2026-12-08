@@ -3,8 +3,9 @@ vearn.py -- Vearn, King of Netherfall (the "dragon").  Beat him to open the way 
 
 Stats (the player has 10 HP):
     HP 150          an iron sword hits for 4  ->  ~38 hits
-    melee swing     4 damage, big reach, very quick, and the burning sword sets you alight
-                    (0.14 s wind-up, then the hit; even faster in phases 2 and 3)
+    melee swing     4 damage, big reach, and the burning sword sets you alight
+                    (0.22 s wind-up, then the hit; the gap between swings is short and gets
+                    shorter in phases 2 and 3)
     hellfire orb    3 damage + burning   (phase 1: 1 orb, phase 2: 3-fan, phase 3: 5-fan + faster)
     eruption        4 damage + burning   a red circle warns ~1.1 s before the fire pillar (3/5/7 pillars)
     ground slam     3 damage + knockback a red circle warns 0.9 s, only if you stand next to him
@@ -83,8 +84,9 @@ class Vearn(MeleeMonster):
     DROPS = ()
 
     ATTACK_DAMAGE = DMG_MELEE
-    # Faster than a normal mob, and faster still in later phases (see _start_attack).
-    ATTACK_FRAME_TIMES = (0.14, 0.07, 0.10)   # wind-up, STRIKE (the damage frame), recovery
+    # The swing itself keeps its readable wind-up -> strike -> recovery animation.  The faster
+    # pace comes from the short cooldown (and from it shrinking further in later phases).
+    ATTACK_FRAME_TIMES = (0.22, 0.10, 0.18)   # wind-up, STRIKE (the damage frame), recovery
     ATTACK_COOLDOWN = 0.55                     # pause after a swing before the next one
     ATTACK_REACH_TILES = 1.35
     ATTACK_ARC_DEGREES = 95.0
@@ -166,11 +168,10 @@ class Vearn(MeleeMonster):
         return self.attacking or self.casting is not None
 
     def _start_attack(self, angle: float) -> None:
-        """Vearn's sword swing is faster than any other melee mob's, and every phase after the
-        first speeds it up again.  The times are derived from the class defaults each time, so
-        the multipliers never compound."""
+        """Vearn attacks again sooner than any other melee mob, and later phases shorten the
+        gap further.  The swing animation itself stays at the base speed: the cooldown is
+        derived from the class default each time, so the phase multipliers never compound."""
         mult = 1.35 if self.phase >= 3 else (1.15 if self.phase == 2 else 1.0)
-        self.ATTACK_FRAME_TIMES = tuple(t / mult for t in type(self).ATTACK_FRAME_TIMES)
         self.ATTACK_COOLDOWN = type(self).ATTACK_COOLDOWN / mult
         self._fire_acc = 0.0
         # His own sword-fire whoosh replaces the generic "swing" sound game_panel plays.
