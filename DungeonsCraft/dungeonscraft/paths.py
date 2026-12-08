@@ -3,12 +3,14 @@ import sys
 from pathlib import Path
 
 if getattr(sys, "frozen", False):
-    # Packaged with PyInstaller (see BUILD.md): assets and saves live next to the
-    # executable, exactly as ROOT/assets and ROOT/saves do in a normal checkout.
-    # This is correct for a --onedir build (recommended -- see BUILD.md). A
-    # --onefile build instead extracts everything to a temp folder that is wiped
-    # on every launch, so it must NOT be used as-is or saves would vanish each run.
-    ROOT = Path(sys.executable).resolve().parent
+    # Packaged with PyInstaller (see BUILD.md). sys._MEIPASS is where PyInstaller
+    # actually put the bundled "assets" folder:
+    #   --onedir (PyInstaller 6+): the "_internal" folder it creates next to the
+    #     exe at build time -- a normal, persistent, writable folder, not a temp
+    #     one, so saves are fine here too.
+    #   --onefile: a real temp folder that IS wiped on every exit -- BUILD.md
+    #     already says to use --onedir instead, for exactly this reason.
+    ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
 else:
     ROOT = Path(__file__).resolve().parents[1]      # the folder that holds main.py
 
