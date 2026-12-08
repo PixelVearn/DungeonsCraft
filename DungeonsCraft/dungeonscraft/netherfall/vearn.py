@@ -78,7 +78,7 @@ class Vearn(MeleeMonster):
     MAX_HP = VEARN_MAX_HP
     SPEED = 46
     AGGRO_TILES = 14
-    HITBOX_TILES = (0.9, 0.5)
+    HITBOX_TILES = (0.45, 0.30)      # same solid body as the player and other humans
     LOOT_CHANCE = 0.0
     DROPS = ()
 
