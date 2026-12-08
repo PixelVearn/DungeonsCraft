@@ -80,21 +80,32 @@ def is_green(p):
     return p[1] > p[0] + 8 and p[1] >= p[2] - 10
 
 
+# (overworld cell it is drawn from, reserved cell on the sheet, palette) -- order = floors.ART_CELL
+FLOOR_ART = [
+    ((14, 7), (6, 14), NETHERRACK),     # dirt        -> netherrack
+    ((13, 7), (7, 14), NYLIUM),         # grass       -> nylium (warped, teal)
+    ((16, 7), (8, 14), SOUL_SAND),      # sand        -> soul sand
+    ((15, 7), (9, 14), BASALT),         # road        -> basalt
+    ((12, 6), (10, 14), BRICK),         # stone floor -> nether brick floor
+    ((11, 6), (11, 14), CRIMSON_WD),    # wood floor  -> crimson planks floor
+]
+
+
 # --------------------------------------------------------------------------
 def make_sheet() -> Image.Image:
     sheet = Image.open(ASSETS / "tiles" / "DungeonsCraft_Tiles1.png").convert("RGBA")
     S = sheet.copy()
     rc = lambda cr, ramp, sel=None: recolor_cell(S, cellbox(*cr), ramp, sel)
-    rc((13, 7), NYLIUM)        # grass          -> warped nylium (teal)
-    rc((14, 7), NETHERRACK)    # dirt           -> netherrack
-    rc((15, 7), BASALT)        # road           -> basalt path
-    rc((16, 7), SOUL_SAND)     # sand           -> soul sand
+    # The Nether's ground is NOT the overworld's ground recoloured in place: its blocks are their own map
+    # characters (see dungeonscraft/netherfall/floors.py) whose art sits in reserved cells at the bottom of
+    # this sheet, so the overworld cells below stay untouched -- an oak floor or a dirt block that a player
+    # places in Netherfall keeps its overworld look, like in Minecraft.
+    for (src, dst, ramp) in FLOOR_ART:
+        S.paste(sheet.crop(cellbox(*src)), cellbox(*dst)[:2])
+        recolor_cell(S, cellbox(*dst), ramp)
     rc((7, 6), ROCKWALL)       # rock wall      -> dark nether rock
     rc((8, 6), BRICK_LIGHT)    # stone wall     -> nether brick wall
-    rc((12, 6), BRICK)         # stone floor    -> nether brick floor
-    rc((11, 6), CRIMSON_WD)    # wood floor     -> crimson planks floor
     rc((8, 7), CRIMSON_WD)     # wood wall      -> crimson wall
-    rc((13, 5), NETHERRACK)    # farm tile (never used here, kept coherent)
     rc((15, 11), BASALT)       # hole
     # Tree: green canopy -> crimson fungus cap, trunk/bark -> dark stem.
     rc((13, 6), CANOPY, lambda p: p[1] >= p[0] or p[2] > p[0])
@@ -110,6 +121,10 @@ def make_items(S: Image.Image) -> None:
     S.crop(cellbox(11, 8)).save(OUT_ITEMS / "crimson_stem.png")
     S.crop(cellbox(12, 8)).save(OUT_ITEMS / "crimson_plank.png")
     S.crop(cellbox(8, 7)).save(OUT_ITEMS / "crimson_wall.png")
+    for name, (col, row) in (("netherrack", (6, 14)), ("nylium", (7, 14)), ("soul_sand", (8, 14)),
+                             ("basalt", (9, 14)), ("nether_brick_floor", (10, 14)),
+                             ("crimson_floor", (11, 14))):
+        S.crop(cellbox(col, row)).save(OUT_ITEMS / f"{name}.png")   # the Nether's ground blocks (floors.py)
     S.crop(cellbox(7, 6)).save(OUT_ITEMS / "nether_rock.png")       # red rock wall  (drops from the Nether's '#' walls)
     S.crop(cellbox(8, 6)).save(OUT_ITEMS / "fortress_wall.png")     # nether-brick wall (drops from fortress walls)
 

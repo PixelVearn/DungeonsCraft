@@ -11,6 +11,12 @@ ITEM_NAMES = {
     "crimson_wall":  "Crimson Wall",
     "nether_rock":   "Nether Rock",
     "fortress_wall": "Fortress Wall",
+    "netherrack":    "Netherrack",
+    "nylium":        "Nylium",
+    "soul_sand":     "Soul Sand",
+    "basalt":        "Basalt",
+    "nether_brick_floor": "Nether Brick Floor",
+    "crimson_floor": "Crimson Floor",
 }
 ITEM_HINTS = {
     "cursed_skull":  "RMB on a skull-gate frame: seat it (RMB again to take it back)",
@@ -19,6 +25,12 @@ ITEM_HINTS = {
     "crimson_wall":  "RMB: Place",
     "nether_rock":   "Nether rock wall: RMB to place",
     "fortress_wall": "Nether-brick fortress wall: RMB to place",
+    "netherrack":    "RMB: Fill a Hole / lay the base layer",
+    "nylium":        "RMB: Place",
+    "soul_sand":     "RMB: Place",
+    "basalt":        "RMB: Place",
+    "nether_brick_floor": "RMB: Place",
+    "crimson_floor": "RMB: Place",
 }
 NETHER_ITEMS = frozenset(ITEM_NAMES)
 _cache: dict = {}

@@ -73,7 +73,12 @@ def liquid_variant(ch: str, side_chars) -> str:
     return ch
 
 # Ground "style" -> tile it is coloured from
+from dungeonscraft.netherfall import floors as _nf   # Netherfall's own ground blocks (art in reserved cells)
+
 STYLE_CELLS = {
+    "n_netherrack": _nf.ART_CELL[_nf.NETHERRACK], "n_nylium": _nf.ART_CELL[_nf.NYLIUM],
+    "n_soul_sand": _nf.ART_CELL[_nf.SOUL_SAND], "n_basalt": _nf.ART_CELL[_nf.BASALT],
+    "n_nether_brick": _nf.ART_CELL[_nf.NETHER_BRICK], "n_crimson": _nf.ART_CELL[_nf.CRIMSON_FLOOR],
     "grass": (13, 7),
     "dirt":  (14, 7),
     "road":  (15, 7),
@@ -91,6 +96,8 @@ CHAR_STYLE = {
     "x": "sand",
     "N": "wood",
     "O": "stone",
+    _nf.NETHERRACK: "n_netherrack", _nf.NYLIUM: "n_nylium", _nf.SOUL_SAND: "n_soul_sand",
+    _nf.BASALT: "n_basalt", _nf.NETHER_BRICK: "n_nether_brick", _nf.CRIMSON_FLOOR: "n_crimson",
 }
 
 

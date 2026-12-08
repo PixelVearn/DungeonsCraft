@@ -97,6 +97,10 @@ _FLOOR_TILE_KIND = {
     # Hole tiles are solid and drawn with autotiled shores (see
     # shore_autotile.py); pour a dirt item back into one to fill it in.
     "M": "floor_dirt",
+    # Netherfall's own ground blocks (netherfall/floors.py) -- they follow their overworld analogs' rules.
+    "\ue100": "floor_netherrack",   # base layer: dug -> a hole, gives netherrack
+    "\ue101": "floor_nylium", "\ue102": "floor_soul_sand", "\ue103": "floor_basalt",
+    "\ue104": "floor_nether_brick", "\ue105": "floor_crimson",
 }
 
 # Placed crafting-station object symbol -> station kind
@@ -264,6 +268,8 @@ FLOOR_MIN_TIER: dict[str, str] = {
     "floor_road": "wood",
     "floor_dirt": "wood",
     "floor_farmland": "wood",
+    "floor_netherrack": "wood", "floor_nylium": "wood", "floor_soul_sand": "wood",
+    "floor_basalt": "wood", "floor_nether_brick": "wood", "floor_crimson": "wood",
 }
 
 
@@ -396,6 +402,8 @@ MINING_TOOL_CATEGORY: dict[str, str] = {
     # Floors / dirt-type blocks are shovel territory.
     "floor_wood": "shovel", "floor_stone": "shovel",
     "floor_grass": "shovel", "floor_sand": "shovel", "floor_dirt": "shovel",
+    "floor_netherrack": "shovel", "floor_nylium": "shovel", "floor_soul_sand": "shovel",
+    "floor_basalt": "shovel", "floor_nether_brick": "shovel", "floor_crimson": "shovel",
 }
 
 # How long (ms) you can stop hitting a block before its damage heals back to
@@ -645,6 +653,9 @@ BREAKABLE_HP: dict[str, int] = {
     # breaks in one hit for anything that skips the multiplier, and the
     # 2s BREAK_PROGRESS_RESET_MS heal window is long enough to land both.
     "floor_dirt": 8,
+    "floor_netherrack": 8,          # the base layer: as tough as dirt (two swings with an iron shovel)
+    "floor_nylium": 4, "floor_soul_sand": 4, "floor_basalt": 4,
+    "floor_nether_brick": 6, "floor_crimson": 6,
 }
 
 # ── Cobweb -> string ────────────────────────────────────────────────────────
@@ -715,6 +726,13 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "floor_grass": ("grass", 1),
     "floor_sand": ("sand", 1),
     "floor_dirt": ("dirt", 1),     # digging dirt leaves a hole ("H") and gives the dirt
+    # Netherfall: its ground gives ITS OWN blocks, never the overworld's dirt / grass / sand / stone
+    "floor_netherrack": ("netherrack", 1),
+    "floor_nylium": ("nylium", 1),
+    "floor_soul_sand": ("soul_sand", 1),
+    "floor_basalt": ("basalt", 1),
+    "floor_nether_brick": ("nether_brick_floor", 1),
+    "floor_crimson": ("crimson_floor", 1),
     # floor_road deliberately has NO entry here — untilling a road tile
     # doesn't drop anything, since making it didn't consume an item
     # either (see game_panel._till_with_shovel).

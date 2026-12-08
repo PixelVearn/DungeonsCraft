@@ -1088,6 +1088,8 @@ RECIPE_CATEGORY: dict[str, str] = {
     "smooth_stone": "building",
     "wood_block": "building", "wood_floor": "building",
     "crimson_stem": "building", "crimson_plank": "building", "crimson_wall": "building", "nether_rock": "building", "fortress_wall": "building",
+    "netherrack": "building", "nylium": "building", "soul_sand": "building", "basalt": "building",
+    "nether_brick_floor": "building", "crimson_floor": "building",
     "stone_floor": "building", "door": "building", "dungeon_door": "building",
     "fence": "building",
     "stone_fence": "building",

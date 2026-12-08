@@ -51,7 +51,7 @@ SRC = "~"
 HOLE = "H"
 MAX_FLOW = 7
 _N4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
-GROUND = frozenset(".x9MNOfw")     # plain walkable ground a bucket can be poured onto (f/w = farmland)
+GROUND = frozenset(".x9MNOfw") | frozenset("\ue100\ue101\ue102\ue103\ue104\ue105")   # + Netherfall's ground blocks (netherfall/floors.py)     # plain walkable ground a bucket can be poured onto (f/w = farmland)
 
 # -- how FLOWING water looks (WaterSim.draw_flow) ---------------------------
 FLOW_ANIM = True                  # False: ripples stand still

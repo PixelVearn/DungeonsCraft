@@ -96,6 +96,12 @@ class TileSet:
         # Lava + obsidian have no art in the sheet: paint them into free cells (in memory).
         # Must happen before anything reads the sheet (the shore autotiler does).
         lava.paint_art(sh)
+        # Netherfall's own ground blocks (netherrack, nylium, soul sand...) live in reserved cells of the Netherfall
+        # sheet; the overworld sheet gets them painted in too, so a block carried home still draws.
+        from dungeonscraft.netherfall import floors as nf_floors
+        _nether_sheet = (sh if sheet_name != "DungeonsCraft_Tiles1.png"
+                         else _load_sheet("netherfall/DungeonsCraft_Tiles_Nether.png", tiles_dir))
+        nf_floors.paint_art(sh, _nether_sheet)
 
         def t(col: int, row: int) -> pygame.Surface:
             """Crop one 16×16 cell from Tiles1, scale to tile_px."""
@@ -148,8 +154,6 @@ class TileSet:
         # another wall of the same material (see wall_autotile.py). None if
         # the spritesheet is missing — WorldMap then just draws flat tiles.
         # The crimson wall ("Wn") lives on the Netherfall sheet; both dimensions need its art.
-        _nether_sheet = (sh if sheet_name != "DungeonsCraft_Tiles1.png"
-                         else _load_sheet("netherfall/DungeonsCraft_Tiles_Nether.png", tiles_dir))
         self.wall_autotiler: WallAutotiler | None = None
         if sh is not None and sheet_name == "DungeonsCraft_Tiles1.png":
             self.wall_autotiler = WallAutotiler(sh, tile_px, crimson_sheet=_nether_sheet)
@@ -204,6 +208,7 @@ class TileSet:
             "N": tile_wood_floor, # wood floor (house interiors + mineshaft)
             "O": tile_stone_floor, # stone floor (L2 stronghold-room interiors)
             "T": tile_tree,
+            **{_nch: t(*nf_floors.ART_CELL[_nch]) for _nch in nf_floors.CHARS},   # Netherfall's ground blocks
 
             # Map-tile wall — world_map uses get_wall_tile() per-depth,
             # but we still register "#" here as a fallback for image_for().
@@ -234,6 +239,9 @@ class TileSet:
         # WorldMap draws them autotiled through `carpet_art`; the flat floor image below is only
         # the fallback for anything that asks for a plain image (minimap, icons...).
         _carpet_floors = {"N": tile_wood_floor, "O": tile_stone_floor}
+        if sheet_name != "DungeonsCraft_Tiles1.png":      # carpets of a Nether fortress lie on nether brick
+            _carpet_floors = {"N": t(*nf_floors.ART_CELL[nf_floors.CRIMSON_FLOOR]),
+                              "O": t(*nf_floors.ART_CELL[nf_floors.NETHER_BRICK])}
         for _ch in furniture.CARPET_CHARS:
             self.images[_ch] = _carpet_floors[furniture.carpet_info(_ch)[1]]
         self.carpet_art = furniture.CarpetArt(Path(tiles_dir).parent.parent, tile_px, _carpet_floors)

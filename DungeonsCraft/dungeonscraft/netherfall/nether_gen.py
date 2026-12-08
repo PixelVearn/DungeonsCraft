@@ -19,6 +19,7 @@ import math
 
 from dungeonscraft.world.world_state import ChunkData
 from dungeonscraft.netherfall import constants as C
+from dungeonscraft.netherfall import floors
 
 IW, IH = 38, 28                 # interior of a chunk (the 1-tile border ring is never walked on)
 _WALKABLE = (".", "M", "x", "9", "O")
@@ -125,7 +126,9 @@ def generate_nether_chunk(rng, cx: int, cy: int, w: int, h: int, world_seed: int
         monsters.append((mrng.choice(["magma_slime", "magma_slime", "undead"]), tx, ty))
         want -= 1
 
-    rows = ["".join(r) for r in grid]
+    # Everything above is written with the overworld's floor characters (the stronghold builder, the sanctum...
+    # all speak them); the Nether's ground blocks are their own characters, see netherfall/floors.py.
+    rows = [floors.to_nether("".join(r)) for r in grid]
     return ChunkData(rows=rows, objects=objects, monster_placements=monsters, wall_torches={})
 
 

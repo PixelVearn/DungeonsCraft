@@ -51,6 +51,7 @@ from dungeonscraft.world.world_state import (WorldState, CHUNK_W, CHUNK_H,
                          wall_type_for_depth)
 from dungeonscraft.netherfall.dimension import NetherfallMixin   # Netherfall: second dimension, Vearn, skull gate
 from dungeonscraft.netherfall import constants as NF
+from dungeonscraft.netherfall import floors as nf_floors      # Netherfall's own ground blocks (netherrack, nylium...)
 from dungeonscraft.worldgen.seed_generator import SeededRNG
 from dungeonscraft.gameplay import anvil_repair
 from dungeonscraft.liquids import water
@@ -138,6 +139,7 @@ class GamePanel(NetherfallMixin):
     # spawn a tree. Trees are grown from "sapling" only.
     PLACEABLE_ITEMS = frozenset((
         "rock", "stone", "smooth_stone", "obsidian", "wood_block", "crimson_wall", "nether_rock", "fortress_wall", "rail",
+    *nf_floors.KIND_ITEMS,
         "crafting_table", "furnace", "anvil", "chest", "torch",
         "door", "dungeon_door", "wood_floor", "stone_floor",
         "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "stone_fence",
@@ -390,7 +392,7 @@ class GamePanel(NetherfallMixin):
         # Tiles that are valid to place a block on: open floor, not solid,
         # and not already occupied by another object.
         # (a carpet is a floor too: chairs, tables, beds... can stand on one)
-        self._sandbox_placeable_floor = {".", "M", "N", "O", "9", "x"} | set(furniture.CARPET_CHARS)
+        self._sandbox_placeable_floor = {".", "M", "N", "O", "9", "x"} | set(furniture.CARPET_CHARS) | set(nf_floors.CHARS)
 
         # ── Chest inventory ──────────────────────────────────────────────
         # When the player opens a chest, we load/generate its 27-slot
@@ -3688,7 +3690,7 @@ class GamePanel(NetherfallMixin):
                 return
             map_char = self.world.rows[ty][tx]
             if map_char in ("#", "S", "g", "i", "b", "Q", "N", "O", ".", "x", "9", "M", "f", "w") \
-                    or map_char in furniture.CARPET_CHARS:
+                    or map_char in furniture.CARPET_CHARS or map_char in nf_floors.CHARS:
                 symbol = map_char
                 is_map_wall = True
             else:
@@ -3744,7 +3746,7 @@ class GamePanel(NetherfallMixin):
             # Digging dirt leaves a SOLID hole, so it must never open under
             # the player or any mob/animal/villager — they'd be stuck inside
             # a solid tile (same idea as _entity_blocks_placement).
-            if kind == "floor_dirt" and self._entity_overlaps_tile(tx, ty):
+            if kind in ("floor_dirt", "floor_netherrack") and self._entity_overlaps_tile(tx, ty):
                 self._deny_break(tx, ty, kind)
                 return
         # Generic wall gating (rock/stone, non-ore): needs a pickaxe of
@@ -3806,7 +3808,7 @@ class GamePanel(NetherfallMixin):
                 return
             # Broken! Drop the item, bigger burst, clear HP tracking.
             if kind in ("floor_wood", "floor_stone", "floor_grass", "floor_sand", "floor_road",
-                        "floor_dirt", "floor_farmland"):
+                        "floor_dirt", "floor_farmland", *nf_floors.KIND.values()):
                 # Wood/stone floor sit ON TOP of dirt, so digging one up
                 # reveals the depth's plain ground underneath — grass in
                 # the overworld, dirt/dungeon-floor everywhere else.
@@ -3816,13 +3818,14 @@ class GamePanel(NetherfallMixin):
                 # reveals dirt specifically, never cycles back to grass.
                 if kind in ("floor_wood", "floor_stone"):
                     depth = getattr(self, "current_depth", 0)
-                    new_floor = "." if depth == 0 else "M"
-                elif kind == "floor_dirt":
+                    new_floor = "." if depth == 0 else self._base_floor()
+                elif kind in ("floor_dirt", "floor_netherrack"):
                     # Dirt has nothing underneath: dig it and you get a HOLE
-                    # ("H" — solid, autotiled shores). A dirt item refills it.
+                    # ("H" — solid, autotiled shores). A dirt item refills it
+                    # (netherrack, in Netherfall).
                     new_floor = "H"
                 else:
-                    new_floor = "M"
+                    new_floor = self._base_floor()       # grass/sand/road: dirt; nylium/soul sand/...: netherrack
                 self.world.set_tile(tx, ty, new_floor)
                 self._record_tile_edit(tx, ty, new_floor)
                 self._object_hp.pop(wkey, None)
@@ -3837,14 +3840,15 @@ class GamePanel(NetherfallMixin):
                 return
             is_wall = kind.startswith("wall_") or is_ore_kind(kind)
             if is_map_wall:
-                new_floor = "M" if is_wall else "."
+                new_floor = self._base_floor() if is_wall else "."
                 self.world.set_tile(tx, ty, new_floor)
                 self._record_tile_edit(tx, ty, new_floor)
             else:
                 del self.world.objects[pos]
-                if is_wall and self.world.rows[ty][tx] == ".":
-                    self.world.set_tile(tx, ty, "M")
-                    self._record_tile_edit(tx, ty, "M")
+                if is_wall and self.world.rows[ty][tx] in (".", nf_floors.NYLIUM):
+                    _base = self._base_floor()
+                    self.world.set_tile(tx, ty, _base)
+                    self._record_tile_edit(tx, ty, _base)
             self._object_hp.pop(wkey, None)
             self._object_hit_ms.pop(wkey, None)
             # A torch/lever/sign mounted on this wall pops off with it — the
@@ -6420,6 +6424,18 @@ class GamePanel(NetherfallMixin):
         if self.player is not None:
             self.player.start_placing()
 
+    def _base_floor(self) -> str:
+        """The layer under everything in this dimension: dirt ("M"), netherrack in Netherfall.  What digging
+        up a surface block (or a wall) reveals."""
+        return nf_floors.BASE if getattr(self, "current_depth", 0) == DEPTH_NETHER else "M"
+
+    def _base_floors_for(self, item_name: str) -> tuple:
+        """Tiles a ground-block item may be laid on: Netherfall's blocks only on netherrack; the overworld's
+        (wood/stone floor, grass, sand) on dirt, or on netherrack too so a base can still be built there."""
+        if item_name in nf_floors.KIND_ITEMS:
+            return (nf_floors.BASE,)
+        return ("M", nf_floors.BASE)
+
     def _hoe_grass(self, tx: int, ty: int):
         """LMB with a hoe on a grass tile: the grass is cleared (the tile becomes dirt, and grass slowly
         creeps back from its neighbours, see _tick_grass_spread) and the swing has a GRASS_SEED_CHANCE
@@ -6583,13 +6599,14 @@ class GamePanel(NetherfallMixin):
             return (can_plant(item_name, self.world.rows[ty][tx], self.current_depth)
                     and (tx, ty) not in self.world.objects)
 
-        if item_name == "dirt":
-            # Dirt only ever goes into a hole (refilling it) — nowhere else.
+        if item_name in ("dirt", "netherrack"):
+            # Dirt (netherrack, in Netherfall) only ever goes into a hole (refilling it) — nowhere else.
             return self.world.rows[ty][tx] in ("H", "~", "A") and (tx, ty) not in self.world.objects
 
-        ground_tile_items = ("wood_floor", "stone_floor", "grass", "sand")
+        ground_tile_items = ("wood_floor", "stone_floor", "grass", "sand") + tuple(
+            i for i in nf_floors.KIND_ITEMS if i != "netherrack")
         if item_name in ground_tile_items:
-            if self.world.rows[ty][tx] != "M":
+            if self.world.rows[ty][tx] not in self._base_floors_for(item_name):
                 return False
         elif (self.world.rows[ty][tx] not in self._sandbox_placeable_floor
               and self.world.rows[ty][tx] not in FARMLAND):
@@ -6971,12 +6988,13 @@ class GamePanel(NetherfallMixin):
 
         # Dirt refills a hole ("H") back into plain dirt ("M") — the reverse
         # of digging dirt with a shovel. It goes nowhere else.
-        if item_name == "dirt":
+        if item_name in ("dirt", "netherrack"):
             # Fills a hole even when it holds water (flowing OR a poured source).
             if self.world.rows[ty][tx] not in ("H", "~", "A") or (tx, ty) in self.world.objects:
                 return
-            self.world.set_tile(tx, ty, "M")
-            self._record_tile_edit(tx, ty, "M")
+            _fill = nf_floors.NETHERRACK if item_name == "netherrack" else "M"
+            self.world.set_tile(tx, ty, _fill)
+            self._record_tile_edit(tx, ty, _fill)
             self.world.flow.pop((tx, ty), None)
             self.world.lava_flow.pop((tx, ty), None)     # dirt smothers lava too
             self.lava.poke()
@@ -6995,9 +7013,10 @@ class GamePanel(NetherfallMixin):
         # shovel first if you want to change what's there. Everything
         # else (walls, stations, doors, etc.) keeps the older, looser
         # "any open ground" rule.
-        ground_tile_items = ("wood_floor", "stone_floor", "grass", "sand")
+        ground_tile_items = ("wood_floor", "stone_floor", "grass", "sand") + tuple(
+            i for i in nf_floors.KIND_ITEMS if i != "netherrack")
         if item_name in ground_tile_items:
-            if self.world.rows[ty][tx] != "M":
+            if self.world.rows[ty][tx] not in self._base_floors_for(item_name):
                 return
         elif (self.world.rows[ty][tx] not in self._sandbox_placeable_floor
               and self.world.rows[ty][tx] not in FARMLAND):
@@ -7013,9 +7032,10 @@ class GamePanel(NetherfallMixin):
                            "crimson_wall": "Wn", "nether_rock": "Wk", "fortress_wall": "Wf"}[item_name]
             self.world.objects[(tx, ty)] = wall_symbol
             # Walls sit on a dirt base, not grass — match what breaking leaves behind.
-            if self.world.rows[ty][tx] == ".":
-                self.world.set_tile(tx, ty, "M")
-                self._record_tile_edit(tx, ty, "M")
+            if self.world.rows[ty][tx] in (".", nf_floors.NYLIUM):
+                _base = self._base_floor()
+                self.world.set_tile(tx, ty, _base)
+                self._record_tile_edit(tx, ty, _base)
         elif item_name == "rail":
             self._place_rail_with_autotile(tx, ty)
         elif item_name == "crafting_table":
@@ -7098,6 +7118,11 @@ class GamePanel(NetherfallMixin):
         elif item_name == "sand":
             self.world.set_tile(tx, ty, "x")
             self._record_tile_edit(tx, ty, "x")
+        elif item_name in nf_floors.CHAR_OF_ITEM:
+            # Netherfall's own ground blocks: a real tile of their own, so they keep their look anywhere
+            _ch = nf_floors.CHAR_OF_ITEM[item_name]
+            self.world.set_tile(tx, ty, _ch)
+            self._record_tile_edit(tx, ty, _ch)
         else:
             return
 

@@ -187,6 +187,7 @@ _ITEM_TILES1_CELL = {
 # cell BEFORE scaling — the frame then grows with the icon and stays crisp
 # instead of being a thin hairline in big slots.
 _TILE_ITEM_OUTLINE = frozenset({"dirt", "road", "grass", "sand",
+                                "netherrack", "nylium", "soul_sand", "basalt", "nether_brick_floor", "crimson_floor",
                                 "wood_floor", "stone_floor"})
 
 

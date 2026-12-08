@@ -79,6 +79,12 @@ PARTICLE_COLORS: dict[str, list[tuple[int, int, int]]] = {
     "floor_sand": [(210, 190, 140), (180, 160, 110)],    # sandy tan
     "floor_road": [(170, 140, 90), (140, 110, 70)],      # packed dirt/road tan-brown
     "floor_dirt": [(117, 72, 40), (99, 61, 33)],         # dirt brown
+    "floor_netherrack": [(104, 36, 38), (72, 22, 26)],   # Netherfall ground blocks
+    "floor_nylium": [(24, 138, 142), (18, 104, 112)],
+    "floor_soul_sand": [(100, 84, 68), (76, 62, 52)],
+    "floor_basalt": [(60, 60, 72), (42, 42, 50)],
+    "floor_nether_brick": [(84, 32, 40), (58, 20, 28)],
+    "floor_crimson": [(122, 36, 70), (88, 24, 52)],
     "water_splash": [(120, 180, 255), (210, 235, 255)],  # swimming splash
     "lava_ember": [(255, 150, 30), (255, 214, 80), (230, 90, 20)],   # lava pop / spark
     "lava_splash": [(255, 120, 20), (255, 200, 60)],     # something fell into lava

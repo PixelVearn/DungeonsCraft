@@ -525,6 +525,7 @@ def _serialise_game(game_panel) -> dict:
         "chunk_torch_cache":  chunk_torch_cache,
         "chunk_sapling_cache": chunk_sapling_cache,
         "chunk_tile_cache":   chunk_tile_cache,
+        "nf_floors_v2":       True,     # Netherfall's ground blocks are their own tile characters (netherfall/floors.py)
         "chest_inv_cache":    chest_inv_cache,
         "bookshelf_inv_cache": bookshelf_inv_cache,
         "furnace_state":      furnace_state,
@@ -768,6 +769,12 @@ def _deserialise_into(data: dict, game_panel):
             (int(p.split(",")[0]), int(p.split(",")[1])): ch
             for p, ch in edits.items()
         }
+        if k[2] == 4 and not data.get("nf_floors_v2"):
+            # A save from before Netherfall had its own ground: every floor edit made there was a Netherfall
+            # block drawn as a recoloured overworld one (dirt = netherrack, grass = nylium...).  Convert them.
+            from dungeonscraft.netherfall import floors as _nf_floors
+            chunk_tile_cache[k] = {pos: _nf_floors.to_nether(ch) if isinstance(ch, str) else ch
+                                   for pos, ch in chunk_tile_cache[k].items()}
     gp._chunk_tile_cache = chunk_tile_cache
 
     # chest_inv_cache (player-edited chest contents)
