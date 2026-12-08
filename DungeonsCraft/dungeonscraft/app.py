@@ -1,5 +1,5 @@
 from pathlib import Path
-from dungeonscraft.paths import ROOT
+from dungeonscraft.paths import ROOT, ASSETS_DIR
 import sys
 import pygame
 
@@ -14,6 +14,15 @@ PROJECT_DIR = ROOT
 def main():
     pygame.init()
     pygame.mixer.init()
+
+    # Window/taskbar icon -- separate from the .exe's own icon (set via PyInstaller's
+    # --icon flag): pygame always shows its own default icon unless told otherwise, so
+    # this has to be set explicitly, before set_mode() so it's in place when the window
+    # first appears.
+    try:
+        pygame.display.set_icon(pygame.image.load(str(ASSETS_DIR / "icon_player.png")))
+    except (pygame.error, FileNotFoundError):
+        pass
 
     settings    = SettingsManager(PROJECT_DIR)
     save_mgr    = SaveManager(PROJECT_DIR)
