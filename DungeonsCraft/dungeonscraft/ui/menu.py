@@ -813,6 +813,46 @@ class Menu:
     # NOTIFICATIONS  (Settings > Notifications)
     # ═════════════════════════════════════════════════════════════════════════
 
+    def ask_keyboard_layout(self):
+        """Asked when a new world is created. Applies and saves the choice, so the keys fit
+        without opening Settings. Returns False if the player backed out (Esc)."""
+        while True:
+            self.clock.tick(60)
+            click_pos = None
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    return False
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    self._play(self._snd_back)
+                    return False
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    click_pos = event.pos
+
+            self.screen.fill(C_BG)
+            cx, gap = self.sw // 2, self.font_mid.get_linesize() * 2
+            current = self.settings.keyboard_layout
+            self._cx(self._r("Choose your keyboard", self.font_big, C_TITLE), self.sh // 5)
+            y = self.sh // 2 - gap
+            r_qw = self._btn("QWERTY  (move WASD, drop Q)", self.font_mid, cx, y,
+                             selected=current == "qwerty")
+            r_az = self._btn("AZERTY  (move ZQSD, drop A)", self.font_mid, cx, y + gap,
+                             selected=current == "azerty")
+            self._cx(self._r("You can change this later in Settings", self.font_small, C_DIM),
+                     y + gap * 2)
+            self._cursor()
+            pygame.display.flip()
+
+            if click_pos is None:
+                continue
+            for layout, rect in (("qwerty", r_qw), ("azerty", r_az)):
+                if rect.collidepoint(click_pos):
+                    self._play(self._snd_confirm)
+                    if self._input_manager:
+                        self._input_manager.apply_layout(layout)
+                    self.settings.keyboard_layout = layout
+                    self.settings.save()
+                    return True
+
     def _run_notification_settings(self, overlay=False):
         """On/Off list for the on-screen notifications. The first switch turns them ALL off;
         the others pick which kinds you still want (village, hints, recipes, status)."""

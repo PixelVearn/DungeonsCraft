@@ -86,17 +86,6 @@ def fit_to_layout(bindings: dict, layout: str) -> None:
             bindings[action] = new[action]
 
 
-def detect_layout(scancode: int, key: int) -> Optional[str]:
-    """Compare WHERE a key is (scancode) with the letter the system says it is (key)."""
-    azerty = {(pygame.KSCAN_Q, pygame.K_a), (pygame.KSCAN_A, pygame.K_q), (pygame.KSCAN_W, pygame.K_z)}
-    qwerty = {(pygame.KSCAN_Q, pygame.K_q), (pygame.KSCAN_A, pygame.K_a), (pygame.KSCAN_W, pygame.K_w)}
-    if (scancode, key) in azerty:
-        return LAYOUT_AZERTY
-    if (scancode, key) in qwerty:
-        return LAYOUT_QWERTY
-    return None
-
-
 # ── Angle → direction ─────────────────────────────────────────────────────────
 def angle_to_dir(angle_deg: float) -> str:
     """
@@ -242,7 +231,6 @@ class InputManager:
             if self.bindings.get(action) in stale_vals:
                 self.bindings[action] = defaults[action]
         fit_to_layout(self.bindings, layout)   # also repairs saves where AZERTY still dropped on Q
-        self.layout_notice: Optional[str] = None
 
         self.cursor = GameCursor(objects_dir, scale)
 
@@ -295,15 +283,6 @@ class InputManager:
 
         elif event.type == pygame.KEYDOWN:
             k = event.key
-            # Auto-detect, until the player picks a layout in Settings. Runs BEFORE the
-            # bindings are matched, so this very key press already uses the right keys.
-            if not self._settings.get("layout_chosen", False):
-                found = detect_layout(getattr(event, "scancode", 0), k)
-                if found and found != self._settings.get("keyboard_layout", LAYOUT_QWERTY):
-                    self.apply_layout(found)
-                    self.layout_notice = (f"{found.upper()} keyboard detected: move with "
-                                          + ("ZQSD, drop with A" if found == LAYOUT_AZERTY
-                                             else "WASD, drop with Q"))
             # 1-9 keys → select hotbar slot directly
             _slot_keys = [pygame.K_1, pygame.K_2, pygame.K_3,
                           pygame.K_4, pygame.K_5, pygame.K_6,

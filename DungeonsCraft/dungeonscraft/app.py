@@ -66,6 +66,8 @@ def main():
             break
 
         elif result["action"] == "new_game":
+            if not menu.ask_keyboard_layout():
+                continue                      # Esc: back to the menu, nothing created or erased
             # create_world() ends the previous session, builds the world (wiping every trace of the
             # old one), erases the slot's old files, activates the slot and writes the first save.
             if not save_mgr.create_world(result["slot"], gp,
