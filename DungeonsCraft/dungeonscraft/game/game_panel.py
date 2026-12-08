@@ -13338,6 +13338,9 @@ class GamePanel(NetherfallMixin):
                                                                  self.player.rect.center)
                                 self.player.apply_knockback(push, *combat.PLAYER_KNOCKBACK)
                                 self.player.hit_stun()
+                                if getattr(m, "IGNITE_SECONDS", 0) and self._effects.get("fire", 0.0) <= 0.0:
+                                    self.player.burn_t = max(getattr(self.player, "burn_t", 0.0),
+                                                             m.IGNITE_SECONDS)
                         continue
                     # Minecraft-zombie style: a touch mob lands ONE hit, then has to
                     # wait its attack cooldown (TOUCH_ATTACK_COOLDOWN) before it can hit

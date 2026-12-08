@@ -3,7 +3,8 @@ vearn.py -- Vearn, King of Netherfall (the "dragon").  Beat him to open the way 
 
 Stats (the player has 10 HP):
     HP 150          an iron sword hits for 4  ->  ~38 hits
-    melee swing     4 damage, big reach, quick (0.22 s wind-up, then the hit)
+    melee swing     4 damage, big reach, very quick, and the burning sword sets you alight
+                    (0.14 s wind-up, then the hit; even faster in phases 2 and 3)
     hellfire orb    3 damage + burning   (phase 1: 1 orb, phase 2: 3-fan, phase 3: 5-fan + faster)
     eruption        4 damage + burning   a red circle warns ~1.1 s before the fire pillar (3/5/7 pillars)
     ground slam     3 damage + knockback a red circle warns 0.9 s, only if you stand next to him
@@ -25,6 +26,8 @@ from dungeonscraft.core.image_loader import load_frames
 from dungeonscraft.entities.melee_monster import MeleeMonster
 from dungeonscraft.entities.monster import MOVE_DIRECTION_ORDER
 from dungeonscraft.netherfall.constants import VEARN_MAX_HP
+from dungeonscraft.rendering import combat_fx
+from dungeonscraft.rendering.particles import FIRE_PARTICLE_COLORS, FIRE_PARTICLE_SIZE, FireParticle
 
 SPRITE_UPSCALE = 1          # 1 = Vearn is drawn at his real 16x16 art size, like every other mob (was 2 = 32x32)
 
@@ -80,10 +83,12 @@ class Vearn(MeleeMonster):
     DROPS = ()
 
     ATTACK_DAMAGE = DMG_MELEE
-    ATTACK_FRAME_TIMES = (0.22, 0.10, 0.18)   # wind-up, STRIKE (the damage frame), recovery -- was (0.38, 0.14, 0.24)
-    ATTACK_COOLDOWN = 0.85                     # was 1.1
+    # Faster than a normal mob, and faster still in later phases (see _start_attack).
+    ATTACK_FRAME_TIMES = (0.14, 0.07, 0.10)   # wind-up, STRIKE (the damage frame), recovery
+    ATTACK_COOLDOWN = 0.55                     # pause after a swing before the next one
     ATTACK_REACH_TILES = 1.35
     ATTACK_ARC_DEGREES = 95.0
+    IGNITE_SECONDS = 3.0                       # a sword hit sets the player on fire (same as the orbs)
 
     HP_BAR_NAME = "Vearn, King of Netherfall"
 
@@ -115,6 +120,8 @@ class Vearn(MeleeMonster):
         self.pillars: list = []
         self.sigils: list = []
         self.waves: list = []
+        self.slash_fire: list = []         # FireParticle: embers thrown off the burning sword
+        self._fire_acc = 0.0
         self.player_hits: list = []        # [(damage, burn_seconds, (x, y), knockback)] -> game_panel
         self.sound_events: list = []       # [(name, x, y)] -> game_panel
         self.pending_summons: list = []    # [("magma_slime", x, y)] -> game_panel
@@ -152,10 +159,24 @@ class Vearn(MeleeMonster):
         super()._on_death()
         self.casting = None
         self.orbs.clear(); self.pillars.clear(); self.sigils.clear(); self.waves.clear()
+        self.slash_fire.clear()
         self._snd("demon_king_death", at=False)
 
     def _is_busy(self) -> bool:
         return self.attacking or self.casting is not None
+
+    def _start_attack(self, angle: float) -> None:
+        """Vearn's sword swing is faster than any other melee mob's, and every phase after the
+        first speeds it up again.  The times are derived from the class defaults each time, so
+        the multipliers never compound."""
+        mult = 1.35 if self.phase >= 3 else (1.15 if self.phase == 2 else 1.0)
+        self.ATTACK_FRAME_TIMES = tuple(t / mult for t in type(self).ATTACK_FRAME_TIMES)
+        self.ATTACK_COOLDOWN = type(self).ATTACK_COOLDOWN / mult
+        self._fire_acc = 0.0
+        # His own sword-fire whoosh replaces the generic "swing" sound game_panel plays.
+        self._swing_snd_done = True
+        self._snd("demon_king_sword_swing")
+        super()._start_attack(angle)
 
     def _update_aggro(self, dt, dist, my_tile, player_tile, is_blocked_tile) -> None:
         self.is_aggroed = self.engaged
@@ -270,6 +291,7 @@ class Vearn(MeleeMonster):
         self._blocked = is_blocked_tile
         if self.dying:
             self._tick_spells(dt, player_rect)
+            self._tick_melee_fire(dt)
             return super().update(dt, player_rect, colliders_for_rect, tile_w, tile_h, is_blocked_tile,
                                   other_monster_rects, reachable_check, other_monsters)
         self.speed = self.SPEED * max(1, self.scale) * (1.3 if self.phase == 3 else 1.0)
@@ -289,6 +311,7 @@ class Vearn(MeleeMonster):
                        other_monster_rects, reachable_check, other_monsters)
         self._keep_in_arena()
         self._tick_spells(dt, player_rect)
+        self._tick_melee_fire(dt)
 
     # ── chunk changes (see GamePanel._shift_viewport / _thaw_or_freeze) ───────────────────
     def shift_world(self, dx: float, dy: float) -> None:
@@ -301,6 +324,10 @@ class Vearn(MeleeMonster):
             for e in lst:
                 e["x"] += dx
                 e["y"] += dy
+        for p in self.slash_fire:
+            p.x += dx
+            p._base_x += dx
+            p.y += dy
         if self.casting is not None and self.casting.get("target") is not None:
             tx, ty = self.casting["target"]
             self.casting["target"] = (tx + dx, ty + dy)
@@ -315,6 +342,7 @@ class Vearn(MeleeMonster):
         centre until game_panel sets it again, and give a short breather before the next cast."""
         self.casting = None
         self.orbs.clear(); self.pillars.clear(); self.waves.clear(); self.sigils.clear()
+        self.slash_fire.clear()
         self.home_px = None
         self.engaged = False
         self._spell_cd = max(self._spell_cd, 1.5)
@@ -394,6 +422,51 @@ class Vearn(MeleeMonster):
                 self.pending_summons.append(("magma_slime", s["x"], s["y"]))
         self.sigils = [s for s in self.sigils if s["t"] < 1.05]
 
+    # ── fire on the sword ────────────────────────────────────────────────────────────────
+    def _swing_progress(self) -> float:
+        """0..1 through the damaging part of the sword swing (0 during the wind-up)."""
+        windup = sum(self.ATTACK_FRAME_TIMES[:self.ATTACK_ACTIVE_FRAME])
+        rest = max(1e-6, sum(self.ATTACK_FRAME_TIMES) - windup)
+        return max(0.0, min(1.0, (self._attack_t - windup) / rest))
+
+    def _tick_melee_fire(self, dt: float) -> None:
+        """Live embers thrown off the burning blade.  During the wind-up they gather at the
+        start of the arc; once the strike sweeps, the blade tip and its whole crescent trail
+        fire.  FireParticle gives the flames the game's usual chunky, flickering pixel look."""
+        self.slash_fire = [p for p in self.slash_fire if p.update(dt)]
+        if not self.attacking or self.dying or self.casting is not None:
+            self._fire_acc = 0.0
+            return
+        windup = sum(self.ATTACK_FRAME_TIMES[:self.ATTACK_ACTIVE_FRAME])
+        s = max(1, self.scale)
+        self._fire_acc += dt * (120.0 if self._attack_t >= windup else 35.0)
+        n = int(self._fire_acc)
+        self._fire_acc -= n
+        if n <= 0:
+            return
+        ts = self.tile_size
+        half = math.radians(self.ATTACK_ARC_DEGREES) * 0.5
+        reach = self.attack_radius(self.attack_angle)
+        ox, oy = self.rect.centerx, self.rect.centery - ts * 0.25
+        for _ in range(n):
+            if self._attack_t < windup:
+                ang = self.attack_angle - half
+                r = reach * random.uniform(0.70, 0.95)
+            else:
+                eased = 1.0 - (1.0 - self._swing_progress()) ** 2
+                ang = self.attack_angle - half + 2.0 * half * eased
+                ang += random.uniform(-0.12, 0.12)
+                r = reach * random.uniform(0.55, 1.05)
+            px = ox + math.cos(ang) * r
+            py = oy + math.sin(ang) * r
+            push = random.uniform(25, 75) * s
+            vx = math.cos(ang) * push + random.uniform(-14, 14) * s
+            vy = math.sin(ang) * push * 0.55 - random.uniform(14, 34) * s
+            col = (255, 240, 160) if random.random() < 0.25 else random.choice(FIRE_PARTICLE_COLORS)
+            self.slash_fire.append(FireParticle(px, py, vx, vy, col,
+                                                random.choice((0.22, 0.30, 0.38)),
+                                                max(1, FIRE_PARTICLE_SIZE * s)))
+
     def _snd_at(self, name, x, y):
         self.sound_events.append((name, x, y))
 
@@ -440,6 +513,24 @@ class Vearn(MeleeMonster):
             r = max(2, int(w["t"] / 0.5 * 3.2 * ts))
             img = pygame.transform.scale(art["wave"][min(3, int(w["t"] / 0.14))], (r * 2, r * 2))
             screen.blit(img, (w["x"] - r - cx, w["y"] - r - cy))
+        # The burning sword: layered fiery crescents along the swing, plus the embers flying off it.
+        if self.attacking and not self.dying:
+            windup = sum(self.ATTACK_FRAME_TIMES[:self.ATTACK_ACTIVE_FRAME])
+            if self._attack_t >= windup:
+                prog = self._swing_progress()
+                o = (self.rect.centerx - cx, self.rect.centery - cy)
+                radius = self.attack_radius(self.attack_angle)
+                arc = math.radians(self.ATTACK_ARC_DEGREES)
+                for i, col in enumerate(((255, 74, 18), (255, 146, 32), (255, 226, 110))):
+                    combat_fx.draw_swing_arc(screen, o, self.attack_angle,
+                                             radius * (1.0 - 0.12 * i),
+                                             arc * (1.0 - 0.06 * i), prog, col)
+        for p in self.slash_fire:
+            if p.visible():
+                size = p.current_size()
+                half = size // 2
+                pygame.draw.rect(screen, p.color,
+                                 (int(p.x - cx) - half, int(p.y - cy) - half, size, size))
 
     def draw(self, screen, camera_offset):
         self._hp_bar_t = 0.0            # the big screen bar replaces the small floating one
