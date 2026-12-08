@@ -169,14 +169,13 @@ _RECIPES: dict[str, dict] = {
                      }),
 
     # Stone bricks: light frame is only ~12 levels brighter than the brick
-    # body, so just blend it to body.  Row 13 is a light bevel line sitting on
-    # top of the mortar course — turn it into brick shading and let any
-    # vertical mortar from the row above carry through.
+    # body, so just blend it to body.  With a wall below, rows
+    # 13-14 finish the bottom bricks; row 15 is the mortar between tiles.
     "stone": dict(cell=(8, 6), material="stone",
                   light={(156, 156, 156), (155, 158, 158)},
                   fill=[((144, 142, 140), 1)],
-                  bottom_rows={13: "shade"},
-                  shade=(86, 85, 84), edge_ref_row=12),
+                  bottom_rows={13: "brick", 14: "brick"},
+                  edge_ref_row=12),
 
     # Wood planks: light frame -> plank colour.  The 2 dark rows at the
     # bottom become "one more plank + one plank seam" so stacked planks keep
@@ -448,9 +447,25 @@ class WallAutotiler:
                         above = out.get_at((x, row - 1))
                         lum = (above[0] + above[1] + above[2]) // 3
                         col = _rgb(above) if lum < 60 else shade
+                    elif spec == "brick":
+                        # finish the brick: vertical mortar carries down,
+                        # the rest copies the middle course (rows 8 and 9)
+                        above = out.get_at((x, row - 1))
+                        if sum(above[:3]) < 180:
+                            col = _rgb(above)
+                        else:
+                            sx = min(max(x, 2), 13)
+                            if sum(base.get_at((sx, row - 5))[:3]) < 180:
+                                sx -= 1
+                            col = _rgb(base.get_at((sx, row - 5)))
                     else:
                         col = spec
                     out.set_at((x, row), (*col, a))
+
+            if sprite_id == "stone":    # keep the side outline unbroken
+                for x, side in ((0, W), (15, E)):
+                    if not fused & side:
+                        out.set_at((x, 15), base.get_at((x, 12)))
 
         # Inner corners: both neighbours present but the diagonal is open
         # floor -> bring back a little of the original highlight so the
