@@ -448,10 +448,16 @@ def _serialise_game(game_panel) -> dict:
             "despawn_age":             round(drop.life, 3),
         })
 
-    # spawned_chunks: set of (cx, cy) tuples
+    # spawned_chunks: set of (cx, cy) tuples. One guard per loadable depth -- this is what
+    # stops a chunk's baked monster_placements from spawning a fresh batch every time the
+    # game is reopened. Nether (depth 4) must be here too: with it missing, each load put
+    # the saved live mobs back AND re-spawned every visible Nether chunk's placements,
+    # so reopening repeatedly built up an army at the same spots.
     spawned_chunks_ow = [list(k) for k in gp._spawned_chunks]
     spawned_chunks_d1 = [list(k) for k in getattr(gp, "_spawned_chunks_d1", set())]
     spawned_chunks_d2 = [list(k) for k in getattr(gp, "_spawned_chunks_d2", set())]
+    spawned_chunks_d3 = [list(k) for k in getattr(gp, "_spawned_chunks_d3", set())]
+    spawned_chunks_d4 = [list(k) for k in getattr(gp, "_spawned_chunks_d4", set())]
 
     # nav_stack: list of (depth, cx, cy, wx, wy) tuples
     nav_stack = [list(entry) for entry in gp._nav_stack]
@@ -546,6 +552,8 @@ def _serialise_game(game_panel) -> dict:
         "spawned_chunks_ow":  spawned_chunks_ow,
         "spawned_chunks_d1":  spawned_chunks_d1,
         "spawned_chunks_d2":  spawned_chunks_d2,
+        "spawned_chunks_d3":  spawned_chunks_d3,
+        "spawned_chunks_d4":  spawned_chunks_d4,
         "nav_stack":          nav_stack,
         "mobs":               mobs,
         # Placed minecarts of every depth, as stable WORLD tiles + exact motion (+ "rider").
@@ -991,7 +999,9 @@ def _deserialise_into(data: dict, game_panel):
     # the new world, and never match anything in this save file.
     gp.item_drops.drops = []
 
-    # spawned_chunks (so monsters don't respawn in visited areas)
+    # spawned_chunks (so monsters don't respawn in visited areas) — one set per depth,
+    # including the Nether. A missing key (older saves) just leaves that depth's set
+    # empty, which is the old behaviour for that one load; the next save records it.
     gp._spawned_chunks = {
         tuple(entry) for entry in data.get("spawned_chunks_ow", [])
     }
@@ -1000,6 +1010,12 @@ def _deserialise_into(data: dict, game_panel):
     }
     gp._spawned_chunks_d2 = {
         tuple(entry) for entry in data.get("spawned_chunks_d2", [])
+    }
+    gp._spawned_chunks_d3 = {
+        tuple(entry) for entry in data.get("spawned_chunks_d3", [])
+    }
+    gp._spawned_chunks_d4 = {
+        tuple(entry) for entry in data.get("spawned_chunks_d4", [])
     }
     # Monsters set aside by a death respawn belong to the world being left
     # (live monsters are never saved), so they must not carry into this one.

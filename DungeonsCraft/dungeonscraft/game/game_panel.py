@@ -761,9 +761,16 @@ class GamePanel(NetherfallMixin):
         self._egg_throw_cd = 0.0
         self._world_monsters: dict[tuple[int,int], list] = {}
         self._spawned_chunks: set[tuple[int,int]] = set()
-        # Depth-scoped monster spawn tracking for dungeon levels
+        # Depth-scoped monster spawn tracking for dungeon levels. Every depth that can be
+        # loaded needs one of these: it is the one-time guard that stops a chunk's baked
+        # monster_placements from spawning again after a save/load. Missing a depth here
+        # (the Nether used to be missing) made its chunk monsters re-spawn on every load
+        # while the saved live ones were restored too -- the population then grew by a
+        # full wave each time the game was reopened. Keep in sync with save_manager.
         self._spawned_chunks_d1: set[tuple[int,int]] = set()
         self._spawned_chunks_d2: set[tuple[int,int]] = set()
+        self._spawned_chunks_d3: set[tuple[int,int]] = set()
+        self._spawned_chunks_d4: set[tuple[int,int]] = set()
         # Monsters/sheep that were alive on a depth when the player died on
         # it, kept by STABLE WORLD POSITION and put back the next time that
         # depth's viewport is built (see respawn_after_death and
@@ -1420,6 +1427,8 @@ class GamePanel(NetherfallMixin):
         self._spawned_chunks.clear()
         self._spawned_chunks_d1.clear()
         self._spawned_chunks_d2.clear()
+        self._spawned_chunks_d3.clear()
+        self._spawned_chunks_d4.clear()
         self._nf_reset_for_new_world()
         self.monsters.clear()
         self.sheep.clear()

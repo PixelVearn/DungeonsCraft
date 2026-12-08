@@ -109,6 +109,31 @@ def test_lava_survives_save_and_load(game):
     assert before == after and before[0] >= 2
 
 
+def test_every_depth_spawn_guard_survives_save_and_load(game):
+    """The per-depth "this chunk already placed its monsters" sets must round-trip.
+
+    If a loadable depth's set is not saved (the Nether used to be the missing one), every
+    load re-spawns that depth's baked monster placements while also restoring the saved
+    live mobs -- so quitting and reopening grew the population at the same spots.
+    """
+    gp, saves, _, tmp = game
+    gp._spawned_chunks = {(1, 2)}
+    gp._spawned_chunks_d1 = {(3, 4)}
+    gp._spawned_chunks_d2 = {(5, 6)}
+    gp._spawned_chunks_d3 = {(7, 8)}
+    gp._spawned_chunks_d4 = {(9, 10)}
+    assert saves.save(0, gp)
+
+    from dungeonscraft.game.game_panel import GamePanel
+    gp2 = GamePanel(tmp, screen=gp.screen, settings=gp.settings, save_manager=saves, clock=gp.clock)
+    assert saves.load(0, gp2)
+    assert {(1, 2)} <= gp2._spawned_chunks          # the loaded viewport adds its own chunks
+    assert gp2._spawned_chunks_d1 == {(3, 4)}
+    assert gp2._spawned_chunks_d2 == {(5, 6)}
+    assert gp2._spawned_chunks_d3 == {(7, 8)}
+    assert gp2._spawned_chunks_d4 == {(9, 10)}
+
+
 def _find_plain_grass(gp):
     """A loaded composite grass tile with nothing on it, near the player."""
     w = gp.world
