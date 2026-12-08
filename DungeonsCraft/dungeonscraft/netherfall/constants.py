@@ -5,7 +5,7 @@ from dungeonscraft.world.world_state import DEPTH_NETHER, CHUNK_W, CHUNK_H   # n
 ARENA_CHUNK = (0, 0)
 ARENA_CENTER = (20, 15)          # chunk-local tile (lx, ly) of the middle of the arena
 ARENA_RADIUS = 7.6               # walkable floor radius, in tiles (a 20x14-tile screen shows the whole floor)
-ARRIVAL_LOCAL = (20, 28)         # where you appear after stepping through the skull gate
+ARRIVAL_LOCAL = (20, 21)         # where you appear after the skull gate: INSIDE the sealed arena, south of the middle
 
 # -- skull gate tile characters (ground tiles; Greek letters are free: see world/furniture.py) --
 GATE_FRAME_EMPTY = "\u03a9"      # Omega  frame, no skull yet
@@ -21,3 +21,5 @@ NETHER_WOOD_ITEMS = ("crimson_stem", "crimson_plank", "crimson_wall")
 
 # -- Vearn ----------------------------------------------------------------------------------
 VEARN_MAX_HP = 150
+
+SEAL_RING_WIDTH = 1.3            # the obsidian ring is sealed out to ARENA_RADIUS + this (see nether_gen._stamp_sanctum)

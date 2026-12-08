@@ -3726,6 +3726,11 @@ class GamePanel(NetherfallMixin):
         if kind is None:
             return
 
+        # Vearn's arena wall is sealed with magic until he is dead (netherfall/dimension.py)
+        if is_map_wall and symbol == "Q" and self._nf_tile_sealed(tx, ty):
+            self._nf_sealed_hit(tx, ty)
+            return
+
         # Ore gating: need a pickaxe of sufficient tier equipped, or the
         # attack does nothing at all — no partial damage, no particles,
         # exactly like swinging at Minecraft stone with your bare hand.

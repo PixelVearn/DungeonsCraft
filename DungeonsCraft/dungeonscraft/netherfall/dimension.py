@@ -112,6 +112,50 @@ class NetherfallMixin:
         ox, oy = 1 + (dcx + r) * IW, 1 + (dcy + r) * IH
         return ox + C.ARENA_CENTER[0] - 1, oy + C.ARENA_CENTER[1] - 1
 
+    # ── the sealed arena ─────────────────────────────────────────────────────────────────
+    def _nf_tile_sealed(self, tx: int, ty: int) -> bool:
+        """True for an obsidian tile of Vearn's wall while he is alive: sealed with magic, can't be mined."""
+        if self.current_depth != DEPTH_NETHER or self.netherfall_state.get("vearn_defeated"):
+            return False
+        if self._nf_char(tx, ty) != "Q":
+            return False
+        c = self._nf_arena_center_tile()
+        if c is None:
+            return False
+        return math.hypot(tx - c[0], ty - c[1]) <= C.ARENA_RADIUS + C.SEAL_RING_WIDTH + 0.01
+
+    def _nf_sealed_hit(self, tx: int, ty: int) -> None:
+        """Feedback for hitting the sealed wall: violet sparks and a message, nothing breaks."""
+        ts = self.tile_size
+        self.particles.spawn_burst(tx * ts + ts // 2, ty * ts + ts // 2, "ore_obsidian", 3)
+        self._nf_toast("The obsidian is sealed by dark magic. Defeat Vearn!", 2.0)
+
+    def _nf_draw_seal(self) -> None:
+        """A pulsing violet glow over the sealed wall (only the visible part of it, ~40 tiles)."""
+        if self.current_depth != DEPTH_NETHER or self.netherfall_state.get("vearn_defeated"):
+            return
+        c = self._nf_arena_center_tile()
+        if c is None or self.world is None:
+            return
+        ts, off = self.tile_size, self.camera.offset
+        if getattr(self, "_nf_seal_surf_ts", None) != ts:
+            self._nf_seal_surf = pygame.Surface((ts, ts), pygame.SRCALPHA)
+            self._nf_seal_surf.fill((170, 110, 255, 255))
+            self._nf_seal_surf_ts = ts
+        surf = self._nf_seal_surf
+        surf.set_alpha(int(70 + 45 * math.sin(self._nf_clock * 3.0)))
+        sw, sh = self.screen.get_size()
+        x0, y0 = int(off.x) // ts, int(off.y) // ts
+        rmax = C.ARENA_RADIUS + C.SEAL_RING_WIDTH + 0.01
+        rows = self.world.rows
+        for ty in range(max(0, y0), min(self.world.h, y0 + sh // ts + 2)):
+            if abs(ty - c[1]) > rmax:
+                continue
+            row = rows[ty]
+            for tx in range(max(0, x0), min(self.world.w, x0 + sw // ts + 2)):
+                if row[tx] == "Q" and math.hypot(tx - c[0], ty - c[1]) <= rmax:
+                    self.screen.blit(surf, (tx * ts - int(off.x), ty * ts - int(off.y)))
+
     # ── skull gate: place / take back ────────────────────────────────────────────────────
     def _nf_try_skull_interact(self) -> bool:
         """RMB on a gate frame.  True if the click was used up here."""
@@ -208,7 +252,7 @@ class NetherfallMixin:
         self._fade("in")
         self.sound.play_nether_music()
         self._nf_gate_cd = 1.5
-        self._nf_toast("Netherfall. Defeat Vearn to find the way home.", 4.0)
+        self._nf_toast("You are sealed in Vearn's sanctum. Defeat him to find the way home.", 4.5)
         self.save_manager.autosave(self, reason="entered Netherfall")
 
     def _leave_netherfall(self) -> None:
@@ -487,6 +531,7 @@ class NetherfallMixin:
                 for tx in range(max(0, x0), min(self.world.w, x0 + sw // ts + 2)):
                     if row[tx] == C.GATE_OPEN:
                         self.screen.blit(frames[idx], (tx * ts - int(off.x), ty * ts - int(off.y)))
+        self._nf_draw_seal()
         v = self._nf_find_vearn()
         if v is not None:
             v.draw_ground_fx(self.screen, off)

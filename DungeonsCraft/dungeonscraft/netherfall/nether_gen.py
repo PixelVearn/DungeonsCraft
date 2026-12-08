@@ -219,22 +219,16 @@ def _stamp_sanctum(grid, objects) -> None:
     for ly in range(1, h - 1):
         for lx in range(1, w - 1):
             d = math.hypot(lx - ax, ly - ay)
-            south = ly > ay and abs(lx - ax) <= 1          # the gate / causeway
             if d <= R:
                 grid[ly][lx] = "O"                           # nether-brick sanctum floor
                 objects.pop((lx, ly), None)
-            elif d <= R + 1.3:
-                grid[ly][lx] = "O" if south else "Q"         # obsidian ring, open to the south
-                objects.pop((lx, ly), None)
+            elif d <= R + C.SEAL_RING_WIDTH:
+                grid[ly][lx] = "Q"                           # obsidian ring: CLOSED all the way round, sealed
+                objects.pop((lx, ly), None)                  # by magic until Vearn dies (dimension.py)
             elif d <= R + 3.6:
-                grid[ly][lx] = "O" if south else "A"         # lava moat, one causeway across
+                grid[ly][lx] = "A"                           # lava moat outside the wall
                 objects.pop((lx, ly), None)
-    # arrival platform (where the skull gate delivers you), tied into the causeway
-    px, py = C.ARRIVAL_LOCAL
-    for ly in range(py - 3, h - 1):
-        for lx in range(px - 3, px + 4):
-            grid[ly][lx] = "O"
-            objects.pop((lx, ly), None)
+    # you arrive INSIDE the arena (C.ARRIVAL_LOCAL), so there is no causeway or outside platform any more
     # obsidian pillars around the floor (cover from Vearn's hellfire)
     for k in range(8):
         a = k * math.pi / 4 + math.pi / 8
