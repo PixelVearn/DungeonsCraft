@@ -436,6 +436,16 @@ class InputManager:
         self._settings["keyboard_layout"] = layout
         self._save_bindings()
 
+    def reset_bindings(self):
+        """Reset every rebindable action back to the default for the current
+        keyboard layout (QWERTY/AZERTY), without changing that layout."""
+        layout = self._settings.get("keyboard_layout", LAYOUT_QWERTY)
+        defaults = (DEFAULT_BINDINGS_AZERTY
+                    if layout == LAYOUT_AZERTY
+                    else DEFAULT_BINDINGS_QWERTY)
+        self.bindings = dict(defaults)
+        self._save_bindings()
+
     def rebind(self, action: str, new_binding):
         """
         Rebind an action to a keyboard key (int) or mouse button (str "mouse_N").

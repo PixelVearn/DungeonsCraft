@@ -971,7 +971,8 @@ class Menu:
                 action_rects.append((action_id, kr))
 
             back_y  = start_y + len(ACTIONS) * row_h + 10
-            r_back  = self._btn("<< Back", self.font_mid, self.sw // 2, back_y + 14)
+            r_reset = self._btn("Reset to Default", self.font_mid, int(self.sw * 0.30), back_y + 14, warn=True)
+            r_back  = self._btn("<< Back", self.font_mid, int(self.sw * 0.70), back_y + 14)
 
             lay_note = self._r(
                 f"Keyboard Layout: {self.settings.keyboard_layout.upper()}  — change in Settings > Keyboard Layout",
@@ -985,6 +986,17 @@ class Menu:
                 if r_back.collidepoint(click_pos):
                     self._play(self._snd_back)
                     return
+                if r_reset.collidepoint(click_pos):
+                    if self._worlds._dlg_confirm(
+                            "Reset Controls",
+                            ["Reset all keybindings to their defaults?",
+                             "This cannot be undone."],
+                            "Reset", danger=True):
+                        self._input_manager.reset_bindings()
+                        self.settings.keybindings = self._input_manager.bindings
+                        self.settings.save()
+                        self._play(self._snd_confirm)
+                    continue
                 for action_id, kr in action_rects:
                     if kr.collidepoint(click_pos):
                         self._play(self._snd_confirm)

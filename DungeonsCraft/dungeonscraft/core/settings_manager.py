@@ -10,8 +10,8 @@ from pathlib import Path
 
 
 _DEFAULTS: dict = {
-    "music_volume":     0.5,
-    "sfx_volume":       0.8,
+    "music_volume":     1.0,
+    "sfx_volume":       1.0,
     "fullscreen":       True,
     "display_scale":    4,        # 1=small  2=medium  3=large  4=largest
     "keyboard_layout":  "qwerty", # "qwerty" or "azerty"
