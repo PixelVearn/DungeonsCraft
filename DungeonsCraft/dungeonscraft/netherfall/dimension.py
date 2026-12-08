@@ -383,7 +383,7 @@ class NetherfallMixin:
                 oy = random.uniform(-0.1, 0.25) * ts
                 self.fire_particles.particles.append(FireParticle(
                     m.rect.centerx + ox, m.rect.centery + oy,
-                    random.uniform(-8, 8) * s, -random.uniform(18, 34) * s,
+                    random.uniform(-8, 8) * s, -random.uniform(8, 15) * s,   # slower, shorter rise than a torch's flame
                     random.choice(FIRE_PARTICLE_COLORS), random.choice((0.3, 0.4, 0.5)),
                     max(1, FIRE_PARTICLE_SIZE * s)))
         for k in [k for k in self._nf_fire_acc if k not in seen]:
