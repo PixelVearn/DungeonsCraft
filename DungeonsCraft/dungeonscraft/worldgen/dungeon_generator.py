@@ -178,7 +178,7 @@ def _lever_wall(rows: list[str], objects: dict, pos: tuple, free_wall):
     def walkable(t):
         x, y = t
         return (1 <= x <= w - 2 and 1 <= y <= h - 2 and rows[y][x] not in _WALL_MOUNT_CHARS + ("A",)
-                and objects.get(t) in (None, "Lv", "L", "rail", "Cd", "Co"))
+                and objects.get(t) in (None, "Lv", "L", "rail", "Cd", "Co", "Fd"))
 
     side, todo = {pos}, [pos]               # floor the player can use without passing a door
     while todo:
@@ -201,6 +201,14 @@ def _lever_wall(rows: list[str], objects: dict, pos: tuple, free_wall):
             if (1 <= fx <= w - 2 and 1 <= fy <= h - 2 and rows[fy][fx] in ("#", "A")
                     and any((fx + i, fy + j) in side for i, j in sides4)):
                 rows[fy] = rows[fy][:fx] + "M" + rows[fy][fx + 1:]
+                return (x, y)
+    if door is not None:                    # last resort: a fence beside the door becomes brick
+        for x, y in ((door[0] - 1, door[1]), (door[0] + 1, door[1]),
+                     (door[0], door[1] - 1), (door[0], door[1] + 1)):
+            if (objects.get((x, y)) in ("Sf", "Ff") and _nearest_iron_door(objects, (x, y)) == door
+                    and any((x + dx, y + dy) in side for dx, dy in sides4)):
+                del objects[(x, y)]
+                rows[y] = rows[y][:x] + "S" + rows[y][x + 1:]
                 return (x, y)
     return None
 

@@ -24,3 +24,5 @@ Blocks, fences, items
     crimson fence         = c8,r15
     fortress fence        = c9,r15
     smooth nether fence   = c10,r15
+    fortress door         = c11,r15
+    fortress door (open)  = c12,r15

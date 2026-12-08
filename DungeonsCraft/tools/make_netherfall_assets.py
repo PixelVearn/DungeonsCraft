@@ -174,6 +174,16 @@ def make_extra(S: Image.Image) -> None:
     S.paste(out, cellbox(6, 15)[:2])
 
 
+def make_doors(S: Image.Image) -> None:
+    """Fortress door (closed c11,r15 / open c12,r15), from the castle door: only the wood changes, the iron stays."""
+    base = Image.open(ASSETS / "tiles" / "DungeonsCraft_Tiles1.png").convert("RGBA")
+    wood = lambda p: p[0] > p[1] + 8 and _lum(p) > 24
+    for src, dst in (((10, 13), (11, 15)), ((11, 13), (12, 15))):
+        door = base.crop(cellbox(*src))
+        recolor_cell(door, (0, 0, 16, 16), STEM_DARK, wood)
+        S.paste(door, cellbox(*dst)[:2])
+
+
 def make_slime() -> None:
     src = ASSETS / "monster" / "slime"
     dst = ASSETS / "monster" / "magma_slime"
@@ -191,6 +201,7 @@ def main() -> None:
     OUT_TILES.mkdir(parents=True, exist_ok=True)
     S = make_sheet()
     make_extra(S)
+    make_doors(S)
     # keep only the Nether's own cells; the game lays them over Tiles1 (netherfall/sheet.py)
     base = Image.open(ASSETS / "tiles" / "DungeonsCraft_Tiles1.png").convert("RGBA")
     own = Image.new("RGBA", S.size, (0, 0, 0, 0))

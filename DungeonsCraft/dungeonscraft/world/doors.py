@@ -5,6 +5,7 @@ Hand-operated doors: every CLOSED door symbol and its OPEN twin, in one place.
 
     "|"   wooden door, closed (solid)        "D"    wooden door, open (walkable)
     "Cd"  castle door, closed (solid)        "Cdo"  castle door, open (walkable)
+    "Fd"  fortress door, closed (solid)      "Fdo"  fortress door, open (Nether sheet art)
 
 They behave identically (right-click / E toggles them, villagers open them on their way and shut
 them behind, monsters never open them, arrows stop at a closed one); only the art differs.  The
@@ -17,8 +18,10 @@ from __future__ import annotations
 
 WOOD_DOOR, WOOD_DOOR_OPEN = "|", "D"
 CASTLE_DOOR, CASTLE_DOOR_OPEN = "Cd", "Cdo"
+FORTRESS_DOOR, FORTRESS_DOOR_OPEN = "Fd", "Fdo"      # Nether fortress version of the castle door
 
-OPEN_OF = {WOOD_DOOR: WOOD_DOOR_OPEN, CASTLE_DOOR: CASTLE_DOOR_OPEN}        # closed -> its open twin
+OPEN_OF = {WOOD_DOOR: WOOD_DOOR_OPEN, CASTLE_DOOR: CASTLE_DOOR_OPEN,
+           FORTRESS_DOOR: FORTRESS_DOOR_OPEN}                                # closed -> its open twin
 CLOSED_OF = {v: k for k, v in OPEN_OF.items()}                               # open -> its closed twin
 
 CLOSED_DOORS = frozenset(OPEN_OF)
@@ -64,10 +67,12 @@ _DOUBLE = {
     WOOD_DOOR:        dict(cell=(11, 10), open=False, arch=False),
     CASTLE_DOOR_OPEN: dict(cell=(11, 13), open=True,  arch=True),
     WOOD_DOOR_OPEN:   dict(cell=(12, 10), open=True,  arch=False),
+    FORTRESS_DOOR:      dict(cell=(11, 15), open=False, arch=True, nether=True),
+    FORTRESS_DOOR_OPEN: dict(cell=(12, 15), open=True,  arch=True, nether=True),
 }
 
 
-def double_door_images(cell_fn, tile_px: int) -> dict:
+def double_door_images(cell_fn, tile_px: int, nether_cell_fn=None) -> dict:
     """{'Cd#l': Surface, 'Cd#r': ..., 'Cdo#l': ..., '|#l': ..., ...} built from the 16x16 single-door
     cells.  cell_fn(col, row) -> a fresh 16x16 Surface.
     Closed: two mirrored leaves meeting in a clean seam (handles / emblems sit symmetrically).
@@ -92,7 +97,7 @@ def double_door_images(cell_fn, tile_px: int) -> dict:
                 img.set_at((x, y), (0, 0, 0, 0))
 
     for sym, spec in _DOUBLE.items():
-        s = cell_fn(*spec["cell"])
+        s = (nether_cell_fn if spec.get("nether") else cell_fn)(*spec["cell"])
         right = pygame.Surface((16, 16), pygame.SRCALPHA)
         right.blit(s, (0, 0))
         if not spec["open"]:

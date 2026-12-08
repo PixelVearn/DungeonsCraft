@@ -20,6 +20,7 @@ ITEM_CELLS = {
     "nether_brick_floor": (10, 14), "crimson_floor": (11, 14),
     "cursed_skull": (6, 15), "smooth_nether_rock": (7, 15), "crimson_fence": (8, 15),
     "fortress_fence": (9, 15), "smooth_nether_fence": (10, 15),
+    "fortress_door": (11, 15), "fortress_door_open": (12, 15),     # blocks only, not items
 }
 
 

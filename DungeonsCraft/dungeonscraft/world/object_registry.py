@@ -185,7 +185,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "Nf", "Ff", "Qf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "Fd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "Nf", "Ff", "Qf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / sheet_name
@@ -272,6 +272,8 @@ class ObjectRegistry:
             "Id": from_tiles1(13, 10),  # Dungeon Door (iron bars, closed) — solid
             "Io": from_tiles1(14, 10),  # Dungeon Door (iron bars, opened) — walkable
             "Cd": from_tiles1(10, 13),  # Castle door (closed) — solid; noble mansions, the keep, castle barracks
+            "Fd": from_nether(*nether_sheet.ITEM_CELLS["fortress_door"]),
+            "Fdo": from_nether(*nether_sheet.ITEM_CELLS["fortress_door_open"]),
             "Cdo": from_tiles1(11, 13), # Castle door (open) — walkable (see world/doors.py)
             "L":  from_tiles1(15, 10),  # Torch (placeable, not solid)
             "Y":  from_tiles1(14, 6),   # Sapling (planted, growing — not solid)
@@ -362,7 +364,8 @@ class ObjectRegistry:
         if tiles1 is not None:
             from dungeonscraft.world import doors as _doors
             self.images.update(_doors.double_door_images(
-                lambda c, r: tiles1.subsurface((c * _CELL, r * _CELL, _CELL, _CELL)).copy(), tile_px))
+                lambda c, r: tiles1.subsurface((c * _CELL, r * _CELL, _CELL, _CELL)).copy(), tile_px,
+                lambda c, r, ns=nether_sheet.load(tiles_dir): ns.subsurface((c * _CELL, r * _CELL, _CELL, _CELL)).copy()))
 
         # Wheat autotiling: "Wh4#<mask>" (ripe) and "Wh3#<mask>" (3rd stage) variants
         # (see wheat_look.py).

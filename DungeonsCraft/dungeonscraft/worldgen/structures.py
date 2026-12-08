@@ -583,7 +583,7 @@ def _door_leaks(plan) -> bool:
     return False
 
 
-def _build_plan(rng, cols, rows, sw, sh, portal=None):
+def _build_plan(rng, cols, rows, sw, sh, portal=None, library=True):
     fw = 2 + cols * sw + STREET * (cols - 1)
     fh = 2 + rows * sh + STREET * (rows - 1)
     plan = _Plan(fw, fh)
@@ -638,7 +638,7 @@ def _build_plan(rng, cols, rows, sw, sh, portal=None):
     if others and sw >= 7 and sh >= 6:
         n = others.pop(0)
         kinds[n] = "cells"
-    wanted = ["library", "treasury", "library", "hall"]
+    wanted = ["library", "treasury", "library", "hall"] if library else ["treasury", "hall"]
     for n in others:
         k = wanted.pop(0) if wanted else "hall"
         if k == "library" and not (sw >= 9 and sh >= 7):
@@ -1004,7 +1004,7 @@ _STRONGHOLD_SIZES = [(3, 2, 9, 10), (3, 2, 8, 9), (2, 2, 12, 10),
                      (2, 2, 10, 9), (2, 2, 9, 8), (2, 2, 8, 7)]
 
 
-def carve_stronghold(grid, objects, rng, w, h, monsters, chance=0.28, portal=None, margin=2) -> bool:
+def carve_stronghold(grid, objects, rng, w, h, monsters, chance=0.28, portal=None, margin=2, library=True) -> bool:
     """Stamp one stronghold into a deep-dungeon chunk (about `chance` of chunks).
 
     `monsters` is the chunk's [(kind, x, y)] list; it is edited in place (monsters that
@@ -1028,7 +1028,7 @@ def carve_stronghold(grid, objects, rng, w, h, monsters, chance=0.28, portal=Non
             box = {(x, y) for y in range(fy - 1, fy + fh + 1) for x in range(fx - 1, fx + fw + 1)}
             if box & prot:
                 continue
-            plan = _build_plan(srng.branch(f"plan{attempt}_{fx}_{fy}"), cols, rows, sw, sh, portal=portal)
+            plan = _build_plan(srng.branch(f"plan{attempt}_{fx}_{fy}"), cols, rows, sw, sh, portal=portal, library=library)
             if plan is None:
                 break
             if _stamp(grid, objects, monsters, plan, fx, fy, w, h):

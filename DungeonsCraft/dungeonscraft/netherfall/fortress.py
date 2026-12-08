@@ -15,7 +15,8 @@ _BASE = (((0, 0), (1, 0), (0, 1), (1, 1)),      # square
          ((0, 0), (0, 1), (0, 2), (1, 2)),      # L
          ((0, 0), (1, 0), (2, 0), (1, 1)),      # T
          ((1, 0), (2, 0), (0, 1), (1, 1)))      # S
-_NETHER = {"Sf": "Ff", "Smf": "Qf", "Wm": "Wq"}  # overworld stone -> the Nether's own
+_NETHER = {"Sf": "Ff", "Smf": "Qf", "Wm": "Wq",
+           "Cd": "Fd"}                          # overworld pieces -> the Nether's own
 
 
 def _shape(rnd: random.Random):
@@ -93,7 +94,7 @@ def stamp(grid, objects, monsters, rng, cx: int, cy: int, cells) -> None:
     for attempt in range(16):
         snap = [row[:] for row in grid], dict(objects), list(monsters)
         built = carve_stronghold(grid, objects, rng.branch(f"hall{attempt}"), w, h, monsters,
-                                 chance=1.0, margin=4)      # leaves a courtyard path around it
+                                 chance=1.0, margin=4, library=False)      # margin: a courtyard path around it
         if built and all(grid[y][x] == "S" and (x, y) not in objects for x, y in wall):
             break
         for y in range(h):
