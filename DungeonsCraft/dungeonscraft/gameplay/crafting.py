@@ -638,16 +638,11 @@ CRAFTING_RECIPES_TABLE: list[Recipe] = [
     Recipe("nether_brick_floor", 3, _r(
         ["smooth_nether_rock", "smooth_nether_rock", "smooth_nether_rock"],
     )),
-    # Netherfall doors.
+    # Netherfall door (the fortress door, like the castle door, has no recipe).
     Recipe("crimson_door", 1, _r(
         ["crimson_plank", "crimson_plank"],
         ["crimson_plank", "crimson_plank"],
         ["crimson_plank", "crimson_plank"],
-    )),
-    Recipe("fortress_door", 1, _r(
-        ["crimson_plank", "iron_ingot", "crimson_plank"],
-        ["crimson_plank", "iron_ingot", "crimson_plank"],
-        ["crimson_plank", "iron_ingot", "crimson_plank"],
     )),
     # Lever — stick on cobblestone (this game's "rock"), single column.
     Recipe("lever", 1, _r(
