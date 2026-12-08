@@ -3,7 +3,7 @@ villager_elf.py
 ---------------
 VillagerElf: the ELF flavour of Villager (villager.py) -- only what is specific to elves:
 
-* its art: the wild elf's sprites (assets/monster/elf/) with the purple cloak palette-swapped per
+* its art: the elf NPC sprites (assets/npc/elf/) with the purple cloak palette-swapped per
   profession; babies keep the original colours, just smaller;
 * its combat numbers: a guard fights with a dagger (short reach, 3 damage) and its iron armour only
   stops monsters, not the player.
@@ -18,7 +18,7 @@ import pygame
 from dungeonscraft.entities.villager import CHILD_SCALE, Villager
 
 # ── Profession colours (palette swap of the elf's purple cloak) ─────────
-# Source cloak colours in monster/elf/*.png -> role in a palette.
+# Source cloak colours in npc/elf/*.png -> role in a palette.
 _ELF_CLOAK = {
     (69, 40, 60): "main", (99, 57, 92): "light", (48, 28, 36): "dark",
     (82, 54, 93): "mid", (86, 50, 80): "mid",
@@ -35,7 +35,7 @@ PALETTES: dict[str, dict[str, tuple[int, int, int]]] = {
     "commoner":   {"main": (176, 156, 128), "light": (216, 198, 166), "dark": (108, 92, 72), "mid": (196, 176, 146)},
     # (no "child" entry on purpose: babies keep the elf's ORIGINAL sprite colours, just smaller)
 }
-# Guards keep the elf's ORIGINAL art (the purple cloak from monster/elf/*.png), like the
+# Guards keep the elf's ORIGINAL art (the purple cloak from npc/elf/*.png), like the
 # babies do, instead of the steel-grey recolour in PALETTES["guard"]. Set this to False to
 # bring the steel-grey guard look back.
 GUARD_USES_ORIGINAL_SKIN = True
@@ -57,7 +57,7 @@ def _recolor(surf: pygame.Surface, mapping: dict) -> pygame.Surface:
 
 
 class VillagerElf(Villager):
-    SPRITE_NAME = "elf"            # monster/elf/move/elf1-12.png, attack/elf_att_*.png, death/elf_death1-4.png
+    SPRITE_NAME = "elf"            # npc/elf/move/elf1-12.png, attack/elf_att_*.png, death/elf_death1-4.png
 
     # A guard fights with a dagger: quick short jabs (see Villager for the timings).
     ATTACK_REACH_TILES = 1.0       # a full tile from the body centre, no further, the same in every direction

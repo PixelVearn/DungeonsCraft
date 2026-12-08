@@ -1839,11 +1839,10 @@ class VillageManager:
         self.sign_done.add(done_key)
 
     def _new_villager(self, rec: VillagerRecord, pos):
-        """A fresh entity of the right race: humans live in assets/npc, elves in assets/monster."""
+        """A fresh entity of the right race. Both races live in assets/npc (elves in npc/elf/)."""
         gp = self.gp
-        if rec.race == "human":
-            return VillagerHuman(pos, gp.tile_size, gp.project_dir / "assets" / "npc", scale=gp.display_scale)
-        return VillagerElf(pos, gp.tile_size, gp.project_dir / "assets" / "monster", scale=gp.display_scale)
+        cls = VillagerHuman if rec.race == "human" else VillagerElf
+        return cls(pos, gp.tile_size, gp.project_dir / "assets" / "npc", scale=gp.display_scale)
 
     def _spawn(self, spec, rec: VillagerRecord, cx: int, cy: int) -> None:
         """Load a resident into the world. A villager that has lived before comes back at
