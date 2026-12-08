@@ -9,7 +9,7 @@ Terrain is value-noise sampled at GLOBAL tile coordinates, so chunks line up wit
     basalt delta     '9' basalt (recoloured road), the lava-richest biome
     lava pools       'A' everywhere -- a lot of them, as in the Nether
     rock outcrops    '#'  (dark nether rock)
-    fortresses       whole nether-brick complexes, built by the stronghold generator
+    fortresses       4-chunk walled compounds (fortress.py)
                      (lava vault, iron gate + levers, libraries, prison cells, guarded)
     Vearn's Sanctum  chunk (0, 0): the Obsidian Sanctum, the boss arena, with a causeway to the
                      arrival platform where the skull gate drops you.
@@ -20,6 +20,7 @@ import math
 from dungeonscraft.world.world_state import ChunkData
 from dungeonscraft.netherfall import constants as C
 from dungeonscraft.netherfall import floors
+from dungeonscraft.netherfall import fortress
 
 IW, IH = 38, 28                 # interior of a chunk (the 1-tile border ring is never walked on)
 _WALKABLE = (".", "M", "x", "9", "O")
@@ -104,11 +105,12 @@ def generate_nether_chunk(rng, cx: int, cy: int, w: int, h: int, world_seed: int
     if is_arena:
         _stamp_sanctum(grid, objects)
     else:
-        # nether fortress: reuse the stronghold builder (lava vault, iron gate, levers, guards ...)
-        from dungeonscraft.worldgen.dungeon_generator import _structure_slot
-        if _structure_slot(cx, cy, seed, 0x4E46, 1) and max(abs(cx), abs(cy)) >= 1:
-            from dungeonscraft.worldgen.structures import carve_stronghold
-            carve_stronghold(grid, objects, rng.branch("fortress"), w, h, monsters, chance=1.0)
+        # nether fortress: a 4-chunk walled compound (netherfall/fortress.py)
+        cells = fortress.fortress_chunks(seed, cx, cy)
+        if cells:
+            fortress.stamp(grid, objects, monsters, rng.branch("fortress"), cx, cy, cells)
+        else:
+            fortress.clear_approaches(grid, objects, seed, cx, cy)
 
     # wandering monsters: magma slimes + the nether's undead
     mrng = rng.branch("nether_monsters")
@@ -128,8 +130,11 @@ def generate_nether_chunk(rng, cx: int, cy: int, w: int, h: int, world_seed: int
 
     # Everything above is written with the overworld's floor characters (the stronghold builder, the sanctum...
     # all speak them); the Nether's ground blocks are their own characters, see netherfall/floors.py.
-    rows = [floors.to_nether("".join(r)) for r in grid]
-    return ChunkData(rows=rows, objects=objects, monster_placements=monsters, wall_torches={})
+    from dungeonscraft.worldgen.dungeon_generator import _mount_wall_objects
+    plain = ["".join(r) for r in grid]
+    wall_torches = _mount_wall_objects(plain, objects)       # levers and torches go on walls
+    rows = [floors.to_nether(r) for r in plain]
+    return ChunkData(rows=rows, objects=objects, monster_placements=monsters, wall_torches=wall_torches)
 
 
 # ---------------------------------------------------------------------------

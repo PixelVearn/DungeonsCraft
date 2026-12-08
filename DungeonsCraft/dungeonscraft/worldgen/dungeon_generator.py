@@ -167,6 +167,44 @@ def _nearest_iron_door(objects: dict, pos: tuple, radius: int = _LEVER_DOOR_RADI
     return best_tile
 
 
+def _lever_wall(rows: list[str], objects: dict, pos: tuple, free_wall):
+    """A wall tile for the generated lever at `pos`: usable from the same side of the door,
+    and still the lever of the same door.  May clear one rock / lava tile (editing `rows`)
+    so the wall can be reached."""
+    door = _nearest_iron_door(objects, pos)
+    w, h = len(rows[0]), len(rows)
+    sides4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+    def walkable(t):
+        x, y = t
+        return (1 <= x <= w - 2 and 1 <= y <= h - 2 and rows[y][x] not in _WALL_MOUNT_CHARS + ("A",)
+                and objects.get(t) in (None, "Lv", "L", "rail", "Cd", "Co"))
+
+    side, todo = {pos}, [pos]               # floor the player can use without passing a door
+    while todo:
+        x, y = todo.pop()
+        for dx, dy in sides4:
+            t = (x + dx, y + dy)
+            if t not in side and max(abs(t[0] - pos[0]), abs(t[1] - pos[1])) <= 4 and walkable(t):
+                side.add(t)
+                todo.append(t)
+
+    walls = [(pos[0] + dx, pos[1] + dy) for dx in range(-4, 5) for dy in range(-4, 5)]
+    walls = sorted((t for t in walls if free_wall(t) and _nearest_iron_door(objects, t) == door),
+                   key=lambda t: (abs(t[0] - pos[0]) + abs(t[1] - pos[1]), t))
+    for x, y in walls:
+        if any((x + dx, y + dy) in side for dx, dy in sides4):
+            return (x, y)
+    for x, y in walls:                      # open up the tile in front of the wall
+        for dx, dy in sides4:
+            fx, fy = x + dx, y + dy
+            if (1 <= fx <= w - 2 and 1 <= fy <= h - 2 and rows[fy][fx] in ("#", "A")
+                    and any((fx + i, fy + j) in side for i, j in sides4)):
+                rows[fy] = rows[fy][:fx] + "M" + rows[fy][fx + 1:]
+                return (x, y)
+    return None
+
+
 def _mount_wall_objects(rows: list[str], objects: dict) -> dict:
     """Move "L"/"Lv" objects onto a nearby wall tile; return wall_torches."""
     wall_torches: dict[tuple[int, int], str] = {}
@@ -192,7 +230,14 @@ def _mount_wall_objects(rows: list[str], objects: dict) -> dict:
     adjacent = ((0, -1), (-1, 0), (1, 0), (0, 1),
                 (-1, -1), (1, -1), (-1, 1), (1, 1))
 
-    for pos, sym in list(objects.items()):
+    # levers first, so a torch never takes the only wall a lever can use
+    for pos, sym in sorted(objects.items(), key=lambda kv: kv[1] != "Lv"):
+        if sym == "Lv":
+            spot = _lever_wall(rows, objects, pos, free_wall)
+            if spot is not None:
+                del objects[pos]
+                wall_torches[spot] = sym
+            continue
         if sym not in ("L", "Lv"):
             continue
         x, y = pos

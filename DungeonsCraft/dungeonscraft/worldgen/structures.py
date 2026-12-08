@@ -1004,7 +1004,7 @@ _STRONGHOLD_SIZES = [(3, 2, 9, 10), (3, 2, 8, 9), (2, 2, 12, 10),
                      (2, 2, 10, 9), (2, 2, 9, 8), (2, 2, 8, 7)]
 
 
-def carve_stronghold(grid, objects, rng, w, h, monsters, chance=0.28, portal=None) -> bool:
+def carve_stronghold(grid, objects, rng, w, h, monsters, chance=0.28, portal=None, margin=2) -> bool:
     """Stamp one stronghold into a deep-dungeon chunk (about `chance` of chunks).
 
     `monsters` is the chunk's [(kind, x, y)] list; it is edited in place (monsters that
@@ -1020,11 +1020,11 @@ def carve_stronghold(grid, objects, rng, w, h, monsters, chance=0.28, portal=Non
     for attempt, (cols, rows, sw, sh) in enumerate(sizes):
         fw = 2 + cols * sw + STREET * (cols - 1)
         fh = 2 + rows * sh + STREET * (rows - 1)
-        if fw > w - 4 or fh > h - 4:
+        if fw > w - 2 * margin or fh > h - 2 * margin:
             continue
         for _ in range(14):
-            fx = srng.randint(2, w - 2 - fw)
-            fy = srng.randint(2, h - 2 - fh)
+            fx = srng.randint(margin, w - margin - fw)
+            fy = srng.randint(margin, h - margin - fh)
             box = {(x, y) for y in range(fy - 1, fy + fh + 1) for x in range(fx - 1, fx + fw + 1)}
             if box & prot:
                 continue
