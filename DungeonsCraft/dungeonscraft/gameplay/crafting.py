@@ -629,6 +629,15 @@ CRAFTING_RECIPES_TABLE: list[Recipe] = [
         ["smooth_nether_rock", "smooth_nether_rock", "smooth_nether_rock"],
         ["smooth_nether_rock", "smooth_nether_rock", "smooth_nether_rock"],
     )),
+    # Smooth nether rock works like smooth stone: walls and floor.
+    Recipe("fortress_wall", 3, _r(
+        ["smooth_nether_rock", "smooth_nether_rock", "smooth_nether_rock"],
+        ["smooth_nether_rock", "smooth_nether_rock", "smooth_nether_rock"],
+        ["smooth_nether_rock", "smooth_nether_rock", "smooth_nether_rock"],
+    )),
+    Recipe("nether_brick_floor", 3, _r(
+        ["smooth_nether_rock", "smooth_nether_rock", "smooth_nether_rock"],
+    )),
     # Lever — stick on cobblestone (this game's "rock"), single column.
     Recipe("lever", 1, _r(
         ["stick"],
@@ -939,6 +948,11 @@ def _add_nether_wood_twins(recipes: list) -> None:
 
 for _list in (CRAFTING_RECIPES_BASIC, CRAFTING_RECIPES_TABLE, CRAFTING_RECIPES_ANVIL):
     _add_nether_wood_twins(_list)
+# Nether rock crafts everything rock does (stone tools, furnace, lever).
+for _list in (CRAFTING_RECIPES_BASIC, CRAFTING_RECIPES_TABLE, CRAFTING_RECIPES_ANVIL):
+    _list.extend([Recipe(r.output, r.output_count,
+                         [["nether_rock" if c == "rock" else c for c in row] for row in r.shape])
+                  for r in _list if "rock" in r.ingredient_counts()])
 
 CRAFTING_RECIPES_TABLE_FULL: list[Recipe] = CRAFTING_RECIPES_BASIC + CRAFTING_RECIPES_TABLE
 
