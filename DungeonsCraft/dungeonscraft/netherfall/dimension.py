@@ -472,8 +472,7 @@ class NetherfallMixin:
         center = self._nf_arena_center_tile()
         if center is not None:
             gx, gy = center
-            for dx, dy in gate.FRAME_OFFSETS:
-                self._nf_set_char(gx + dx, gy + dy, C.GATE_FRAME_LIT)
+            # Like the End's exit portal: just the swirling 3x3 portal, no skull frame around it.
             for dx, dy in gate.CORE_OFFSETS:
                 self._nf_set_char(gx + dx, gy + dy, C.GATE_OPEN)
             self.sound.play_vearn("portal_open", gx * self.tile_size, gy * self.tile_size)
