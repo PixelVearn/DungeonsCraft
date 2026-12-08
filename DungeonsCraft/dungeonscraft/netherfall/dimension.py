@@ -378,11 +378,14 @@ class NetherfallMixin:
             acc = self._nf_fire_acc.get(key, 0.0) + dt * m.FIRE_AURA_RATE
             n = int(acc)
             self._nf_fire_acc[key] = acc - n
+            # The hitbox only covers the feet, so measure from the SPRITE to hit the middle of the body.
+            body_h = m._base_size[1]
+            body_y = m.rect.bottom - body_h * 0.45
             for _ in range(n):
                 ox = random.uniform(-0.3, 0.3) * ts
-                oy = random.uniform(-0.1, 0.25) * ts
+                oy = random.uniform(-0.2, 0.15) * body_h
                 self.fire_particles.particles.append(FireParticle(
-                    m.rect.centerx + ox, m.rect.centery + oy,
+                    m.rect.centerx + ox, body_y + oy,
                     random.uniform(-8, 8) * s, -random.uniform(8, 15) * s,   # slower, shorter rise than a torch's flame
                     random.choice(FIRE_PARTICLE_COLORS), random.choice((0.3, 0.4, 0.5)),
                     max(1, FIRE_PARTICLE_SIZE * s)))
