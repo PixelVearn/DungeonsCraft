@@ -309,6 +309,9 @@ class LightKind:
     # neutral grey, so a lava-lit cave really looks molten. Used for every lava cell,
     # see GamePanel._enumerate_fire_sources / lava.LavaSim.lamps.
     LAVA = (5.5, 255, (255, 176, 92))
+    # Magma slimes: their body is fire and embers rise off them, so they carry a small warm
+    # glow as they hop. Deliberately dimmer and shorter-reaching than a torch (5.0 / 255).
+    MAGMA_SLIME = (3.0, 200, (255, 140, 70))
 
 
 class LightingSystem:
@@ -327,11 +330,12 @@ class LightingSystem:
         tile_size, instead of waiting for the first real torch/
         campfire/furnace to trigger a cache miss live during gameplay.
         Call once, right after construction, once tile_size is known
-        (see game_panel.GamePanel.__init__) — there are only 3
-        LightKind values total, so this is a fixed, small, one-time
+        (see game_panel.GamePanel.__init__) — the set of LightKind
+        values is fixed, so this is a small, one-time
         cost (a handful of ms total, not per-light) paid during
         startup rather than as an unpredictable hitch whenever a
-        player happens to place their first torch.
+        player happens to place their first torch. Keep this list in
+        sync when a new LightKind is added.
 
         Safe to call again after a display-scale change (tile_size
         changed) — that just warms the NEW size's stamps too; the old
@@ -340,7 +344,7 @@ class LightingSystem:
         called at all (see _get_light_stamp's cache-key comment).
         """
         for kind in (LightKind.TORCH, LightKind.CAMPFIRE, LightKind.FURNACE,
-                     LightKind.NIGHT_VISION, LightKind.LAVA):
+                     LightKind.NIGHT_VISION, LightKind.LAVA, LightKind.MAGMA_SLIME):
             self._get_light_stamp(int(kind[0] * tile_size), kind[1],
                                   kind[2] if len(kind) > 2 else None)
 

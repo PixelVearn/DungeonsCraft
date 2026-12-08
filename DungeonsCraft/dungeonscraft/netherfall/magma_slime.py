@@ -7,10 +7,12 @@ Art: monster/magma_slime/move/magma_slime1-3.png, death/magma_slime_death1-5.png
      (generated from the green slime by tools/make_netherfall_assets.py)
 """
 from dungeonscraft.entities.slime_monster import Slime
+from dungeonscraft.rendering.lighting import LightKind
 
 
 class MagmaSlime(Slime):
     SPRITE_NAME = "magma_slime"
+    LIGHT = LightKind.MAGMA_SLIME      # its fiery body glows (dimmer than a torch)
 
     MAX_HP = 8              # green slime: 5
     SPEED = 52              # green slime: 45

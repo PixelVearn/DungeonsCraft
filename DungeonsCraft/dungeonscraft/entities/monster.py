@@ -169,6 +169,10 @@ class Monster(LivingEntity):
     HURT_ART_FRAME_COUNT: int = 0
     hurt_frames: list = []               # loaded in _load_sprites when HURT_ART_FOLDER is set
     HIT_PARTICLES: str = "hit"           # particles.PARTICLE_COLORS key for what flies off when hit
+    # Optional glow carried with the mob while it lives (a LightKind tuple: radius_tiles,
+    # brightness[, tint]), e.g. the magma slime's embers. None = no light. Read every frame by
+    # GamePanel._active_light_sources.
+    LIGHT: tuple | None = None
 
     # ── How this mob hurts the player ───────────────────────────────────
     # True  -> hurts just by touching the player (game_panel's touch check).

@@ -9019,6 +9019,18 @@ class GamePanel(NetherfallMixin):
 
         sources = self._enumerate_fire_sources(in_view, (start_tx, end_tx, start_ty, end_ty))
 
+        # Fire-bodied mobs (magma slimes) carry a small warm glow as they move. Culled to the
+        # same in-view window as placed lights, and dying ones stop glowing (their fire aura
+        # stops too). See Monster.LIGHT / MagmaSlime.LIGHT.
+        if self.monsters:
+            ts = self.tile_size
+            for m in self.monsters:
+                light = m.LIGHT
+                if light is None or m.is_dying():
+                    continue
+                if in_view(m.rect.centerx // ts, m.rect.centery // ts):
+                    sources.append((m.rect.centerx, m.rect.centery, light))
+
         # Off-hand torch — follows the PLAYER directly rather than a
         # fixed tile, so it's found via self.player.rect, not the
         # world.objects/wall_torches scans above. Not view-culled at
