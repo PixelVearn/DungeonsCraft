@@ -616,6 +616,8 @@ class UI:
             return self._item_images[name]
         furn = self._furniture_raw(name)          # table / chair / throne / carpet (props art)
         if furn is not None:
+            if name in _TILE_ITEM_OUTLINE:        # Netherfall ground blocks: same black frame as the overworld's
+                furn = _outline_tile_item(furn.copy(), name)
             self._item_images[name] = pygame.transform.scale(furn, icon_size)
             return self._item_images[name]
         if cell is None or sheet is None:
@@ -759,6 +761,8 @@ class UI:
             return cache[key]
         furn = self._furniture_raw(name)
         if furn is not None:
+            if name in _TILE_ITEM_OUTLINE:        # (dropped items on the ground use this path)
+                furn = _outline_tile_item(furn.copy(), name)
             cache[key] = pygame.transform.scale(furn, (out_px, out_px))
             return cache[key]
         if cell is None or sheet is None:
