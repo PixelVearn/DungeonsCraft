@@ -15,7 +15,7 @@ _BASE = (((0, 0), (1, 0), (0, 1), (1, 1)),      # square
          ((0, 0), (0, 1), (0, 2), (1, 2)),      # L
          ((0, 0), (1, 0), (2, 0), (1, 1)),      # T
          ((1, 0), (2, 0), (0, 1), (1, 1)))      # S
-_FENCES = {"Sf": "Ff", "Smf": "Qf"}             # the Nether's own fences
+_NETHER = {"Sf": "Ff", "Smf": "Qf", "Wm": "Wq"}  # overworld stone -> the Nether's own
 
 
 def _shape(rnd: random.Random):
@@ -102,7 +102,7 @@ def stamp(grid, objects, monsters, rng, cx: int, cy: int, cells) -> None:
         objects.update(snap[1])
         monsters[:] = snap[2]
     for pos, sym in list(objects.items()):
-        objects[pos] = _FENCES.get(sym, sym)
+        objects[pos] = _NETHER.get(sym, sym)
 
     # crimson posts beside each entrance, nether-brick posts across the open courtyard
     def open_ground(x, y):
