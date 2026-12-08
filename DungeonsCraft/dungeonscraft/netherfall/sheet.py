@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pygame
 
-TILES_DIR = Path(__file__).resolve().parents[2] / "assets" / "tiles"
+from dungeonscraft.paths import ASSETS_DIR   # frozen-build-safe; never derive this from __file__
+
+TILES_DIR = ASSETS_DIR / "tiles"
 SHEET_NAME = "netherfall/DungeonsCraft_Tiles_Nether.png"
 
 # item name -> (col, row) of its icon on the Nether sheet
