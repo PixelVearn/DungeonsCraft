@@ -45,6 +45,7 @@ update_entity() hand back plain event tuples and game_panel plays the sounds.
 from __future__ import annotations
 
 import random
+from bisect import bisect_left, bisect_right
 from collections import deque
 
 import pygame
@@ -169,16 +170,23 @@ def compute_target(world) -> dict:
             return False
         return (x, y) in existing or not _next_to_water(world, x, y)
 
+    # Most lava (a whole Netherfall's worth) is ringed by lava / rock / floor and has no hole
+    # beside it, so test the tile character first and only then the (much dearer) open_cell().
+    # open_cell() has no side effects, so the order does not change the result.
     seeds: dict = {}
+    rows = world.rows
+    gx1, gy1 = world.w - 1, world.h - 1                # water.inside(): 1 <= x < w-1, 1 <= y < h-1
+    ground = water.GROUND
     for sx, sy in _sources(world):
         fl = (sx, sy) in open_src                # poured on the floor -> may flow over floors
         for dx, dy in _N4:
             nx, ny = sx + dx, sy + dy
-            if not water.inside(world, nx, ny) or not open_cell(nx, ny):
+            if not (1 <= nx < gx1 and 1 <= ny < gy1):
                 continue
-            ch = world.rows[ny][nx]
-            if ch == HOLE or (fl and ch in water.GROUND):
-                seeds[(nx, ny)] = (MAX_FLOW, seeds.get((nx, ny), (0, False))[1] or fl)
+            ch = rows[ny][nx]
+            if not (ch == HOLE or (fl and ch in ground)) or not open_cell(nx, ny):
+                continue
+            seeds[(nx, ny)] = (MAX_FLOW, seeds.get((nx, ny), (0, False))[1] or fl)
     return water.flood(world, seeds, MAX_FLOW, open_cell)
 
 
@@ -252,20 +260,31 @@ class LavaSim:
         if self._lamps is None and world is not None:
             picked: list = []
             taken: set = set()
+            offs = [(dx, dy) for dx in range(-LAMP_SPACING + 1, LAMP_SPACING)
+                    for dy in range(-LAMP_SPACING + 1, LAMP_SPACING)]
             for (x, y) in self.cells_for(world):
-                if any((x + dx, y + dy) in taken
-                       for dx in range(-LAMP_SPACING + 1, LAMP_SPACING)
-                       for dy in range(-LAMP_SPACING + 1, LAMP_SPACING)):
-                    continue
-                taken.add((x, y))
-                picked.append((x, y))
+                for dx, dy in offs:
+                    if (x + dx, y + dy) in taken:
+                        break
+                else:
+                    taken.add((x, y))
+                    picked.append((x, y))
             self._lamps = picked
         return self._lamps or []
 
     def cells_near(self, world, tx: int, ty: int, radius: int) -> list:
         r2 = radius * radius
-        return [c for c in self.cells_for(world)
+        cells = self.cells_for(world)               # sorted by (x, y): slice out the x-band first
+        lo = bisect_left(cells, (tx - radius, -1))
+        hi = bisect_left(cells, (tx + radius + 1, -1))
+        return [c for c in cells[lo:hi]
                 if (c[0] - tx) ** 2 + (c[1] - ty) ** 2 <= r2]
+
+    def lamps_in_x(self, world, x0: int, x1: int) -> list:
+        """The lamps with x0 <= x <= x1 (lamps() is sorted by x), so callers that only care
+        about a window do not walk every lamp of a lava-rich map."""
+        lamps = self.lamps(world)
+        return lamps[bisect_left(lamps, (x0, -10 ** 9)):bisect_right(lamps, (x1, 10 ** 9))]
 
     def update(self, world, dt: float, convert, place_rock=None, destroy=None) -> list:
         """Advance the lava.  `convert(x, y, ch)` must set + persist a tile.
@@ -326,11 +345,19 @@ class LavaSim:
             # to any lava cell (8 directions) now rolls once per tick.
             objects = world.objects
             touching: set = set()
-            for (x, y) in self.cells_for(world):
-                for dx, dy in _N8:
-                    pos = (x + dx, y + dy)
-                    if pos not in self.burning and objects.get(pos) in FLAMMABLE_OBJECTS:
-                        touching.add(pos)
+            # Same set as "every neighbour of every lava cell that holds a flammable object", but
+            # found from the other side: there are far fewer flammable objects than lava cells (none
+            # at all in most of Netherfall), and walking 4000+ lava cells x 8 neighbours cost ~5 ms.
+            flam = [pos for pos, o in objects.items()
+                    if o in FLAMMABLE_OBJECTS and pos not in self.burning]
+            if flam:
+                lava_cells = set(self.cells_for(world))
+                for pos in flam:
+                    px, py = pos
+                    for dx, dy in _N8:
+                        if (px + dx, py + dy) in lava_cells:
+                            touching.add(pos)
+                            break
             for pos in sorted(touching):             # sorted: same seed -> same fires
                 if self.rng.random() < FIRE_IGNITE_CHANCE:
                     self.burning[pos] = self.rng.uniform(*BURN_OUT_TIME)
@@ -363,6 +390,11 @@ class LavaSim:
           a hole touching lava AND water -> cobblestone (the generator's stone)"""
         events: list = []
         changed = False
+        # Water is what makes lava do anything here.  With no water source and no flowing water in
+        # the map (always the case in Netherfall, and in most dungeons) both loops below find nothing,
+        # yet they walk every lava cell -- ~20 ms for a lava-rich Netherfall viewport, 4 times a second.
+        if not getattr(world, "flow", None) and not any(water.SRC in row for row in world.rows):
+            return events
 
         def rock(x, y):
             if place_rock is not None:
@@ -469,7 +501,11 @@ class LavaSim:
         sw, sh = screen.get_size()
         frame = int(self._clock * 3.0) % 4
         objs = world.objects
-        for (x, y) in cells:
+        # cells are sorted by (x, y): skip straight to the on-screen columns instead of testing
+        # every lava cell of the whole loaded map every frame
+        c0 = bisect_left(cells, (ox // tile_size - 1, -1))
+        c1 = bisect_left(cells, ((ox + sw) // tile_size + 2, -1))
+        for (x, y) in cells[c0:c1]:
             px, py = x * tile_size - ox, y * tile_size - oy
             if px <= -tile_size or py <= -tile_size or px >= sw or py >= sh:
                 continue

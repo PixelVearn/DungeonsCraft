@@ -8990,7 +8990,11 @@ class GamePanel(NetherfallMixin):
         # Lava glows (Minecraft: light level 15). One light per ~2 tiles of a pool, see
         # lava.LavaSim.lamps. Because _is_position_lit uses this same list, lava also stops
         # monsters from spawning next to it -- exactly like Minecraft.
-        for (tx, ty) in self.lava.lamps(self.world):
+        # (lamps are sorted by x: with a window only the lamps in its x-band are looked at, not every
+        # lamp of a lava-rich map, ~1200 in Netherfall, on every frame / every spawn check)
+        lamp_list = (self.lava.lamps_in_x(self.world, window[0], window[1]) if window is not None
+                     else self.lava.lamps(self.world))
+        for (tx, ty) in lamp_list:
             if in_bounds(tx, ty):
                 sources.append((tx * self.tile_size + half, ty * self.tile_size + half,
                                 LightKind.LAVA))

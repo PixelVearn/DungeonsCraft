@@ -22,6 +22,7 @@ from dungeonscraft.netherfall import constants as C
 from dungeonscraft.netherfall import rules
 from dungeonscraft.netherfall import skull_gate as gate
 from dungeonscraft.netherfall.vearn import Vearn
+from dungeonscraft.rendering.lighting import LightKind
 from dungeonscraft.rendering.particles import FireParticle, FIRE_PARTICLE_COLORS, FIRE_PARTICLE_SIZE
 from dungeonscraft.world.world_state import (DEPTH_OVERWORLD, DEPTH_DEEP, DEPTH_NETHER,
                                              CHUNK_W, CHUNK_H, wall_type_for_depth)
@@ -306,6 +307,8 @@ class NetherfallMixin:
         rows = self.world.rows
         for ty in range(max(0, pty - radius), min(self.world.h, pty + radius + 1)):
             row = rows[ty]
+            if C.GATE_OPEN not in row:          # whole row has no open gate: skip its ~25 tile checks
+                continue
             for tx in range(max(0, ptx - radius), min(self.world.w, ptx + radius + 1)):
                 if row[tx] != C.GATE_OPEN:
                     continue
@@ -434,9 +437,9 @@ class NetherfallMixin:
         self.save_manager.autosave(self, reason="Vearn defeated")
 
     # ── light ────────────────────────────────────────────────────────────────────────────
-    GATE_OPEN_LIGHT = (4.5, 255, (170, 110, 255))     # the swirling gate glows violet
-    GATE_LIT_LIGHT = (2.4, 190, (255, 80, 60))        # glowing red eyes of a complete gate
-    VEARN_LIGHT = (6.0, 230, (255, 120, 60))
+    GATE_OPEN_LIGHT = LightKind.NETHER_GATE_OPEN      # the swirling gate glows violet
+    GATE_LIT_LIGHT = LightKind.NETHER_GATE_LIT        # glowing red eyes of a complete gate
+    VEARN_LIGHT = LightKind.NETHER_VEARN              # (all three are pre-built at startup: lighting.prewarm)
 
     def _nf_light_sources(self, x0: int, x1: int, y0: int, y1: int) -> list:
         out = []

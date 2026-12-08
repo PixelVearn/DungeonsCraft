@@ -312,6 +312,12 @@ class LightKind:
     # Magma slimes: their body is fire and embers rise off them, so they carry a small warm
     # glow as they hop. Deliberately dimmer and shorter-reaching than a torch (5.0 / 255).
     MAGMA_SLIME = (3.0, 200, (255, 140, 70))
+    # Netherfall (see netherfall/dimension.py).  They live here so prewarm() builds their stamps at
+    # startup: Vearn's 6-tile glow is a big stamp, and building it live the first time the boss
+    # (or a skull gate) came into view was a visible hitch.
+    NETHER_GATE_OPEN = (4.5, 255, (170, 110, 255))     # the swirling gate glows violet
+    NETHER_GATE_LIT = (2.4, 190, (255, 80, 60))        # glowing red eyes of a complete gate
+    NETHER_VEARN = (6.0, 230, (255, 120, 60))
 
 
 class LightingSystem:
@@ -344,7 +350,8 @@ class LightingSystem:
         called at all (see _get_light_stamp's cache-key comment).
         """
         for kind in (LightKind.TORCH, LightKind.CAMPFIRE, LightKind.FURNACE,
-                     LightKind.NIGHT_VISION, LightKind.LAVA, LightKind.MAGMA_SLIME):
+                     LightKind.NIGHT_VISION, LightKind.LAVA, LightKind.MAGMA_SLIME,
+                     LightKind.NETHER_GATE_OPEN, LightKind.NETHER_GATE_LIT, LightKind.NETHER_VEARN):
             self._get_light_stamp(int(kind[0] * tile_size), kind[1],
                                   kind[2] if len(kind) > 2 else None)
 

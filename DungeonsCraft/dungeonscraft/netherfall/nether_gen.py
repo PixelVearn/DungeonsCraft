@@ -71,29 +71,97 @@ def biome_at(seed: int, gx: int, gy: int) -> str:
 # ---------------------------------------------------------------------------
 # generator
 # ---------------------------------------------------------------------------
+def _fbm_grid(seed: int, salt: int, gx0: int, gy0: int, w: int, h: int, scale: float) -> list:
+    """_fbm() for a whole w x h block of GLOBAL tiles starting at (gx0, gy0).
+
+    Bit-for-bit the same numbers as calling _fbm(seed, salt, gx, gy, scale) per tile (same
+    formulas, same operation order -- worlds / saves stay identical), but the per-column and
+    per-row interpolation weights and the lattice hashes are computed once instead of once per
+    tile.  Generating a chunk this way is ~6x faster, which matters because a chunk is built on
+    the main thread while you walk (see GamePanel._prefetch_chunks)."""
+    out = [[0.0] * w for _ in range(h)]
+    for octave, (osalt, osc) in enumerate(((salt, scale), (salt + 1, scale / 2.3))):
+        cols = []
+        for x in range(gx0, gx0 + w):
+            fx = x / osc
+            ix = math.floor(fx)
+            cols.append((ix, _smooth(fx - ix)))
+        # lattice hashes of one lattice row, for every column of the block: (value at ix, value at ix + 1).
+        # A row of the lattice serves `osc` consecutive tile rows, so it is built once and reused.
+        lat_rows: dict = {}
+
+        def lattice_row(iy, _cols=cols, _s=osalt):
+            r = lat_rows.get(iy)
+            if r is None:
+                hs: dict = {}
+                for ix, _ in _cols:
+                    for k in (ix, ix + 1):
+                        if k not in hs:
+                            hs[k] = _h(seed, k, iy, _s)
+                r = lat_rows[iy] = ([hs[ix] for ix, _ in _cols], [hs[ix + 1] for ix, _ in _cols])
+            return r
+
+        txs = [tx for _, tx in cols]
+        for j in range(h):
+            fy = (gy0 + j) / osc
+            iy = math.floor(fy)
+            ty = _smooth(fy - iy)
+            ra, rb = lattice_row(iy)
+            rc, rd = lattice_row(iy + 1)
+            row = out[j]
+            omty = 1 - ty
+            if octave == 0:
+                for i in range(w):
+                    a, b, c, d, tx = ra[i], rb[i], rc[i], rd[i], txs[i]
+                    row[i] = 0.65 * ((a + (b - a) * tx) * omty + (c + (d - c) * tx) * ty)
+            else:
+                for i in range(w):
+                    a, b, c, d, tx = ra[i], rb[i], rc[i], rd[i], txs[i]
+                    row[i] = row[i] + 0.35 * ((a + (b - a) * tx) * omty + (c + (d - c) * tx) * ty)
+    return out
+
+
 def generate_nether_chunk(rng, cx: int, cy: int, w: int, h: int, world_seed: int = 0) -> ChunkData:
     seed = int(world_seed)
     grid = [["#"] * w for _ in range(h)]
     objects: dict = {}
 
+    # Noise for the whole chunk in one go (see _fbm_grid); identical values to the old per-tile calls.
+    gx0, gy0 = cx * IW, cy * IH
+    nw, nh = w - 2, h - 2
+    biome_n = _fbm_grid(seed, 11, gx0, gy0, nw, nh, 70)
+    lava_noise = _fbm_grid(seed, 41, gx0, gy0, nw, nh, 16)
+    rock_noise = _fbm_grid(seed, 51, gx0, gy0, nw, nh, 9)
+    patch_noise = None                       # only the wastes biome needs it
     for ly in range(1, h - 1):
+        gy = gy0 + (ly - 1)
         for lx in range(1, w - 1):
-            gx, gy = cx * IW + (lx - 1), cy * IH + (ly - 1)
-            biome = biome_at(seed, gx, gy)
-            ch = {"wastes": "M", "forest": ".", "soul": "x", "delta": "9"}[biome]
+            gx = gx0 + (lx - 1)
+            b = biome_n[ly - 1][lx - 1]
+            if b < 0.38:
+                biome, ch = "wastes", "M"
+            elif b < 0.60:
+                biome, ch = "forest", "."
+            elif b < 0.76:
+                biome, ch = "soul", "x"
+            else:
+                biome, ch = "delta", "9"
             if biome == "forest" and _h(seed, gx, gy, 21) < 0.12:
                 ch = "M"                                    # bare netherrack patches in the forest
-            elif biome == "wastes" and _fbm(seed, 31, gx, gy, 14) > 0.66:
-                ch = "."                                    # a little nylium creeping into the wastes
+            elif biome == "wastes":
+                if patch_noise is None:
+                    patch_noise = _fbm_grid(seed, 31, gx0, gy0, nw, nh, 14)
+                if patch_noise[ly - 1][lx - 1] > 0.66:
+                    ch = "."                                # a little nylium creeping into the wastes
             elif biome == "soul" and _h(seed, gx, gy, 22) < 0.10:
                 ch = "M"
             # lava: lots of it, most of all in the basalt delta
-            lava_n = _fbm(seed, 41, gx, gy, 16)
+            lava_n = lava_noise[ly - 1][lx - 1]
             thr = 0.575 if biome == "delta" else 0.625
             if lava_n > thr:
                 ch = "A"
             # dark nether rock outcrops
-            elif _fbm(seed, 51, gx, gy, 9) > 0.715:
+            elif rock_noise[ly - 1][lx - 1] > 0.715:
                 ch = "#"
             elif ch == "." and _h(seed, gx, gy, 61) < 0.115:
                 objects[(lx, ly)] = "Tn"                    # crimson tree
