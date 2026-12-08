@@ -184,7 +184,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "Nf", "Ff", "Qf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / sheet_name
@@ -257,6 +257,7 @@ class ObjectRegistry:
             "Ws": wall_dungeon,
             "Ww": wall_wood,
             "Wm": wall_smooth,
+            "Wq": _crop_tile(pygame.image.load(str(tiles_dir / "netherfall/items/smooth_nether_rock.png")).convert_alpha(), 0, 0, tile_px),
             "Wo": wall_obsidian,
             # ── Crafting system objects ──
             "Tc": from_tiles1(9, 7),    # Crafting Table (functional, 3x3 grid)
@@ -284,6 +285,10 @@ class ObjectRegistry:
             "F":  from_tiles1(9, 11),   # Fence (placeable, solid)
             "Sf": from_tiles1(13, 13),  # Stone fence (placeable, solid)
             "Smf": from_tiles1(12, 13), # Smooth stone fence (placeable, solid)
+            # Netherfall fences: same art in both dimensions
+            "Nf": _crop_tile(pygame.image.load(str(tiles_dir / "netherfall/items/crimson_fence.png")).convert_alpha(), 0, 0, tile_px),
+            "Ff": _crop_tile(pygame.image.load(str(tiles_dir / "netherfall/items/fortress_fence.png")).convert_alpha(), 0, 0, tile_px),
+            "Qf": _crop_tile(pygame.image.load(str(tiles_dir / "netherfall/items/smooth_nether_fence.png")).convert_alpha(), 0, 0, tile_px),
             "Lv": from_tiles1(10, 11),  # Lever (placeable, not solid) — static fallback;
                                         # animated frames loaded separately, see below
             "K":  from_tiles1(11, 11),  # Campfire (placeable, solid) — static fallback;

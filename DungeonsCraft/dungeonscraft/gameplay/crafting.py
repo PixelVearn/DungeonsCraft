@@ -344,6 +344,7 @@ SMELT_RECIPES: dict[str, tuple[str, int, float]] = {
     "raw_beef":   ("cooked_beef",   1, 4.0),
     "raw_chicken": ("cooked_chicken", 1, 4.0),
     "sand":       ("glass",         1, 3.0),   # burn sand -> glass (for empty bottles)
+    "nether_rock": ("smooth_nether_rock", 1, 4.0),
     "rock":       ("smooth_stone",  1, 4.0),   # burn rock -> smooth stone (placeable wall)
 }
 
@@ -609,6 +610,24 @@ CRAFTING_RECIPES_TABLE: list[Recipe] = [
     Recipe("smooth_stone_fence", 6, _r(
         ["smooth_stone", "smooth_stone", "smooth_stone"],
         ["smooth_stone", "smooth_stone", "smooth_stone"],
+    )),
+    # Netherfall fences: same shapes and yields as the wood / stone fences.
+    Recipe("crimson_fence", 4, _r(
+        ["crimson_stem", "stick", "crimson_stem"],
+        ["crimson_stem", "stick", "crimson_stem"],
+    )),
+    Recipe("crimson_fence", 4, _r(
+        ["crimson_plank", "stick", "crimson_plank"],
+        ["crimson_plank", "stick", "crimson_plank"],
+        ["crimson_plank", "stick", "crimson_plank"],
+    )),
+    Recipe("fortress_fence", 6, _r(
+        ["fortress_wall", "fortress_wall", "fortress_wall"],
+        ["fortress_wall", "fortress_wall", "fortress_wall"],
+    )),
+    Recipe("smooth_nether_fence", 6, _r(
+        ["smooth_nether_rock", "smooth_nether_rock", "smooth_nether_rock"],
+        ["smooth_nether_rock", "smooth_nether_rock", "smooth_nether_rock"],
     )),
     # Lever — stick on cobblestone (this game's "rock"), single column.
     Recipe("lever", 1, _r(
@@ -903,7 +922,7 @@ for _out, _n, _shape in _furniture.recipes():
 # Left out on purpose: the log->planks and planks->wall recipes (they already have their own crimson
 # versions, and an oak plank must never come out of a crimson stem).
 NETHER_WOOD_SUBSTITUTES = {"wood": "crimson_stem", "wood_plank": "crimson_plank"}
-_NO_NETHER_TWIN = frozenset({"wood_plank", "wood_block", "crimson_plank", "crimson_wall"})
+_NO_NETHER_TWIN = frozenset({"wood_plank", "wood_block", "crimson_plank", "crimson_wall", "fence"})
 
 
 def _add_nether_wood_twins(recipes: list) -> None:
@@ -1094,6 +1113,10 @@ RECIPE_CATEGORY: dict[str, str] = {
     "fence": "building",
     "stone_fence": "building",
     "smooth_stone_fence": "building",
+    "crimson_fence": "building",
+    "fortress_fence": "building",
+    "smooth_nether_rock": "building",
+    "smooth_nether_fence": "building",
     "rail": "building",
     # ── Furniture & Utility (everything else — stations, light,
     #    storage, and decor) ──

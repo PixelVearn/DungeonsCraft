@@ -36,6 +36,8 @@ material is touching that side, NE/SE/SW/NW = same for the diagonals).
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pygame
 
 _CELL = 16
@@ -198,6 +200,10 @@ _NETHER_TWINS = {
 for _tid, (_tmpl, _cell) in _NETHER_TWINS.items():
     _RECIPES[_tid] = dict(_RECIPES[_tmpl], material=_tid if _tid == "crimson" else _RECIPES[_tmpl]["material"])
 
+# Smooth nether rock: smooth stone's geometry; its art is a PNG of its own.
+_RECIPES["nethersmooth"] = dict(_RECIPES["smooth"])
+_NETHERSMOOTH_PNG = Path(__file__).resolve().parents[2] / "assets/tiles/netherfall/items/smooth_nether_rock.png"
+
 
 def _colour_map(ref: pygame.Surface, new: pygame.Surface) -> dict:
     """{colour on `ref`: colour at the same pixel on `new`} for every opaque pixel, or {} when the
@@ -268,7 +274,7 @@ class WallAutotiler:
         if sheet is None:
             return
         for sid, rec in _RECIPES.items():
-            if sid in _NETHER_TWINS:
+            if sid in _NETHER_TWINS or sid == "nethersmooth":
                 continue
             col, row = rec["cell"]
             raw = pygame.Surface((_CELL, _CELL), pygame.SRCALPHA)
@@ -279,6 +285,10 @@ class WallAutotiler:
                 cmap = _colour_map(reference._base[sid], self._base[sid])
                 if cmap:
                     self._recoloured[sid] = (reference, sid, cmap)
+        src = reference if (reference is not None and reference._base) else self
+        raw = pygame.image.load(str(_NETHERSMOOTH_PNG))
+        self._base["nethersmooth"] = raw
+        self._recoloured["nethersmooth"] = (src, "smooth", _colour_map(src._base["smooth"], raw))
         if crimson_sheet is not None:               # (the Netherfall sheet: art of the Nether-only walls)
             src = reference if (reference is not None and reference._base) else self
             for tid, (tmpl, (col, row)) in _NETHER_TWINS.items():

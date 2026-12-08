@@ -51,7 +51,7 @@ ARROW_PICKUP_CHANCE_HIT = 0.35    # an arrow that hit a creature (never sticks):
 # Water, holes and lava are flown over too. (Open doors are not solid, so they let it through.)
 ARROW_BLOCK_TILES = frozenset({"#", "V", "S", "g", "i", "b", "Q"})   # wall, void, stone, ore walls, obsidian
 ARROW_BLOCK_OBJECTS = frozenset({
-    "Wr", "Ws", "Ww", "Wm", "Wo", "Wn", "Wk", "Wf",     # placed wall objects (rock / dungeon / wood / smooth stone / obsidian)
+    "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Wn", "Wk", "Wf",     # placed wall objects (rock / dungeon / wood / smooth stone / obsidian)
     "h",                              # a house block
     "|", "Cd", "Id",                  # closed wooden / castle door, closed dungeon (iron bars) door
     "T",                              # tree

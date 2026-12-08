@@ -223,6 +223,7 @@ class TileSet:
             "Ws": tile_wall_dungeon,
             "Ww": tile_wall_wood,
             "Wm": tile_wall_smooth,
+            "Wq": pygame.transform.scale(pygame.image.load(str(tiles_dir / "netherfall/items/smooth_nether_rock.png")).convert_alpha(), (tile_px, tile_px)),
             "Wo": tile_wall_obsidian,
 
             # Stairs

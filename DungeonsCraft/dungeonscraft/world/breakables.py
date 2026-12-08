@@ -66,7 +66,7 @@ from dungeonscraft.world.plants import PLANT_KIND_BY_SYMBOL, PLANT_HP, PLANT_DRO
 
 # Sandbox wall object symbol -> wall kind suffix
 _WALL_OBJECT_KIND = {"Wr": "wall_rock", "Ws": "wall_stone", "Ww": "wall_wood",
-                     "Wm": "wall_smooth", "Wo": "wall_obsidian",
+                     "Wm": "wall_smooth", "Wq": "wall_smooth_nether", "Wo": "wall_obsidian",
                      "Wn": "wall_crimson",      # Netherfall: a wall of crimson planks
                      "Wk": "wall_nether_rock",  # Netherfall: the red rock outcrops
                      "Wf": "wall_fortress"}     # Netherfall: nether-brick fortress wall
@@ -131,7 +131,8 @@ _LIGHT_KIND = {"L": "torch"}
 # same drop, same text-state cleanup — see game_panel.py's
 # _hit_breakable_objects).
 _DECOR_KIND = {"Lv": "lever", "F": "fence", "Sf": "stone_fence",
-               "Smf": "smooth_stone_fence", "K": "campfire", "Bd": "bed",
+               "Smf": "smooth_stone_fence", "Nf": "crimson_fence",
+               "Ff": "fortress_fence", "Qf": "smooth_nether_fence", "K": "campfire", "Bd": "bed",
                "Sg": "sign", "Sw": "sign",
                # Cauldron-on-campfire: breaks into the cauldron item and
                # leaves the campfire behind (see game_panel break branch).
@@ -317,6 +318,7 @@ def can_dig_floor(floor_kind: str, held_shovel_tier: str | None) -> bool:
 WALL_MIN_TIER: dict[str, str] = {
     "wall_rock": "wood",
     "wall_smooth": "stone",
+    "wall_smooth_nether": "stone",
     "wall_stone": "iron",
     "wall_obsidian": "iron",     # like the natural obsidian tile: iron pickaxe only
     "wall_nether_rock": "wood",  # Netherfall: same hardness as the overworld rock / stone walls
@@ -384,7 +386,7 @@ MINING_SPEED_MULTIPLIER: dict[str, int] = {"wood": 2, "stone": 4, "iron": 6, "go
 # lever/sign/bed (single-hit instant-break objects, per BREAKABLE_HP,
 # where a speed multiplier has no meaningful effect to model at all).
 MINING_TOOL_CATEGORY: dict[str, str] = {
-    "wall_rock": "pickaxe", "wall_stone": "pickaxe", "wall_smooth": "pickaxe", "wall_obsidian": "pickaxe",
+    "wall_rock": "pickaxe", "wall_stone": "pickaxe", "wall_smooth": "pickaxe", "wall_smooth_nether": "pickaxe", "wall_obsidian": "pickaxe",
     "wall_nether_rock": "pickaxe", "wall_fortress": "pickaxe",
     "ore_coal": "pickaxe", "ore_iron": "pickaxe", "ore_gold": "pickaxe",
     "ore_obsidian": "pickaxe",
@@ -394,7 +396,7 @@ MINING_TOOL_CATEGORY: dict[str, str] = {
     "tree_crimson": "axe", "wall_crimson": "axe",
     # Wooden furniture is axe territory too (like Minecraft).
     "station_table": "axe", "chest": "axe", "door": "axe",
-    "fence": "axe", "lectern": "axe", "composter": "axe",
+    "fence": "axe", "crimson_fence": "axe", "fortress_fence": "pickaxe", "smooth_nether_fence": "pickaxe", "lectern": "axe", "composter": "axe",
     "bookshelf": "axe",
     # Stone fences are pickaxe territory: bare hands still work, but a
     # pickaxe's tier multiplier is what makes them quick to take down.
@@ -600,6 +602,7 @@ BREAKABLE_HP: dict[str, int] = {
     "wall_crimson": 6,
     "wall_rock": 6,
     "wall_smooth": 12,
+    "wall_smooth_nether": 12,
     "wall_obsidian": 40,         # same as the natural obsidian tile
     "wall_stone": 24,
     "wall_nether_rock": 6,
@@ -632,6 +635,9 @@ BREAKABLE_HP: dict[str, int] = {
     # iron 4, gold 2 swings).
     "stone_fence": 24,
     "smooth_stone_fence": 12,
+    "crimson_fence": 4,
+    "fortress_fence": 24,
+    "smooth_nether_fence": 12,
     "campfire": 2,
     "cauldron": 3,
     "composter": 6,
@@ -689,6 +695,8 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "wall_nether_rock": ("nether_rock", 1),     # Netherfall walls drop their OWN items
     "wall_fortress": ("fortress_wall", 1),
     "wall_smooth": ("smooth_stone", 1),
+    "wall_smooth_nether": ("smooth_nether_rock", 1),
+    "smooth_nether_fence": ("smooth_nether_fence", 1),
     "wall_obsidian": ("obsidian", 1),
     "wall_wood": ("wood_block", 1),
     "rail": ("rail", 1),
@@ -712,6 +720,8 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "fence": ("fence", 1),
     "stone_fence": ("stone_fence", 1),
     "smooth_stone_fence": ("smooth_stone_fence", 1),
+    "crimson_fence": ("crimson_fence", 1),
+    "fortress_fence": ("fortress_fence", 1),
     "campfire": ("campfire", 1),
     "cauldron": ("cauldron", 1),
     "composter": ("composter", 1),

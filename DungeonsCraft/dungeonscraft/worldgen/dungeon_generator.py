@@ -136,7 +136,7 @@ def _portal_spec(cx: int, cy: int, world_seed: int) -> dict:
 # post already carries a torch; if still nothing is found the object stays
 # free-standing -- that is the existing fallback, not an error.
 _WALL_MOUNT_CHARS = ("#", "S", "Q")                     # rock / stone / obsidian
-_WALL_MOUNT_OBJECTS = ("Wr", "Ws", "Ww", "Wm", "Wo")    # placed wall blocks
+_WALL_MOUNT_OBJECTS = ("Wr", "Ws", "Ww", "Wm", "Wq", "Wo")    # placed wall blocks
 _WALL_MOUNT_SEARCH = 3                                  # max Chebyshev ring
 
 # Lever <-> iron door search radius, mirroring
@@ -372,7 +372,7 @@ def _maybe_carve_special_room(grid, rooms, objects, w, h, floor_tile, rng,
     # legitimate seal, not a leak, if it happens to border the room.
     SOLID_CHARS = {"#", "S", "~", "H", "g", "i", "b", "V"}
     BLOCKING_OBJECTS = {"c", "cm", "cs", "|", "D", "Id", "Io", "Tc", "Fu", "An",
-                        "Wr", "Ws", "Ww", "Wm", "Wo", "Bk", "F", "Sf", "Smf"}
+                        "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Bk", "F", "Sf", "Smf", "Nf", "Ff", "Qf"}
 
     def leads_somewhere(cell, ox, oy):
         cx, cy = cell
