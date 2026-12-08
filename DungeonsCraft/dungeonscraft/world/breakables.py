@@ -164,7 +164,7 @@ _SUGAR_KIND = {"Sc1": "sugar_young", "Sc2": "sugar_ripe"}
 # "|" is the CLOSED door only — same reasoning as chest: you can't attack
 # while a door is being toggled, and breaking an open door doesn't make
 # much sense anyway (close it first, same as everything else here).
-_DOOR_KIND = {"|": "door"}
+_DOOR_KIND = {"|": "door", "Nd": "crimson_door", "Fd": "fortress_door"}
 # The iron-bars "Dungeon Door" — a tougher, metal-tier door. Same closed-
 # only reasoning as the wood door above.
 _DUNGEON_DOOR_KIND = {"Id": "dungeon_door"}
@@ -396,6 +396,7 @@ MINING_TOOL_CATEGORY: dict[str, str] = {
     "tree_crimson": "axe", "wall_crimson": "axe",
     # Wooden furniture is axe territory too (like Minecraft).
     "station_table": "axe", "chest": "axe", "door": "axe",
+    "crimson_door": "axe", "fortress_door": "axe",
     "fence": "axe", "crimson_fence": "axe", "fortress_fence": "pickaxe", "smooth_nether_fence": "pickaxe", "lectern": "axe", "composter": "axe",
     "bookshelf": "axe",
     # Stone fences are pickaxe territory: bare hands still work, but a
@@ -646,6 +647,8 @@ BREAKABLE_HP: dict[str, int] = {
     "sign": 1,   # single hit, same as torch/lever — a thin wooden board
     "cobweb": 2,   # two swings; not tool-gated. Drops STRING; only an iron sword keeps the web intact
     "door": 6,
+    "crimson_door": 6,
+    "fortress_door": 12,
     "dungeon_door": 30,
     "floor_wood": 6,
     "floor_stone": 6,
@@ -730,6 +733,8 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "sign": ("sign", 1),
     "cobweb": ("string", STRING_PER_COBWEB),   # default; an iron sword keeps the web (cobweb_drop)
     "door": ("door", 1),
+    "crimson_door": ("crimson_door", 1),
+    "fortress_door": ("fortress_door", 1),
     "dungeon_door": ("dungeon_door", 1),
     "floor_wood": ("wood_floor", 1),
     "floor_stone": ("stone_floor", 1),

@@ -6,10 +6,12 @@ Hand-operated doors: every CLOSED door symbol and its OPEN twin, in one place.
     "|"   wooden door, closed (solid)        "D"    wooden door, open (walkable)
     "Cd"  castle door, closed (solid)        "Cdo"  castle door, open (walkable)
     "Fd"  fortress door, closed (solid)      "Fdo"  fortress door, open (Nether sheet art)
+    "Nd"  crimson door, closed (solid)       "Ndo"  crimson door, open  (Nether sheet art)
 
 They behave identically (right-click / E toggles them, villagers open them on their way and shut
 them behind, monsters never open them, arrows stop at a closed one); only the art differs.  The
-castle door (Tiles1 c10,r13 closed / c11,r13 open) is NOT craftable and not breakable: it is only
+castle door (Tiles1 c10,r13 closed / c11,r13 open) is NOT craftable and not breakable (its Nether
+fortress and crimson versions are both): it is only
 placed by the city generator, on noble mansions, the keep and the castle barracks.
 
 The iron-bars dungeon door ("Id"/"Io") is NOT here: it answers to levers only.
@@ -19,9 +21,10 @@ from __future__ import annotations
 WOOD_DOOR, WOOD_DOOR_OPEN = "|", "D"
 CASTLE_DOOR, CASTLE_DOOR_OPEN = "Cd", "Cdo"
 FORTRESS_DOOR, FORTRESS_DOOR_OPEN = "Fd", "Fdo"      # Nether fortress version of the castle door
+CRIMSON_DOOR, CRIMSON_DOOR_OPEN = "Nd", "Ndo"        # Nether version of the wooden door
 
 OPEN_OF = {WOOD_DOOR: WOOD_DOOR_OPEN, CASTLE_DOOR: CASTLE_DOOR_OPEN,
-           FORTRESS_DOOR: FORTRESS_DOOR_OPEN}                                # closed -> its open twin
+           FORTRESS_DOOR: FORTRESS_DOOR_OPEN, CRIMSON_DOOR: CRIMSON_DOOR_OPEN}                                # closed -> its open twin
 CLOSED_OF = {v: k for k, v in OPEN_OF.items()}                               # open -> its closed twin
 
 CLOSED_DOORS = frozenset(OPEN_OF)
@@ -69,6 +72,8 @@ _DOUBLE = {
     WOOD_DOOR_OPEN:   dict(cell=(12, 10), open=True,  arch=False),
     FORTRESS_DOOR:      dict(cell=(11, 15), open=False, arch=True, nether=True),
     FORTRESS_DOOR_OPEN: dict(cell=(12, 15), open=True,  arch=True, nether=True),
+    CRIMSON_DOOR:       dict(cell=(13, 15), open=False, arch=False, nether=True),
+    CRIMSON_DOOR_OPEN:  dict(cell=(14, 15), open=True,  arch=False, nether=True),
 }
 
 

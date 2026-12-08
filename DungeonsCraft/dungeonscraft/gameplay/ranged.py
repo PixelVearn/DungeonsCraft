@@ -53,7 +53,7 @@ ARROW_BLOCK_TILES = frozenset({"#", "V", "S", "g", "i", "b", "Q"})   # wall, voi
 ARROW_BLOCK_OBJECTS = frozenset({
     "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Wn", "Wk", "Wf",     # placed wall objects (rock / dungeon / wood / smooth stone / obsidian)
     "h",                              # a house block
-    "|", "Cd", "Fd", "Id",                  # closed wooden / castle door, closed dungeon (iron bars) door
+    "|", "Cd", "Fd", "Nd", "Id",                  # closed wooden / castle door, closed dungeon (iron bars) door
     "T",                              # tree
 })
 

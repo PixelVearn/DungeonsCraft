@@ -185,7 +185,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "Fd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "Nf", "Ff", "Qf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "Fd", "Nd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "Nf", "Ff", "Qf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / sheet_name
@@ -274,6 +274,8 @@ class ObjectRegistry:
             "Cd": from_tiles1(10, 13),  # Castle door (closed) — solid; noble mansions, the keep, castle barracks
             "Fd": from_nether(*nether_sheet.ITEM_CELLS["fortress_door"]),
             "Fdo": from_nether(*nether_sheet.ITEM_CELLS["fortress_door_open"]),
+            "Nd": from_nether(*nether_sheet.ITEM_CELLS["crimson_door"]),
+            "Ndo": from_nether(*nether_sheet.ITEM_CELLS["crimson_door_open"]),
             "Cdo": from_tiles1(11, 13), # Castle door (open) — walkable (see world/doors.py)
             "L":  from_tiles1(15, 10),  # Torch (placeable, not solid)
             "Y":  from_tiles1(14, 6),   # Sapling (planted, growing — not solid)

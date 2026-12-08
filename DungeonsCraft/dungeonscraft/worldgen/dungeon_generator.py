@@ -178,7 +178,7 @@ def _lever_wall(rows: list[str], objects: dict, pos: tuple, free_wall):
     def walkable(t):
         x, y = t
         return (1 <= x <= w - 2 and 1 <= y <= h - 2 and rows[y][x] not in _WALL_MOUNT_CHARS + ("A",)
-                and objects.get(t) in (None, "Lv", "L", "rail", "Cd", "Co", "Fd"))
+                and objects.get(t) in (None, "Lv", "L", "rail", "Cd", "Co", "Fd", "Nd"))
 
     side, todo = {pos}, [pos]               # floor the player can use without passing a door
     while todo:
@@ -424,7 +424,7 @@ def _maybe_carve_special_room(grid, rooms, objects, w, h, floor_tile, rng,
     # or a placed object that already blocks movement — either one is a
     # legitimate seal, not a leak, if it happens to border the room.
     SOLID_CHARS = {"#", "S", "~", "H", "g", "i", "b", "V"}
-    BLOCKING_OBJECTS = {"c", "cm", "cs", "|", "D", "Id", "Io", "Tc", "Fu", "An",
+    BLOCKING_OBJECTS = {"c", "cm", "cs", "|", "D", "Nd", "Ndo", "Fd", "Fdo", "Id", "Io", "Tc", "Fu", "An",
                         "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Bk", "F", "Sf", "Smf", "Nf", "Ff", "Qf"}
 
     def leads_somewhere(cell, ox, oy):

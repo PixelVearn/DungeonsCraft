@@ -141,7 +141,7 @@ class GamePanel(NetherfallMixin):
         "rock", "stone", "smooth_stone", "obsidian", "wood_block", "crimson_wall", "nether_rock", "fortress_wall", "smooth_nether_rock", "smooth_nether_fence", "rail",
     *nf_floors.KIND_ITEMS,
         "crafting_table", "furnace", "anvil", "chest", "torch",
-        "door", "dungeon_door", "wood_floor", "stone_floor",
+        "door", "crimson_door", "fortress_door", "dungeon_door", "wood_floor", "stone_floor",
         "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "stone_fence",
         "smooth_stone_fence", "crimson_fence", "fortress_fence", "lever", "campfire", "bed",
         "sign", "cauldron", "composter", "lectern", "bell",
@@ -6459,7 +6459,7 @@ class GamePanel(NetherfallMixin):
         "anvil": "An", "chest": "c", "torch": "L", "fence": "F", "stone_fence": "Sf",
         "smooth_stone_fence": "Smf", "crimson_fence": "Nf", "fortress_fence": "Ff", "smooth_nether_fence": "Qf",
         "lever": "Lv", "campfire": "K",
-        "composter": "Co", "lectern": "Le", "door": "|", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
+        "composter": "Co", "lectern": "Le", "door": "|", "crimson_door": "Nd", "fortress_door": "Fd", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
         "bookshelf": "Bk", "cobweb": "Cw0",     # (cobweb is not solid, so it never blocks placement)
         # furniture: all solid (a carpet is ground, not an object, so it is not listed)
         **furniture.ITEM_SYMBOL, "chair": furniture.CHAIR_BY_FACING["down"],
@@ -7095,6 +7095,10 @@ class GamePanel(NetherfallMixin):
         elif item_name == "lectern":
             # Plain furniture lectern ("Le") -- solid decor, not a crafting station.
             self.world.objects[(tx, ty)] = "Le"
+        elif item_name == "crimson_door":
+            self.world.objects[(tx, ty)] = "Nd"
+        elif item_name == "fortress_door":
+            self.world.objects[(tx, ty)] = "Fd"
         elif item_name == "door":
             # Placed closed — RMB on it afterward toggles it exactly like
             # a dungeon-generated door (same "|"/"D" symbols, same

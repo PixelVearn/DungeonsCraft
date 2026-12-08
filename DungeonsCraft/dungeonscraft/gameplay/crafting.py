@@ -638,6 +638,17 @@ CRAFTING_RECIPES_TABLE: list[Recipe] = [
     Recipe("nether_brick_floor", 3, _r(
         ["smooth_nether_rock", "smooth_nether_rock", "smooth_nether_rock"],
     )),
+    # Netherfall doors.
+    Recipe("crimson_door", 1, _r(
+        ["crimson_plank", "crimson_plank"],
+        ["crimson_plank", "crimson_plank"],
+        ["crimson_plank", "crimson_plank"],
+    )),
+    Recipe("fortress_door", 1, _r(
+        ["crimson_plank", "iron_ingot", "crimson_plank"],
+        ["crimson_plank", "iron_ingot", "crimson_plank"],
+        ["crimson_plank", "iron_ingot", "crimson_plank"],
+    )),
     # Lever — stick on cobblestone (this game's "rock"), single column.
     Recipe("lever", 1, _r(
         ["stick"],
@@ -931,7 +942,7 @@ for _out, _n, _shape in _furniture.recipes():
 # Left out on purpose: the log->planks and planks->wall recipes (they already have their own crimson
 # versions, and an oak plank must never come out of a crimson stem).
 NETHER_WOOD_SUBSTITUTES = {"wood": "crimson_stem", "wood_plank": "crimson_plank"}
-_NO_NETHER_TWIN = frozenset({"wood_plank", "wood_block", "crimson_plank", "crimson_wall", "fence"})
+_NO_NETHER_TWIN = frozenset({"wood_plank", "wood_block", "crimson_plank", "crimson_wall", "fence", "door"})
 
 
 def _add_nether_wood_twins(recipes: list) -> None:
@@ -1128,6 +1139,8 @@ RECIPE_CATEGORY: dict[str, str] = {
     "stone_fence": "building",
     "smooth_stone_fence": "building",
     "crimson_fence": "building",
+    "crimson_door": "building",
+    "fortress_door": "building",
     "fortress_fence": "building",
     "smooth_nether_rock": "building",
     "smooth_nether_fence": "building",

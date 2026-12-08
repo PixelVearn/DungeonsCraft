@@ -178,7 +178,7 @@ def make_doors(S: Image.Image) -> None:
     """Fortress door (closed c11,r15 / open c12,r15), from the castle door: only the wood changes, the iron stays."""
     base = Image.open(ASSETS / "tiles" / "DungeonsCraft_Tiles1.png").convert("RGBA")
     wood = lambda p: p[0] > p[1] + 8 and _lum(p) > 24
-    for src, dst in (((10, 13), (11, 15)), ((11, 13), (12, 15))):
+    for src, dst in (((10, 13), (11, 15)), ((11, 13), (12, 15)), ((11, 10), (13, 15)), ((12, 10), (14, 15))):
         door = base.crop(cellbox(*src))
         recolor_cell(door, (0, 0, 16, 16), STEM_DARK, wood)
         S.paste(door, cellbox(*dst)[:2])

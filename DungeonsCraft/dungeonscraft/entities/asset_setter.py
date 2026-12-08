@@ -68,7 +68,7 @@ def spawn_entities_from_layout(
 
     # Objects that are physically solid (player and monsters cannot occupy them)
     # Non-solid objects like coins "$", potions "p", rails, stairs "u"/"d" are allowed
-    _SOLID_OBJECTS = {"#", "h", "Le", "|", "c", "C", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Wn", "Wk", "Wf",
+    _SOLID_OBJECTS = {"#", "h", "Le", "|", "Nd", "Fd", "c", "C", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Wn", "Wk", "Wf",
                       "F", "Sf", "Smf", "Nf", "Ff", "Qf"}
 
     def is_blocked(nx, ny):
