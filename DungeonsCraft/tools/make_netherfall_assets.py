@@ -8,8 +8,8 @@ tweak the palettes below and simply re-run this script:
     python tools/make_netherfall_assets.py
 
 Output (all plain PNGs you can also repaint by hand afterwards):
-  assets/tiles/netherfall/DungeonsCraft_Tiles_Nether.png   recoloured copy of Tiles1 (same cells)
-  assets/tiles/netherfall/items/*.png                       cursed_skull, crimson_stem/plank/wall
+  assets/tiles/netherfall/DungeonsCraft_Tiles_Nether.png   ONLY the Nether's own cells
+                                                            (see "Tiles Nether pos.txt")
   assets/monster/magma_slime/{move,death}/*.png             fiery recolour of the green slime
 
 Recolouring = "luminance ramps": inside one 16x16 cell, the distinct colours are
@@ -23,7 +23,6 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 OUT_TILES = ASSETS / "tiles" / "netherfall"
-OUT_ITEMS = OUT_TILES / "items"
 
 # --------------------------------------------------------------------------
 # Palettes (dark -> light)
@@ -116,17 +115,31 @@ def make_sheet() -> Image.Image:
     return S
 
 
-def make_items(S: Image.Image) -> None:
-    OUT_ITEMS.mkdir(parents=True, exist_ok=True)
-    S.crop(cellbox(11, 8)).save(OUT_ITEMS / "crimson_stem.png")
-    S.crop(cellbox(12, 8)).save(OUT_ITEMS / "crimson_plank.png")
-    S.crop(cellbox(8, 7)).save(OUT_ITEMS / "crimson_wall.png")
-    for name, (col, row) in (("netherrack", (6, 14)), ("nylium", (7, 14)), ("soul_sand", (8, 14)),
-                             ("basalt", (9, 14)), ("nether_brick_floor", (10, 14)),
-                             ("crimson_floor", (11, 14))):
-        S.crop(cellbox(col, row)).save(OUT_ITEMS / f"{name}.png")   # the Nether's ground blocks (floors.py)
-    S.crop(cellbox(7, 6)).save(OUT_ITEMS / "nether_rock.png")       # red rock wall  (drops from the Nether's '#' walls)
-    S.crop(cellbox(8, 6)).save(OUT_ITEMS / "fortress_wall.png")     # nether-brick wall (drops from fortress walls)
+def make_extra(S: Image.Image) -> None:
+    """Cursed skull, smooth nether rock and the three Nether fences (row 15)."""
+    base = Image.open(ASSETS / "tiles" / "DungeonsCraft_Tiles1.png").convert("RGBA")
+
+    def tint(src_cell, wall_cell):
+        # your overworld shape, in the colours of the matching Nether wall
+        pairs = dict(zip(base.crop(cellbox(*wall_cell)).getdata(), S.crop(cellbox(*wall_cell)).getdata()))
+        cmap = {a[:3]: b[:3] for a, b in pairs.items()}
+        lum = lambda c: 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+        out = base.crop(cellbox(*src_cell))
+        out.putdata([cmap[min(cmap, key=lambda q: abs(lum(q) - lum(p)))] + (p[3],) if p[3] else p
+                     for p in out.getdata()])
+        return out
+
+    def brighten(img, src_cell):
+        src = base.crop(cellbox(*src_cell)).getdata()
+        img.putdata([tuple(min(255, int(v * (1.75 if 0.3 * a[0] + 0.59 * a[1] + 0.11 * a[2] > 130 else 1.3)))
+                           for v in p[:3]) + (p[3],) if p[3] else p
+                     for p, a in zip(img.getdata(), src)])
+        return img
+
+    S.paste(brighten(tint((8, 5), (7, 6)), (8, 5)), cellbox(7, 15)[:2])        # smooth nether rock
+    S.paste(tint((9, 11), (8, 7)), cellbox(8, 15)[:2])                          # crimson fence
+    S.paste(tint((13, 13), (8, 6)), cellbox(9, 15)[:2])                         # fortress fence
+    S.paste(brighten(tint((12, 13), (7, 6)), (12, 13)), cellbox(10, 15)[:2])    # smooth nether fence
 
     base = Image.open(ASSETS / "tiles" / "DungeonsCraft_Tiles1.png").convert("RGBA")
     sk = base.crop(cellbox(14, 13))
@@ -152,7 +165,13 @@ def make_items(S: Image.Image) -> None:
                     if 0 <= nx < 16 and 0 <= ny < 16 and px[nx, ny][3] > 0:
                         o[x, y] = (60, 10, 90, 255)
                         break
-    out.save(OUT_ITEMS / "cursed_skull.png")
+    # a skull already painted on the sheet is kept; this one is only for a missing cell
+    old = OUT_TILES / "DungeonsCraft_Tiles_Nether.png"
+    if old.exists():
+        kept = Image.open(old).convert("RGBA").crop(cellbox(6, 15))
+        if kept.getbbox():
+            out = kept
+    S.paste(out, cellbox(6, 15)[:2])
 
 
 def make_slime() -> None:
@@ -171,8 +190,16 @@ def make_slime() -> None:
 def main() -> None:
     OUT_TILES.mkdir(parents=True, exist_ok=True)
     S = make_sheet()
-    S.save(OUT_TILES / "DungeonsCraft_Tiles_Nether.png")
-    make_items(S)
+    make_extra(S)
+    # keep only the Nether's own cells; the game lays them over Tiles1 (netherfall/sheet.py)
+    base = Image.open(ASSETS / "tiles" / "DungeonsCraft_Tiles1.png").convert("RGBA")
+    own = Image.new("RGBA", S.size, (0, 0, 0, 0))
+    for r in range(S.height // 16):
+        for c in range(S.width // 16):
+            cell = S.crop(cellbox(c, r))
+            if cell.tobytes() != base.crop(cellbox(c, r)).tobytes():
+                own.paste(cell, cellbox(c, r)[:2])
+    own.save(OUT_TILES / "DungeonsCraft_Tiles_Nether.png")
     make_slime()
     print("Netherfall assets written to", OUT_TILES, "and assets/monster/magma_slime")
 

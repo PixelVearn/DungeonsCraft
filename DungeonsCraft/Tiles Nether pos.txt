@@ -1,0 +1,26 @@
+DungeonsCraft_Tiles_Nether.png  (16px cells, c = column, r = row)
+Only Nether art lives here. Every other cell comes from DungeonsCraft_Tiles1.png.
+
+Walls / world (same cell as the overworld tile it replaces)
+    nether rock wall      = c7,r6
+    fortress wall         = c8,r6
+    crimson tree          = c13,r6
+    crimson wall          = c8,r7
+    crimson stem (item)   = c11,r8
+    crimson plank (item)  = c12,r8
+    hole                  = c15,r11
+
+Floors
+    netherrack            = c6,r14
+    nylium                = c7,r14
+    soul sand             = c8,r14
+    basalt                = c9,r14
+    nether brick floor    = c10,r14
+    crimson floor         = c11,r14
+
+Blocks, fences, items
+    cursed skull          = c6,r15
+    smooth nether rock    = c7,r15
+    crimson fence         = c8,r15
+    fortress fence        = c9,r15
+    smooth nether fence   = c10,r15

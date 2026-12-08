@@ -1,8 +1,10 @@
-"""Netherfall items: names, hints and the icon loader (icons are plain PNGs in assets/tiles/netherfall/items/)."""
+"""Netherfall items: names, hints and the icon loader (icons are cells of the Netherfall sheet, see sheet.py)."""
 from __future__ import annotations
 from pathlib import Path
 
 import pygame
+
+from dungeonscraft.netherfall import sheet as nether_sheet
 
 ITEM_NAMES = {
     "cursed_skull":  "Cursed Skull",
@@ -50,8 +52,7 @@ def item_icon(project_dir: Path, name: str) -> pygame.Surface | None:
         return None
     if name not in _cache:
         try:
-            _cache[name] = pygame.image.load(
-                str(Path(project_dir) / "assets" / "tiles" / "netherfall" / "items" / f"{name}.png")).convert_alpha()
+            _cache[name] = nether_sheet.cell(name, Path(project_dir) / "assets" / "tiles")
         except Exception:
             _cache[name] = None
     return _cache[name]

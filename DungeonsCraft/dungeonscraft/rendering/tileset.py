@@ -19,6 +19,7 @@ from __future__ import annotations
 from pathlib import Path
 import pygame
 
+from dungeonscraft.netherfall import sheet as nether_sheet
 from dungeonscraft.rendering.wall_autotile import WallAutotiler
 from dungeonscraft.rendering.shore_autotile import ShoreAutotiler
 from dungeonscraft.liquids import lava
@@ -32,6 +33,8 @@ _CELL = 16  # every sheet uses 16×16 cells
 # ---------------------------------------------------------------------------
 
 def _load_sheet(name: str, tiles_dir: Path) -> pygame.Surface | None:
+    if name == nether_sheet.SHEET_NAME and (Path(tiles_dir) / name).exists():
+        return nether_sheet.load(tiles_dir)     # Tiles1 + the Nether's own cells
     for p in [tiles_dir / name, tiles_dir.parent / name]:
         if p.exists():
             try:
@@ -223,7 +226,7 @@ class TileSet:
             "Ws": tile_wall_dungeon,
             "Ww": tile_wall_wood,
             "Wm": tile_wall_smooth,
-            "Wq": pygame.transform.scale(pygame.image.load(str(tiles_dir / "netherfall/items/smooth_nether_rock.png")).convert_alpha(), (tile_px, tile_px)),
+            "Wq": pygame.transform.scale(nether_sheet.cell("smooth_nether_rock", tiles_dir), (tile_px, tile_px)),
             "Wo": tile_wall_obsidian,
 
             # Stairs

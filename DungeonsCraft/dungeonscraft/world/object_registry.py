@@ -34,6 +34,7 @@ any inventory UI involved.
 from pathlib import Path
 
 import pygame
+from dungeonscraft.netherfall import sheet as nether_sheet
 from dungeonscraft.world.composting import COMPOSTER_SYMBOLS, build_composter_images
 from dungeonscraft.world import furniture
 from dungeonscraft.world import flags
@@ -191,7 +192,8 @@ class ObjectRegistry:
         if not tiles1_path.exists():
             tiles1_path = tiles_dir / "DungeonsCraft_Tiles1.png"
         try:
-            tiles1 = pygame.image.load(str(tiles1_path)).convert_alpha()
+            tiles1 = (nether_sheet.load(tiles_dir) if sheet_name == nether_sheet.SHEET_NAME
+                      else pygame.image.load(str(tiles1_path)).convert_alpha())
         except Exception:
             tiles1 = None
 
@@ -209,7 +211,7 @@ class ObjectRegistry:
         # cut from the recoloured Netherfall sheet, so a crimson wall you carry home keeps its colour.
         def from_nether(col, row):
             try:
-                nsheet = pygame.image.load(str(tiles_dir / "netherfall" / "DungeonsCraft_Tiles_Nether.png")).convert_alpha()
+                nsheet = nether_sheet.load(tiles_dir)
                 return _crop_tile(nsheet, col, row, tile_px)
             except Exception:
                 return from_tiles1(col, row)
@@ -257,7 +259,7 @@ class ObjectRegistry:
             "Ws": wall_dungeon,
             "Ww": wall_wood,
             "Wm": wall_smooth,
-            "Wq": _crop_tile(pygame.image.load(str(tiles_dir / "netherfall/items/smooth_nether_rock.png")).convert_alpha(), 0, 0, tile_px),
+            "Wq": from_nether(*nether_sheet.ITEM_CELLS["smooth_nether_rock"]),
             "Wo": wall_obsidian,
             # ── Crafting system objects ──
             "Tc": from_tiles1(9, 7),    # Crafting Table (functional, 3x3 grid)
@@ -286,9 +288,9 @@ class ObjectRegistry:
             "Sf": from_tiles1(13, 13),  # Stone fence (placeable, solid)
             "Smf": from_tiles1(12, 13), # Smooth stone fence (placeable, solid)
             # Netherfall fences: same art in both dimensions
-            "Nf": _crop_tile(pygame.image.load(str(tiles_dir / "netherfall/items/crimson_fence.png")).convert_alpha(), 0, 0, tile_px),
-            "Ff": _crop_tile(pygame.image.load(str(tiles_dir / "netherfall/items/fortress_fence.png")).convert_alpha(), 0, 0, tile_px),
-            "Qf": _crop_tile(pygame.image.load(str(tiles_dir / "netherfall/items/smooth_nether_fence.png")).convert_alpha(), 0, 0, tile_px),
+            "Nf": from_nether(*nether_sheet.ITEM_CELLS["crimson_fence"]),
+            "Ff": from_nether(*nether_sheet.ITEM_CELLS["fortress_fence"]),
+            "Qf": from_nether(*nether_sheet.ITEM_CELLS["smooth_nether_fence"]),
             "Lv": from_tiles1(10, 11),  # Lever (placeable, not solid) — static fallback;
                                         # animated frames loaded separately, see below
             "K":  from_tiles1(11, 11),  # Campfire (placeable, solid) — static fallback;

@@ -36,9 +36,9 @@ material is touching that side, NE/SE/SW/NW = same for the diagonals).
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pygame
+
+from dungeonscraft.netherfall import sheet as nether_sheet
 
 _CELL = 16
 
@@ -202,7 +202,6 @@ for _tid, (_tmpl, _cell) in _NETHER_TWINS.items():
 
 # Smooth nether rock: smooth stone's geometry; its art is a PNG of its own.
 _RECIPES["nethersmooth"] = dict(_RECIPES["smooth"])
-_NETHERSMOOTH_PNG = Path(__file__).resolve().parents[2] / "assets/tiles/netherfall/items/smooth_nether_rock.png"
 
 
 def _colour_map(ref: pygame.Surface, new: pygame.Surface) -> dict:
@@ -286,7 +285,7 @@ class WallAutotiler:
                 if cmap:
                     self._recoloured[sid] = (reference, sid, cmap)
         src = reference if (reference is not None and reference._base) else self
-        raw = pygame.image.load(str(_NETHERSMOOTH_PNG))
+        raw = nether_sheet.cell("smooth_nether_rock")
         self._base["nethersmooth"] = raw
         self._recoloured["nethersmooth"] = (src, "smooth", _colour_map(src._base["smooth"], raw))
         if crimson_sheet is not None:               # (the Netherfall sheet: art of the Nether-only walls)
