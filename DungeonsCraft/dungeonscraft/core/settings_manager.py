@@ -15,6 +15,7 @@ _DEFAULTS: dict = {
     "fullscreen":       True,
     "display_scale":    4,        # 1=small  2=medium  3=large  4=largest
     "keyboard_layout":  "qwerty", # "qwerty" or "azerty"
+    "layout_chosen":    False,    # True once picked in Settings (turns auto-detect off)
     "keybindings":      {},       # overrides — populated by InputManager
     "placement_highlight": True,  # show a valid/invalid tile square while holding a placeable
     "show_aim_arrow":   True,     # the arrow around the player that points at the mouse cursor
@@ -53,6 +54,8 @@ class SettingsManager:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
             for k, v in _DEFAULTS.items():
                 self._data[k] = type(v)(raw.get(k, v))
+            if "layout_chosen" not in raw and raw.get("keyboard_layout") == "azerty":
+                self._data["layout_chosen"] = True    # older save: AZERTY was picked by hand
         except Exception:
             self._data = dict(_DEFAULTS)
 
@@ -160,6 +163,7 @@ class SettingsManager:
     @keyboard_layout.setter
     def keyboard_layout(self, v: str):
         self._data["keyboard_layout"] = v
+        self._data["layout_chosen"] = True
 
     @property
     def keybindings(self) -> dict:

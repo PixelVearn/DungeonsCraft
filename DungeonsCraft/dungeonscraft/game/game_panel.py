@@ -12765,6 +12765,10 @@ class GamePanel(NetherfallMixin):
 
                 # ── Feed InputManager first (mouse + rebindable keys) ──
                 self.input_manager.process_event(event)
+                if self.input_manager.layout_notice:
+                    self._nf_toast(self.input_manager.layout_notice, 5.0)
+                    self.input_manager.layout_notice = None
+                    self.settings.save()
                 # ── Feed debug overlay (F3 / F3+key combos) ──
                 self.debug.handle_event(event)
 

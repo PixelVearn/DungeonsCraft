@@ -71,8 +71,30 @@ DEFAULT_BINDINGS_AZERTY: dict[str, int] = {
     **DEFAULT_BINDINGS_QWERTY,
     "move_up":   pygame.K_z,
     "move_left": pygame.K_q,
-    "drop_item": pygame.K_g,   # Q is move_left here, so drop_item moves to G instead
+    "drop_item": pygame.K_a,   # A sits where Q is on QWERTY: same finger, same spot
 }
+
+
+def fit_to_layout(bindings: dict, layout: str) -> None:
+    """Move layout-dependent keys to `layout`. Keys the player rebound to something else are kept."""
+    new = DEFAULT_BINDINGS_AZERTY if layout == LAYOUT_AZERTY else DEFAULT_BINDINGS_QWERTY
+    for action in ("move_up", "move_down", "move_left", "move_right", "drop_item"):
+        presets = {DEFAULT_BINDINGS_QWERTY[action], DEFAULT_BINDINGS_AZERTY[action]}
+        if action == "drop_item":
+            presets.add(pygame.K_g)          # the old drop key
+        if bindings.get(action) in presets:
+            bindings[action] = new[action]
+
+
+def detect_layout(scancode: int, key: int) -> Optional[str]:
+    """Compare WHERE a key is (scancode) with the letter the system says it is (key)."""
+    azerty = {(pygame.KSCAN_Q, pygame.K_a), (pygame.KSCAN_A, pygame.K_q), (pygame.KSCAN_W, pygame.K_z)}
+    qwerty = {(pygame.KSCAN_Q, pygame.K_q), (pygame.KSCAN_A, pygame.K_a), (pygame.KSCAN_W, pygame.K_w)}
+    if (scancode, key) in azerty:
+        return LAYOUT_AZERTY
+    if (scancode, key) in qwerty:
+        return LAYOUT_QWERTY
+    return None
 
 
 # ── Angle → direction ─────────────────────────────────────────────────────────
@@ -215,14 +237,12 @@ class InputManager:
             "interact":   {pygame.K_x},
             # "use_potion" was K_1 (49) → now K_f
             "use_potion": {pygame.K_1},
-            # "drop_item" was K_g for everyone → now K_q on QWERTY (matches
-            # Minecraft's real default); AZERTY keeps G since Q is move_left
-            # there, so this is a no-op for AZERTY saves.
-            "drop_item":  {pygame.K_g},
         }
         for action, stale_vals in _STALE.items():
             if self.bindings.get(action) in stale_vals:
                 self.bindings[action] = defaults[action]
+        fit_to_layout(self.bindings, layout)   # also repairs saves where AZERTY still dropped on Q
+        self.layout_notice: Optional[str] = None
 
         self.cursor = GameCursor(objects_dir, scale)
 
@@ -275,6 +295,15 @@ class InputManager:
 
         elif event.type == pygame.KEYDOWN:
             k = event.key
+            # Auto-detect, until the player picks a layout in Settings. Runs BEFORE the
+            # bindings are matched, so this very key press already uses the right keys.
+            if not self._settings.get("layout_chosen", False):
+                found = detect_layout(getattr(event, "scancode", 0), k)
+                if found and found != self._settings.get("keyboard_layout", LAYOUT_QWERTY):
+                    self.apply_layout(found)
+                    self.layout_notice = (f"{found.upper()} keyboard detected: move with "
+                                          + ("ZQSD, drop with A" if found == LAYOUT_AZERTY
+                                             else "WASD, drop with Q"))
             # 1-9 keys → select hotbar slot directly
             _slot_keys = [pygame.K_1, pygame.K_2, pygame.K_3,
                           pygame.K_4, pygame.K_5, pygame.K_6,
@@ -427,12 +456,8 @@ class InputManager:
     # ── Rebinding ─────────────────────────────────────────────────────
 
     def apply_layout(self, layout: str):
-        """Switch movement keys to QWERTY or AZERTY preset."""
-        preset = (DEFAULT_BINDINGS_AZERTY
-                  if layout == LAYOUT_AZERTY
-                  else DEFAULT_BINDINGS_QWERTY)
-        for action in ("move_up", "move_down", "move_left", "move_right"):
-            self.bindings[action] = preset[action]
+        """Switch movement and drop keys to the QWERTY or AZERTY preset."""
+        fit_to_layout(self.bindings, layout)
         self._settings["keyboard_layout"] = layout
         self._save_bindings()
 
