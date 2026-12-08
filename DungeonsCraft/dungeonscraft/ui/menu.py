@@ -71,6 +71,17 @@ class Menu:
         self._skin_editor = SkinEditor(self)    # Player Skin screen (colour editor)
         self._worlds = WorldSelect(self)      # the Minecraft-style world list + its dialogs
 
+    def set_input_manager(self, input_manager):
+        """
+        Point this Menu at a different InputManager. Needed because
+        GamePanel.apply_display_scale() builds a brand-new InputManager
+        (see game_panel.py) whenever display scale changes -- without this,
+        this Menu would keep talking to the old, discarded one, so a
+        keyboard-layout change made afterward would silently apply to
+        nothing and look like it needs a restart to take effect.
+        """
+        self._input_manager = input_manager
+
     # ── font / sound helpers ──────────────────────────────────────────────────
 
     def _rebuild_fonts(self):

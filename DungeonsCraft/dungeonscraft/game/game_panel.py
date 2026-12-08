@@ -12789,7 +12789,7 @@ class GamePanel(NetherfallMixin):
                                 self._draw_frame()
                                 pygame.display.flip()
                                 pause_result = self._run_pause_menu(menu)
-                                running, new_loop_result = self._handle_pause_result(pause_result)
+                                running, new_loop_result = self._handle_pause_result(pause_result, menu)
                                 if new_loop_result is not None:
                                     loop_result = new_loop_result
                             elif result == "pause":
@@ -12855,7 +12855,7 @@ class GamePanel(NetherfallMixin):
                         self._draw_frame()
                         pygame.display.flip()
                         pause_result = self._run_pause_menu(menu)
-                        running, new_loop_result = self._handle_pause_result(pause_result)
+                        running, new_loop_result = self._handle_pause_result(pause_result, menu)
                         if new_loop_result is not None:
                             loop_result = new_loop_result
                     else:
@@ -13617,7 +13617,7 @@ class GamePanel(NetherfallMixin):
             pass
         return result
 
-    def _handle_pause_result(self, pause_result: dict):
+    def _handle_pause_result(self, pause_result: dict, menu=None):
         """
         Shared handler for whatever the pause menu returns, used by both
         call sites (ESC-via-key_handler and InputManager's pause action)
@@ -13632,6 +13632,8 @@ class GamePanel(NetherfallMixin):
         # depend on what the player did afterward (Resume, Save, ...).
         if self.settings.display_scale != self.display_scale:
             self.apply_display_scale(self.settings.display_scale)
+            if menu is not None:
+                menu.set_input_manager(self.input_manager)   # a new InputManager was just built above
 
         action = pause_result.get("action")
 

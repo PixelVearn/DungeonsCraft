@@ -60,6 +60,7 @@ def main():
         # regardless of which main-menu action was ultimately chosen.
         if settings.display_scale != gp.display_scale:
             gp.apply_display_scale(settings.display_scale)
+            menu.set_input_manager(gp.input_manager)   # apply_display_scale swapped in a new one
 
         if result["action"] == "quit":
             break

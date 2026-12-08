@@ -12,8 +12,8 @@ from pathlib import Path
 _DEFAULTS: dict = {
     "music_volume":     0.5,
     "sfx_volume":       0.8,
-    "fullscreen":       False,
-    "display_scale":    3,        # 1=small  2=medium  3=large
+    "fullscreen":       True,
+    "display_scale":    4,        # 1=small  2=medium  3=large  4=largest
     "keyboard_layout":  "qwerty", # "qwerty" or "azerty"
     "keybindings":      {},       # overrides — populated by InputManager
     "placement_highlight": True,  # show a valid/invalid tile square while holding a placeable
