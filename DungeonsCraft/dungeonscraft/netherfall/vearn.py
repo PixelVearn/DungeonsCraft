@@ -87,7 +87,7 @@ class Vearn(MeleeMonster):
     # pace comes from the short cooldown (and from it shrinking further in later phases).
     ATTACK_FRAME_TIMES = (0.22, 0.10, 0.18)   # wind-up, STRIKE (the damage frame), recovery
     ATTACK_COOLDOWN = 0.55                     # pause after a swing before the next one
-    ATTACK_REACH_TILES = 1.35
+    ATTACK_REACH_TILES = 1.4                   # same reach as the player's own sword swing
     ATTACK_ARC_DEGREES = 95.0
     IGNITE_SECONDS = 3.0                       # a sword hit sets the player on fire (same as the orbs)
 
