@@ -161,6 +161,13 @@ class Monster(LivingEntity):
     # combat.flinch_for_stun), so retuning a stun retunes its flinch. A number overrides it.
     HURT_FRAMES: tuple = hurt_anim.HURT_FRAMES
     HURT_ANIM_S: float | None = None
+    # Optional dedicated flinch art. A subclass can ship its own strip next to move/ and
+    # death/ -- e.g. monster/undead/stan/undead_stan1-2.png -- and the flinch then uses those
+    # frames instead of borrowing the first death frames. Leave both empty (the default) to
+    # keep the death frames.
+    HURT_ART_FOLDER: str = ""
+    HURT_ART_FRAME_COUNT: int = 0
+    hurt_frames: list = []               # loaded in _load_sprites when HURT_ART_FOLDER is set
     HIT_PARTICLES: str = "hit"           # particles.PARTICLE_COLORS key for what flies off when hit
 
     # ── How this mob hurts the player ───────────────────────────────────
@@ -315,6 +322,14 @@ class Monster(LivingEntity):
 
         self.death_frames = load_frames(base / "death", name + "_death{}.png",
                                         range(1, self.DEATH_FRAME_COUNT + 1), self.scale)
+
+        # Optional dedicated flinch strip (see HURT_ART_FOLDER).
+        self.hurt_frames: list = []
+        if self.HURT_ART_FOLDER and self.HURT_ART_FRAME_COUNT:
+            self.hurt_frames = load_frames(
+                base / self.HURT_ART_FOLDER,
+                name + "_" + self.HURT_ART_FOLDER + "{}.png",
+                range(1, self.HURT_ART_FRAME_COUNT + 1), self.scale)
 
         # Size of one ordinary walk frame. Attack / death frames can be wider
         # or taller than this, and are positioned relative to it so the body
@@ -1054,11 +1069,21 @@ class Monster(LivingEntity):
         if self.dying:
             img = self._death_frames_for(self.direction)[self._death_frame_index()]
             return self._orient_death_frame(img)
-        hurt = hurt_anim.hurt_frame(self._death_frames_for(self.direction), self.HURT_FRAMES,
-                                    self._hurt_start_ms, self._hurt_anim_s())
-        if hurt is not None and not self._is_busy():
-            # same art and mirroring as the death frames it is borrowed from
-            return self._orient_death_frame(hurt)
+        if self.hurt_frames:
+            # Dedicated flinch art (e.g. the undead's stand strip): the same art in every
+            # direction, mirrored when facing left, exactly like the walk frames.
+            hurt = hurt_anim.hurt_frame(self.hurt_frames, self.HURT_FRAMES,
+                                        self._hurt_start_ms, self._hurt_anim_s())
+            if hurt is not None and not self._is_busy():
+                if self.FLIP_DEATH_WHEN_LEFT and self.direction == "left":
+                    hurt = pygame.transform.flip(hurt, True, False)
+                return hurt, None
+        else:
+            hurt = hurt_anim.hurt_frame(self._death_frames_for(self.direction), self.HURT_FRAMES,
+                                        self._hurt_start_ms, self._hurt_anim_s())
+            if hurt is not None and not self._is_busy():
+                # same art and mirroring as the death frames it is borrowed from
+                return self._orient_death_frame(hurt)
         frames = self.frames[self.direction]
         return frames[self._anim_i % len(frames)], None
 

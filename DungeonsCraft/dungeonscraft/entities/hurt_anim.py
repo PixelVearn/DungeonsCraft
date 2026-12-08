@@ -8,6 +8,10 @@ plays them forward and back (frame 1, 2, 1 for HURT_FRAMES = (0, 1)) over HURT_A
 seconds (0.30 s by default; change HURT_ANIM_S here, or override it on a class), then the normal walk sprite returns. The later death frames (already falling over,
 crumbling, lying down) are never used, they would read as dying rather than flinching.
 
+A creature that ships dedicated flinch art (the undead's stan/ strip -- see
+Monster.HURT_ART_FOLDER) uses that instead of the death frames; the function itself is the
+same, it is just handed a different list.
+
 Purely visual: it never changes a hitbox, movement or an attack, it never hides the sprite
 or touches its alpha, and it is timestamp based -- it expires by itself, whatever the
 creature's update path does or doesn't do that frame. A creature mid-swing keeps its attack

@@ -9,6 +9,7 @@ Art: monster/undead/move/undead1-12.png            (down, right, up, left x 3 fr
      monster/undead/attack/undead_att_d&u1-6.png   (1-3 down, 4-6 up)
      monster/undead/attack/undead_att_l&r1-6.png   (1-3 left, 4-6 right)
      monster/undead/death/undead_death1-4.png
+     monster/undead/stan/undead_stan1-2.png        (the hit flinch; see HURT_ART_FOLDER)
 """
 from dungeonscraft.entities.melee_monster import MeleeMonster
 
@@ -19,6 +20,9 @@ class Undead(MeleeMonster):
     DIRECTIONAL_MOVE = True
     MOVE_FRAME_COUNT = 12
     DEATH_FRAME_COUNT = 4
+    # The flinch uses the dedicated "stand" art instead of the first two death frames.
+    HURT_ART_FOLDER = "stan"
+    HURT_ART_FRAME_COUNT = 2
 
     MAX_HP = 5
     SPEED = 50
