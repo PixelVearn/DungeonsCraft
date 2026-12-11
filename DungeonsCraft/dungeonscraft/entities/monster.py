@@ -101,6 +101,13 @@ class Monster(LivingEntity):
     # wrong side). A subclass that fills this list gets it played as-is when dying
     # facing left, with no mirroring; up/down still use the right-facing set.
     death_frames_left: list | None = None
+    # Some death art is drawn on a BIGGER canvas than the walk frames (Vearn's 32x32 collapse).
+    # DEATH_BODY_OFFSET is where the walk-size BODY sits inside the FIRST death frame, in art
+    # pixels at 1x -- Vearn's standing 16x16 pose is at (8, 11) of its 32x32 frame. When set, the
+    # death animation is placed by that offset, so the mob dies on the exact spot it stood on
+    # instead of jumping sideways/up by the extra canvas around the body. None = anchor bigger
+    # frames by their `extend_dir`, like attack frames.
+    DEATH_BODY_OFFSET: tuple | None = None
 
     # ── Stats (override in subclasses) ──────────────────────────────────
     MAX_HP: int = 3
@@ -231,6 +238,9 @@ class Monster(LivingEntity):
         self._dying_t = 0.0
         self.death_frame_time = self.DEATH_FRAME_TIME
         self.death_fade_time = self.DEATH_FADE_TIME
+        # Scaled DEATH_BODY_OFFSET (see the class attribute); _load_sprites fills it in when the
+        # class declares one. None = place the death frames by their extend direction as usual.
+        self._death_body_offset = None
 
         self._anim_t = 0.0
         self._anim_i = 0
@@ -339,6 +349,14 @@ class Monster(LivingEntity):
         # or taller than this, and are positioned relative to it so the body
         # never appears to slide (see _sprite_pos).
         self._base_size = self.frames["down"][0].get_size()
+
+        # Death art on a bigger canvas than the walk frame: remember where its body sits so the
+        # death animation plays on the spot (see _sprite_pos).
+        if self.DEATH_BODY_OFFSET is not None:
+            k = max(1, self.scale)
+            self._death_body_offset = tuple(v * k for v in self.DEATH_BODY_OFFSET)
+        else:
+            self._death_body_offset = None
 
     def _on_rescale(self, new_tile_size: int, new_scale: int, ratio: float) -> None:
         self.rect.width, self.rect.height = hitbox_size(self.HITBOX_TILES, new_tile_size, new_scale)
@@ -1105,6 +1123,14 @@ class Monster(LivingEntity):
         """
         nw, nh = self._base_size
         iw, ih = img.get_size()
+        if self.dying and self._death_body_offset is not None:
+            # Death art drawn on a bigger canvas (see DEATH_BODY_OFFSET): pin the BODY inside it to
+            # the exact top-left the walk sprite occupied, so the mob collapses where it stood
+            # instead of snapping by the extra canvas around it.
+            ox, oy = self._death_body_offset
+            if extend_dir == "left" and not self.death_frames_left:   # mirrored frame: measure from its right
+                ox = iw - nw - ox
+            return self.rect.centerx - nw // 2 - ox, self.rect.bottom - nh - oy
         norm_x = self.rect.centerx - nw // 2
 
         if extend_dir == "right" and iw != nw:

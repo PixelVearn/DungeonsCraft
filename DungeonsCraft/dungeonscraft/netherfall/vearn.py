@@ -74,6 +74,10 @@ class Vearn(MeleeMonster):
     DEATH_FRAME_TIME = 0.28
     DEATH_FADE_TIME = 1.2
     FLIP_DEATH_WHEN_LEFT = False
+    # The death art is a 32x32 canvas while he walks on 16x16 frames; the standing pose sits at
+    # (8, 11) inside it (verified pixel-for-pixel against Vearn_moves1). With this anchor he dies
+    # on the exact spot his solid body was standing on, instead of sliding half a tile.
+    DEATH_BODY_OFFSET = (8, 11)
 
     MAX_HP = VEARN_MAX_HP
     SPEED = 46
@@ -111,6 +115,9 @@ class Vearn(MeleeMonster):
         cast = load_frames(base / "cast", "Vearn_cast{}.png", range(1, 17), k)
         self.cast_frames = {d: cast[i * 4:(i + 1) * 4] for i, d in enumerate(MOVE_DIRECTION_ORDER)}
         self._base_size = self.frames["down"][0].get_size()
+        # Death frames are 32x32 while the walk frames are 16x16: keep the standing pose inside
+        # them exactly where the walk sprite stands (see DEATH_BODY_OFFSET / Monster._sprite_pos).
+        self._death_body_offset = tuple(v * k for v in self.DEATH_BODY_OFFSET)
         self._spell_art = _Spells.get(base / "Vearn_spells", self.tile_size)
 
     def __init__(self, pos_px, tile_size, assets_dir, scale=1, max_hp=None, aggro_tiles=None):
