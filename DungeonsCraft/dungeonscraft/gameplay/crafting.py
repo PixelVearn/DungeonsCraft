@@ -487,6 +487,9 @@ CRAFTING_RECIPES_BASIC: list[Recipe] = [
     #    Build -> deconstruct is therefore always break-even.
     Recipe("wood_plank", 3, _r(["wood_block"])),
     Recipe("wood_plank", 1, _r(["wood_floor"])),
+    # Netherfall's crimson floor breaks down exactly like the wood floor
+    # (1 floor = 1 plank, the same ratio it is built at below).
+    Recipe("crimson_plank", 1, _r(["crimson_floor"])),
     # 2. Sticks from PLANKS too, like real Minecraft (2 planks -> 4 sticks).
     #    The log stick recipe above stays.
     Recipe("stick", 4, _r(
@@ -563,6 +566,9 @@ CRAFTING_RECIPES_TABLE: list[Recipe] = [
     )),
     Recipe("wood_floor", 3, _r(
         ["wood_plank", "wood_plank", "wood_plank"],
+    )),
+    Recipe("crimson_floor", 3, _r(         # Netherfall wood floor
+        ["crimson_plank", "crimson_plank", "crimson_plank"],
     )),
 
     # ── Placeable stations (crafting_table lives in BASIC — see above) ──
@@ -937,7 +943,9 @@ for _out, _n, _shape in _furniture.recipes():
 # Left out on purpose: the log->planks and planks->wall recipes (they already have their own crimson
 # versions, and an oak plank must never come out of a crimson stem).
 NETHER_WOOD_SUBSTITUTES = {"wood": "crimson_stem", "wood_plank": "crimson_plank"}
-_NO_NETHER_TWIN = frozenset({"wood_plank", "wood_block", "crimson_plank", "crimson_wall", "fence", "door"})
+# wood_floor is excluded too: its crimson twin must make a CRIMSON floor, not another oak floor
+# (that dedicated recipe lives in CRAFTING_RECIPES_TABLE above).
+_NO_NETHER_TWIN = frozenset({"wood_plank", "wood_block", "wood_floor", "crimson_plank", "crimson_wall", "fence", "door"})
 
 
 def _add_nether_wood_twins(recipes: list) -> None:
