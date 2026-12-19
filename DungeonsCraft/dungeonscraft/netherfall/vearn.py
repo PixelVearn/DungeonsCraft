@@ -10,7 +10,19 @@ Stats (the player has 10 HP):
     eruption        4 damage + burning   a red circle warns ~1.1 s before the fire pillar (3/5/7 pillars)
     ground slam     3 damage + knockback a red circle warns 0.9 s, only if you stand next to him
     summon sigil    magma slimes (phase 2+)
+    shadow step     blink to a safe spot when the player gets in his face (all phases, shorter
+                    cooldown in later phases)
 Phases change at 66% and 33% HP: he roars, summons, and from phase 3 he is faster and casts quicker.
+
+AI (strategic rather than a sword rusher):
+    * He holds a preferred range and circles the player instead of walking into sword range.
+      The sword is a punish for stepping into his reach, not his way of travelling.
+    * Orbs are aimed with a lead on the player's current velocity (more accurate in later phases).
+    * Eruptions are aimed at the player's predicted position and ringed around it to cut off
+      the obvious sideways dodge; the ring tightens and fills in as the phases progress.
+    * Summons appear on the player-facing side of him, and in phase 3 one sigil is placed
+      behind the player to pincer them.
+    * Shadow step gets him out of melee and sets up an immediate follow-up cast.
 
 Art:    assets/boss/Vearn/{move,attack,cast,death}  and  Vearn_spells/*
 Sounds: assets/sound/sound vearn/*.wav  (played by game_panel from `self.sound_events`)
@@ -38,6 +50,19 @@ DMG_ERUPTION = 4
 DMG_SLAM = 3
 BURN_ORB = 3.0
 BURN_ERUPTION = 3.0
+
+# --- strategic movement / casting tuning (tiles, seconds) -------------------------------------
+# Preferred distance from the player by phase: he orbits here and casts, instead of running in.
+PREFERRED_RANGE = {1: 4.6, 2: 4.0, 3: 3.3}
+# Closer than this he backs away / slides sideways out of sword range.
+TOO_CLOSE_RANGE = {1: 1.9, 2: 2.1, 3: 2.4}
+# How strongly orbs lead the player's movement (0 = aim at where they are now).
+ORB_LEAD = {1: 0.45, 2: 0.65, 3: 0.85}
+# Shadow step: trigger distance, cooldown and landing distance from the player.
+BLINK_TRIGGER = {1: 1.8, 2: 2.1, 3: 2.4}
+BLINK_COOLDOWN = {1: 8.5, 2: 6.0, 3: 4.2}
+BLINK_LANDING = {1: 4.5, 2: 4.4, 3: 4.2}
+BLINK_VFX_S = 0.36
 
 
 class _Spells:
@@ -144,10 +169,26 @@ class Vearn(MeleeMonster):
         self._bar_alpha = 0.0
         self._bar_ms = None
         self._bar_phase_col = None
-        self._spell_cd = 2.0
+        self._spell_cd = 1.8
         self._summon_cd = 6.0
         self._clock = 0.0
         self._blocked = None
+        # strategic AI state
+        self.blinks: list = []             # shadow-step bursts: [{"x", "y", "t"}]
+        self._blink_cd = 2.5
+        self._last_spell: str | None = None
+        self._player_prev = None           # last frame's player centre (for velocity)
+        self._player_vel = pygame.Vector2(0, 0)
+        self._strafe_dir = 1.0             # -1..1, eases through 0 when switching orbit side
+        self._strafe_target = 1.0
+        self._strafe_flip_t = random.uniform(1.8, 3.2)
+        self._look_angle: float | None = None
+        # collision steering: a detour is committed for a moment instead of flipping every frame
+        self._avoid_t = 0.0
+        self._avoid_dir = pygame.Vector2(0, 0)
+        self._avoid_side = 1.0
+        self._path_mode = False
+        self._colliders_fn = None
         super().__init__(pos_px, tile_size, assets_dir, scale, max_hp, aggro_tiles)
         self.attack_damage = DMG_MELEE
         self.leash_radius_px = 10 ** 6
@@ -165,6 +206,7 @@ class Vearn(MeleeMonster):
         super()._on_death()
         self.casting = None
         self.orbs.clear(); self.pillars.clear(); self.sigils.clear(); self.waves.clear()
+        self.blinks.clear()
         self._snd("demon_king_death", at=False)
 
     def _is_busy(self) -> bool:
@@ -196,6 +238,7 @@ class Vearn(MeleeMonster):
                     self._snd("demon_king_roar", at=False)
                     self._summon_cd = 0.0
                     self._spell_cd = min(self._spell_cd, 0.6)
+                    self._blink_cd = min(self._blink_cd, 1.0)
         return landed
 
     def _px_per_tile(self) -> float:
@@ -205,48 +248,150 @@ class Vearn(MeleeMonster):
     CAST_TIME = {"orb": 0.9, "eruption": 1.0, "slam": 1.1, "summon": 1.3}
 
     def _choose_spell(self, dist_tiles: float) -> str:
-        if dist_tiles <= 2.8 and random.random() < 0.55:
-            return "slam"
-        pool = [("orb", 45), ("eruption", 35)]
-        if self.phase >= 2 and self.alive_minions < 4 and self._summon_cd <= 0:
-            pool.append(("summon", 30))
-        total = sum(w for _, w in pool)
+        """Pick a spell that fits the current spacing and phase (never purely random).
+        Close = slam/punish; mid/far = lead orbs and zone with eruptions; summon when the
+        field is empty and the player isn't already in his face.  A spell he just used is
+        strongly discouraged so he chains different tools instead of repeating one."""
+        p = self.phase
+        w: dict[str, float] = {}
+        if dist_tiles <= 2.4:
+            w["slam"] = 72.0
+            w["eruption"] = 22.0
+            w["orb"] = 6.0
+        elif dist_tiles <= 3.6:
+            w["slam"] = 22.0 if p >= 2 else 14.0
+            w["orb"] = 40.0
+            w["eruption"] = 38.0
+        else:
+            w["orb"] = 45.0 + (8.0 if p == 3 else 0.0)
+            w["eruption"] = 36.0
+        if p >= 2 and dist_tiles > 2.6 and self.alive_minions < 4 and self._summon_cd <= 0:
+            if self.alive_minions == 0:
+                w["summon"] = 62.0
+            elif self.alive_minions < 2:
+                w["summon"] = 34.0
+            else:
+                w["summon"] = 16.0
+            if p == 3:
+                w["summon"] *= 1.25
+        if self._last_spell in w and len(w) > 1:
+            w[self._last_spell] *= 0.22
+        total = sum(w.values())
         r = random.uniform(0, total)
-        for name, w in pool:
-            r -= w
+        for name, weight in w.items():
+            r -= weight
             if r <= 0:
                 return name
         return "orb"
 
+    def _lead_target(self, player_rect: pygame.Rect, speed_px: float) -> tuple[float, float]:
+        """Where to aim a projectile so it meets a moving player (clamped and phase-scaled)."""
+        tx, ty = player_rect.center
+        dx, dy = tx - self.rect.centerx, ty - self.rect.centery
+        travel = math.hypot(dx, dy) / max(1.0, speed_px)
+        lead = self._player_vel * (travel * ORB_LEAD.get(self.phase, 0.65))
+        cap = self.tile_size * 3.2
+        if lead.length() > cap:
+            lead.scale_to_length(cap)
+        return tx + lead.x, ty + lead.y
+
+    def _clamp_arena_point(self, x: float, y: float) -> tuple[float, float]:
+        """Keep spell targets on the sanctum floor (inside the seal and off blocked tiles)."""
+        ts = self.tile_size
+        if self.home_px is not None and self.arena_radius_px > 0:
+            hx, hy = self.home_px
+            rmax = max(ts, self.arena_radius_px - ts * 0.35)
+            dx, dy = x - hx, y - hy
+            d = math.hypot(dx, dy)
+            if d > rmax:
+                k = rmax / d
+                x, y = hx + dx * k, hy + dy * k
+        if self._blocked is not None:
+            for _ in range(3):
+                if not self._blocked(int(x // ts), int(y // ts)):
+                    break
+                if self.home_px is None:
+                    break
+                hx, hy = self.home_px
+                vx, vy = hx - x, hy - y
+                d = math.hypot(vx, vy)
+                if d < 1e-6:
+                    break
+                x += vx / d * ts * 0.65
+                y += vy / d * ts * 0.65
+        return x, y
+
     def _begin_cast(self, kind: str, player_rect: pygame.Rect) -> None:
-        aim = math.atan2(player_rect.centery - self.rect.centery, player_rect.centerx - self.rect.centerx)
+        ts = self.tile_size
+        self._last_spell = kind
+        if kind == "orb":
+            orb_speed = ts * (5.2 if self.phase < 3 else 6.4)
+            tx, ty = self._lead_target(player_rect, orb_speed)
+        else:
+            tx, ty = player_rect.center
+        aim = math.atan2(ty - self.rect.centery, tx - self.rect.centerx)
         self._face_angle(aim)
+        self._look_angle = aim
         dur = self.CAST_TIME[kind] * (0.8 if self.phase == 3 else 1.0)
         self.casting = {"kind": kind, "t": 0.0, "dur": dur, "aim": aim, "done": False,
-                        "target": player_rect.center}
+                        "target": (tx, ty)}
         self._path = []
         self._snd("demon_king_charge")
-        ts = self.tile_size
         if kind == "eruption":
             n = {1: 3, 2: 5, 3: 7}[self.phase]
-            tx, ty = player_rect.center
-            spots = [(tx, ty)]
-            for _ in range(n - 1):
-                a = random.uniform(0, math.tau)
-                r = random.uniform(0.8, 3.4) * ts
-                spots.append((tx + math.cos(a) * r, ty + math.sin(a) * r))
-            for (px, py) in spots:
-                self.pillars.append({"x": px, "y": py, "t": -dur - 0.1 * random.random(), "hit": False})
+            current = pygame.Vector2(player_rect.center)
+            # Predict the player's position at the moment the pillars erupt, then ring the
+            # predicted spot to cover the sideways dodge.  Later phases predict further and
+            # use a tighter, more complete ring.
+            factor = {1: 0.55, 2: 0.75, 3: 0.92}[self.phase]
+            pred = current + self._player_vel * (dur * factor * 0.72)
+            cap = ts * {1: 2.2, 2: 2.8, 3: 3.4}[self.phase]
+            delta = pred - current
+            if delta.length() > cap:
+                pred = current + delta.normalize() * cap
+            pred = pygame.Vector2(*self._clamp_arena_point(pred.x, pred.y))
+            spots = [(pred.x, pred.y)]
+            if len(spots) < n and (current - pred).length() > ts * 0.55:
+                cx, cy = self._clamp_arena_point(current.x, current.y)
+                spots.append((cx, cy))
+            remaining = n - len(spots)
+            if remaining > 0:
+                if self._player_vel.length() >= ts * 0.6:
+                    base_ang = math.atan2(self._player_vel.y, self._player_vel.x) + math.pi / 2
+                else:
+                    base_ang = random.uniform(0, math.tau)
+                base_ang += random.uniform(-0.18, 0.18)
+                ring_r = ts * {1: 1.45, 2: 1.35, 3: 1.22}[self.phase]
+                for i in range(remaining):
+                    ang = base_ang + i * math.tau / remaining
+                    rr = ring_r * random.uniform(0.9, 1.12)
+                    px, py = self._clamp_arena_point(pred.x + math.cos(ang) * rr,
+                                                     pred.y + math.sin(ang) * rr)
+                    spots.append((px, py))
+            for px, py in spots:
+                self.pillars.append({"x": px, "y": py, "t": -dur - 0.08 * random.random(),
+                                     "hit": False})
             self._snd("eruption_warning")
         elif kind == "summon":
             n = 2 if self.phase == 2 else 3
+            toward = math.atan2(player_rect.centery - self.rect.centery,
+                                player_rect.centerx - self.rect.centerx)
             for k in range(n):
-                a = random.uniform(0, math.tau)
-                r = random.uniform(2.2, 3.6) * ts
-                self.sigils.append({"x": self.rect.centerx + math.cos(a) * r,
-                                    "y": self.rect.centery + math.sin(a) * r, "t": -0.3 * k, "spawned": False})
+                if self.phase >= 3 and k == n - 1:
+                    # the extra phase-3 sigil lands behind the player to cut off their retreat
+                    a = toward + math.pi + random.uniform(-0.9, 0.9)
+                    r = random.uniform(2.4, 3.0) * ts
+                    sx = player_rect.centerx + math.cos(a) * r
+                    sy = player_rect.centery + math.sin(a) * r
+                else:
+                    a = toward + (k - (n - 1) / 2.0) * 0.95 + random.uniform(-0.2, 0.2)
+                    r = random.uniform(2.1, 3.1) * ts
+                    sx = self.rect.centerx + math.cos(a) * r
+                    sy = self.rect.centery + math.sin(a) * r
+                sx, sy = self._clamp_arena_point(sx, sy)
+                self.sigils.append({"x": sx, "y": sy, "t": -0.3 * k, "spawned": False})
             self._snd("summon_sigil")
-            self._summon_cd = 12.0
+            self._summon_cd = 12.0 if self.phase == 2 else 9.0
 
     def _release(self, c: dict) -> None:
         kind, ts = c["kind"], self.tile_size
@@ -288,14 +433,31 @@ class Vearn(MeleeMonster):
         return super()._current_frame()
 
     # ── per-frame update ─────────────────────────────────────────────────────────────────
+    def _track_player(self, dt: float, player_rect: pygame.Rect) -> None:
+        """Remember the player's smoothed velocity so spells can lead their target."""
+        cur = pygame.Vector2(player_rect.center)
+        if self._player_prev is None or dt <= 0:
+            self._player_prev = cur
+            return
+        step = cur - self._player_prev
+        if step.length() > self.tile_size * 8:          # viewport slide / respawn: not movement
+            self._player_vel.update(0.0, 0.0)
+        else:
+            inst = step / dt
+            k = 1.0 - math.exp(-12.0 * dt)
+            self._player_vel += (inst - self._player_vel) * k
+        self._player_prev = cur
+
     def update(self, dt, player_rect, colliders_for_rect, tile_w, tile_h, is_blocked_tile,
                other_monster_rects=(), reachable_check=None, other_monsters=()):
         self._clock += dt
         self._blocked = is_blocked_tile
+        self._colliders_fn = colliders_for_rect
         if self.dying:
             self._tick_spells(dt, player_rect)
             return super().update(dt, player_rect, colliders_for_rect, tile_w, tile_h, is_blocked_tile,
                                   other_monster_rects, reachable_check, other_monsters)
+        self._track_player(dt, player_rect)
         self.speed = self.SPEED * max(1, self.scale) * (1.3 if self.phase == 3 else 1.0)
         dist_tiles = math.hypot(player_rect.centerx - self.rect.centerx,
                                 player_rect.centery - self.rect.centery) / self.tile_size
@@ -304,15 +466,284 @@ class Vearn(MeleeMonster):
             self._spell_cd -= dt
         if self._summon_cd > 0:
             self._summon_cd -= dt
+        if self._blink_cd > 0:
+            self._blink_cd -= dt
         if self.casting is not None:
             self._tick_cast(dt)
         elif (self.engaged and not self.attacking and self._spell_cd <= 0
-              and self._knock_t <= 0 and self._attack_cd_t > 0.15):
+              and self._knock_t <= 0):
             self._begin_cast(self._choose_spell(dist_tiles), player_rect)
+        elif (self.engaged and self._blink_cd <= 0 and not self._is_busy()
+              and self._knock_t <= 0 and dist_tiles <= BLINK_TRIGGER[self.phase]):
+            self._blink_away(player_rect, tile_w, tile_h, is_blocked_tile,
+                             colliders_for_rect, reachable_check)
         super().update(dt, player_rect, colliders_for_rect, tile_w, tile_h, is_blocked_tile,
                        other_monster_rects, reachable_check, other_monsters)
         self._keep_in_arena()
         self._tick_spells(dt, player_rect)
+
+    # ── strategic movement (replaces MeleeMonster's walk-into-the-player chase) ───────────
+    def _face_movement(self, move: pygame.Vector2) -> None:
+        """Keep facing the player while circling so his casts and sword stay aimed at them."""
+        if self.engaged and self._look_angle is not None:
+            self._face_angle(self._look_angle)
+            return
+        super()._face_movement(move)
+
+    def _chase(self, dt, player_rect, to_player, dist, tile_w, tile_h,
+               is_blocked_tile, reachable_check, other_monsters) -> pygame.Vector2:
+        ts = self.tile_size
+        if dist <= 1e-6 or to_player.length_squared() <= 0:
+            return pygame.Vector2(0, 0)
+        me = pygame.Vector2(self.rect.center)
+        tc = pygame.Vector2(player_rect.center)
+        aim = math.atan2(to_player.y, to_player.x)
+        self._look_angle = aim
+
+        p_tile = (max(0, min(tile_w - 1, player_rect.centerx // ts)),
+                  max(0, min(tile_h - 1, player_rect.centery // ts)))
+        los = self._sight_clear(me.x, me.y, tc.x, tc.y, is_blocked_tile)
+
+        # Sword: a close-range punish, not his travel method.
+        if los and self._can_strike(player_rect, aim) and self._attack_cd_t <= 0:
+            self._face_angle(aim)
+            self._path = []
+            self._avoid_t = 0.0
+            self._path_mode = False
+            self._start_attack(aim)
+            return pygame.Vector2(0, 0)
+
+        if self._path_mode:
+            self._path_mode = False
+            self._path = []
+            self._last_goal = None
+            self._avoid_t = 0.0
+
+        away = me - tc
+        away_u = away.normalize() if away.length_squared() > 0 else -to_player.normalize()
+        dist_tiles = dist / ts
+        want = PREFERRED_RANGE[self.phase]
+        too_close = TOO_CLOSE_RANGE[self.phase]
+
+        # Radial: positive = back away from the player, negative = close in.  It is a smooth
+        # function of the range error with no sign jumps: a jump at a band edge made him
+        # bounce back and forth around the preferred distance every frame.
+        err = dist_tiles - want                       # <0 too close, >0 too far
+        if err < 0.0:
+            radial = min(1.5, (-err) * 0.85)
+        else:
+            radial = -min(1.0, err * 0.55)
+        if dist_tiles < too_close:
+            radial += min(0.8, (too_close - dist_tiles) * 0.8)
+
+        # Strafe less when right in his face or far away, strongest while circling at range.
+        if dist_tiles <= want + 0.3:
+            tangent_w = 0.82
+        else:
+            tangent_w = max(0.0, 0.82 * (1.0 - (dist_tiles - (want + 0.3)) / 2.0))
+        if dist_tiles < too_close:
+            tangent_w = min(tangent_w, 0.45)
+
+        # Ease the orbit direction through zero on a flip instead of snapping 180 degrees.
+        self._strafe_flip_t -= dt
+        if self._strafe_flip_t <= 0:
+            self._strafe_target = -self._strafe_target
+            self._strafe_flip_t = self._rng.uniform(2.2, 4.0)
+        step = 4.5 * dt
+        if self._strafe_dir < self._strafe_target:
+            self._strafe_dir = min(self._strafe_target, self._strafe_dir + step)
+        elif self._strafe_dir > self._strafe_target:
+            self._strafe_dir = max(self._strafe_target, self._strafe_dir - step)
+        tangent = pygame.Vector2(-away_u.y, away_u.x) * self._strafe_dir
+        move = away_u * radial + tangent * tangent_w
+
+        # Stay off the sealed wall: lean back toward the arena centre near the edge.
+        if self.home_px is not None and self.arena_radius_px > 0:
+            hx, hy = self.home_px
+            hd = math.hypot(me.x - hx, me.y - hy)
+            edge = self.arena_radius_px * 0.72
+            if hd > edge:
+                inward = pygame.Vector2(hx - me.x, hy - me.y)
+                if inward.length_squared() > 0:
+                    f = min(1.0, (hd - edge) / max(1.0, self.arena_radius_px - edge)) * 1.6
+                    move += inward.normalize() * f
+
+        if move.length_squared() <= 1e-6:
+            return pygame.Vector2(0, 0)
+        move = move.normalize()
+
+        # Collision steering with commitment/hysteresis.  Without this, a wall or pillar
+        # flips the wanted direction every frame (the "vibrating on collision" glitch):
+        # once a detour is picked it is followed for a beat, and while it stays blocked we
+        # keep turning the SAME way round the obstacle instead of trying both sides.
+        lookahead = ts * 0.42
+        if self._avoid_t > 0 and self._avoid_dir.length_squared() > 0:
+            # Re-check physical clearance while a detour is committed.
+            if self._dir_clear(self._avoid_dir, lookahead):
+                self._avoid_t -= dt
+                if self._avoid_t > 0:
+                    return self._avoid_dir
+            else:
+                # Drifted into the obstacle: keep bending round it in the SAME turn direction
+                # instead of picking a fresh detour that can flip to the other side.
+                bent = self._bend_around(self._avoid_dir, lookahead)
+                if bent is not None:
+                    self._avoid_dir = bent
+                    self._avoid_t = 0.35
+                    return bent
+                self._avoid_t = 0.0
+        if not self._dir_clear(move, lookahead):
+            detour = self._pick_detour(move, lookahead)
+            if detour is not None:
+                self._avoid_dir = detour
+                self._avoid_t = 0.42
+                return detour
+            self._avoid_t = 0.2
+            self._path_mode = True
+            return self._follow_path_to(dt, p_tile, tile_w, tile_h, is_blocked_tile, reachable_check)
+        return move
+
+    def _bend_around(self, direction: pygame.Vector2, lookahead_px: float):
+        """Turn `direction` further along the committed turning side until it is clear."""
+        side = self._avoid_side
+        for extra in (30, 60, 90, 120, 150):
+            ang = side * math.radians(extra)
+            c, s = math.cos(ang), math.sin(ang)
+            cand = pygame.Vector2(direction.x * c - direction.y * s,
+                                  direction.x * s + direction.y * c)
+            if self._dir_clear(cand, lookahead_px):
+                return cand
+        return None
+
+    def _dir_clear(self, direction: pygame.Vector2, lookahead_px: float) -> bool:
+        """True if walking `direction` for the next lookahead keeps the body out of walls."""
+        if direction.length_squared() <= 1e-9:
+            return False
+        la = max(2.0, lookahead_px)
+        fn = self._colliders_fn
+        dx, dy = direction.x * la, direction.y * la
+        # check two sample points so a fast step cannot hop into a thin obstacle
+        for frac in (0.55, 1.0):
+            probe = self.rect.move(int(round(dx * frac)), int(round(dy * frac)))
+            if fn is not None:
+                if any(probe.colliderect(c) for c in fn(probe)):
+                    return False
+        if self._blocked is not None:
+            ts = self.tile_size
+            px = self.rect.centerx + dx
+            py = self.rect.centery + dy
+            tx, ty = int(px // ts), int(py // ts)
+            if self._blocked(tx, ty):
+                return False
+        return True
+
+    def _sight_clear(self, x0: float, y0: float, x1: float, y1: float,
+                     is_blocked) -> bool:
+        """Geometric line of sight between two pixel points (blocked tiles along the
+        segment).  Unlike the tile-centre Bresenham/supercover test this changes
+        continuously as he walks, so steering around a pillar corner can't flicker
+        between 'visible' and 'hidden' every time a pixel crosses a tile edge."""
+        ts = self.tile_size
+        dx, dy = x1 - x0, y1 - y0
+        dist = math.hypot(dx, dy)
+        if dist < 1e-6:
+            return True
+        steps = max(1, int(dist / (ts * 0.2)))
+        margin = ts * 0.2
+        seen = set()
+        for i in range(1, steps):
+            t = i / steps
+            px = x0 + dx * t
+            py = y0 + dy * t
+            x_lo, x_hi = int((px - margin) // ts), int((px + margin) // ts)
+            y_lo, y_hi = int((py - margin) // ts), int((py + margin) // ts)
+            for ty in range(y_lo, y_hi + 1):
+                for tx in range(x_lo, x_hi + 1):
+                    key = (tx, ty)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    if is_blocked(tx, ty):
+                        return False
+        return True
+
+    def _pick_detour(self, move: pygame.Vector2, lookahead_px: float):
+        """Nearest clear heading around an obstacle, preferring one consistent turn side so
+        he slides along walls/pillars instead of oscillating between the two sides."""
+        side = self._avoid_side
+        signed = []
+        for d in (45, 90, 135, 180):
+            signed.append(side * math.radians(d))
+            signed.append(-side * math.radians(d))
+        for ang in signed:
+            c, s = math.cos(ang), math.sin(ang)
+            cand = pygame.Vector2(move.x * c - move.y * s, move.x * s + move.y * c)
+            if self._dir_clear(cand, lookahead_px):
+                self._avoid_side = side if ang * side > 0 else -side
+                return cand
+        return None
+
+    def _blink_away(self, player_rect, tile_w, tile_h, is_blocked_tile,
+                    colliders_for_rect, reachable_check=None) -> bool:
+        """Shadow step: when the player gets in his face, burst to a safe spot on the ring
+        around them (inside the arena, off walls/pillars) and line up a quick follow-up cast."""
+        ts = self.tile_size
+        pc = pygame.Vector2(player_rect.center)
+        me = pygame.Vector2(self.rect.center)
+        my_tile = (int(self.rect.centerx) // ts, int(self.rect.centery) // ts)
+        landing = BLINK_LANDING[self.phase]
+        best = None
+        for r_tiles in (landing, landing - 0.6, landing - 1.2):
+            for i in range(16):
+                ang = i * math.tau / 16 + self._rng.uniform(-0.09, 0.09)
+                x = pc.x + math.cos(ang) * r_tiles * ts
+                y = pc.y + math.sin(ang) * r_tiles * ts
+                if self.home_px is not None and self.arena_radius_px > 0:
+                    hd = math.hypot(x - self.home_px[0], y - self.home_px[1])
+                    if hd > self.arena_radius_px * 0.9:
+                        continue
+                tx, ty = int(x // ts), int(y // ts)
+                if not (0 <= tx < tile_w and 0 <= ty < tile_h):
+                    continue
+                if is_blocked_tile(tx, ty):
+                    continue
+                if reachable_check is not None and not reachable_check(my_tile, (tx, ty)):
+                    continue
+                cand = self.rect.copy()
+                cand.center = (int(x), int(y))
+                if any(cand.colliderect(c) for c in colliders_for_rect(cand)):
+                    continue
+                if cand.colliderect(player_rect):
+                    continue
+                score = math.hypot(x - me.x, y - me.y) / ts * 0.12
+                if self.home_px is not None and self.arena_radius_px > 0:
+                    score += (1.0 - hd / self.arena_radius_px) * 0.8
+                score += self._rng.uniform(-0.12, 0.12)
+                if best is None or score > best[0]:
+                    best = (score, x, y)
+            if best is not None:
+                break
+        if best is None:
+            self._blink_cd = 0.5            # boxed in: try again shortly
+            return False
+        _, nx, ny = best
+        ox, oy = self.rect.centerx, self.rect.centery
+        self.rect.center = (int(nx), int(ny))
+        self.pos.update(self.rect.topleft)
+        self._path = []
+        self._path_mode = False
+        self._avoid_t = 0.0
+        self._avoid_dir.update(0, 0)
+        self._steer_anchor = pygame.Vector2(self.pos)
+        self.blinks.append({"x": ox, "y": oy, "t": 0.0})
+        self.blinks.append({"x": self.rect.centerx, "y": self.rect.centery, "t": 0.0})
+        self._snd_at("hellfire_impact", ox, oy)
+        self._snd("demon_king_charge")
+        self._blink_cd = BLINK_COOLDOWN[self.phase] * self._rng.uniform(0.9, 1.15)
+        self._spell_cd = min(self._spell_cd, 0.45)
+        self._face_angle(math.atan2(player_rect.centery - self.rect.centery,
+                                    player_rect.centerx - self.rect.centerx))
+        return True
 
     # ── chunk changes (see GamePanel._shift_viewport / _thaw_or_freeze) ───────────────────
     def shift_world(self, dx: float, dy: float) -> None:
@@ -321,7 +752,7 @@ class Vearn(MeleeMonster):
         the arena clamp drags him a whole chunk away and his fire lands where the arena USED to be."""
         if self.home_px is not None:
             self.home_px = (self.home_px[0] + dx, self.home_px[1] + dy)
-        for lst in (self.orbs, self.pillars, self.waves, self.sigils):
+        for lst in (self.orbs, self.pillars, self.waves, self.sigils, self.blinks):
             for e in lst:
                 e["x"] += dx
                 e["y"] += dy
@@ -339,9 +770,16 @@ class Vearn(MeleeMonster):
         centre until game_panel sets it again, and give a short breather before the next cast."""
         self.casting = None
         self.orbs.clear(); self.pillars.clear(); self.waves.clear(); self.sigils.clear()
+        self.blinks.clear()
         self.home_px = None
         self.engaged = False
+        self._player_prev = None
+        self._player_vel.update(0.0, 0.0)
+        self._avoid_t = 0.0
+        self._avoid_dir.update(0, 0)
+        self._path_mode = False
         self._spell_cd = max(self._spell_cd, 1.5)
+        self._blink_cd = max(self._blink_cd, 2.0)
 
     def _keep_in_arena(self) -> None:
         if not self.home_px or self.arena_radius_px <= 0:
@@ -417,6 +855,10 @@ class Vearn(MeleeMonster):
                 s["spawned"] = True
                 self.pending_summons.append(("magma_slime", s["x"], s["y"]))
         self.sigils = [s for s in self.sigils if s["t"] < 1.05]
+        # shadow-step bursts
+        for b in self.blinks:
+            b["t"] += dt
+        self.blinks = [b for b in self.blinks if b["t"] < BLINK_VFX_S]
 
     # ── fire on the sword ────────────────────────────────────────────────────────────────
     def _swing_progress(self) -> float:
@@ -451,6 +893,11 @@ class Vearn(MeleeMonster):
                 img = art["sigil"][min(5, int(s["t"] / 0.17))]
                 big = pygame.transform.scale(img, (int(ts * 2.0), int(ts * 2.0)))
                 screen.blit(big, (s["x"] - big.get_width() // 2 - cx, s["y"] - big.get_height() // 2 - cy))
+        for b in self.blinks:
+            if b["t"] >= 0:
+                img = art["impact"][min(3, int(b["t"] / 0.09))]
+                big = pygame.transform.scale(img, (int(ts * 1.8), int(ts * 1.8)))
+                screen.blit(big, (b["x"] - big.get_width() // 2 - cx, b["y"] - big.get_height() // 2 - cy))
 
     def draw_air_fx(self, screen: pygame.Surface, camera_offset) -> None:
         """Orbs, pillars and the shockwave ring -- drawn OVER the monsters."""
