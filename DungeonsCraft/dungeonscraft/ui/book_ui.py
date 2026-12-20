@@ -1,67 +1,74 @@
 """
 book_ui.py
 ----------
-The open-book screen, modelled on Minecraft's book GUI: a leather-bound book lying open,
-two pages side by side with a spine between them.
-
-    +==============================================+
-    ||  Page text ...      |||    Page text ...   ||
-    ||                     |||                    ||
-    ||  [<]          1     |||    2          [>]  ||
-    +==============================================+
-                    [ Done ]  [ Sign ]
-
-On a narrow window it falls back to one page at a time.
+The book screen: a full OPEN book (leather cover with gold corner guards, two pages with stacked
+page edges, a shaded spine and a red ribbon), with Minecraft's black text, blinking "_" cursor,
+pixel page-turn arrows and grey Done / Sign buttons underneath.
 
 Two modes
   edit  Opened by right-clicking a LECTERN while holding a plain Book or ANY written book.
-        Type to write; the text flows from the left page onto the right page and on to new
-        pages, as many as you like. PageUp/PageDown or the arrows turn the spread.
-        "Done" saves. "Sign" (or "Title" on an already signed book) names the book.
-        A signed book is NOT locked: come back to a lectern any time to add more.
+        Type to write. Text flows from the left page onto the right page and on to new pages,
+        as many as you like. PageUp/PageDown or the arrows turn the spread (the right arrow on
+        the last spread adds a fresh one). "Done" saves. "Sign" (or "Title" on an already signed
+        book) names the book and does NOT lock it: come back to a lectern any time to add more.
   read  Opened by right-clicking while HOLDING a written book. No lectern needed.
 
-Data lives in gameplay/books.py. This file only handles input and drawing; game_panel.py
-just forwards events / draw calls and the "open" requests.
+Data lives in gameplay/books.py. This file only handles input and drawing; game_panel.py just
+forwards events / draw calls and the "open" requests.
 As in the sign editor, the cursor always sits at the END of the page being written.
+
+Drawing: the whole book is drawn on an off-screen canvas at its design size and then placed on
+screen (scaled down only when the window is too small), so layout never depends on the window.
 """
 from __future__ import annotations
+
+import random
 
 import pygame
 
 from dungeonscraft.gameplay import books
 
-# ── fixed geometry (text wrapping must not depend on the window size, or a page saved on one
-#    screen could overflow on another) ───────────────────────────────────────────────────────
+# ── geometry. Wrapping uses fixed pixel sizes so a page saved on one screen can never overflow
+#    on another. Art is built from 3x3 "pixels" like Minecraft's scaled GUI textures. ─────────
+PX = 3
 TEXT_W = 280
-PAD_X = 28
-PAD_TOP = 26
-PAD_BOTTOM = 40            # room for the page number and the turn arrows
-PAGE_W = TEXT_W + 2 * PAD_X
-GUTTER = 18                # the spine between the two pages
-COVER_PAD = 14             # leather border around the pages
-SPREAD_W = 2 * PAGE_W + GUTTER + 2 * COVER_PAD
-BTN_W, BTN_H = 110, 32
+LP, RP, PW = 12, 128, 109          # left page x, right page x, page width (art pixels)
+ART_W = 249                        # book width in art pixels
+TOP_M = 30                         # page top -> first text line (screen px)
+BOT_M = 48                         # last text line -> page bottom (page number + arrows)
+OUT_M, IN_M = 18, 30               # text margin on the outer / the spine side of a page
+BTN_W, BTN_H, BTN_GAP = 150, 36, 12
 
 # ── palette ─────────────────────────────────────────────────────────────────────────────────
-PAPER = (221, 199, 152)
-PAPER_DARK = (168, 136, 92)       # shading toward the spine
-PAPER_LINE = (196, 170, 122)
-EDGE = [(200, 178, 132), (176, 150, 106), (150, 124, 86)]   # stacked page edges
-LEATHER = (101, 62, 38)
-LEATHER_HI = (138, 92, 58)
-LEATHER_LO = (66, 38, 22)
-SPINE = (74, 44, 26)
-OUTLINE = (36, 20, 12)
-INK = (52, 34, 22)
-MUTED = (122, 98, 70)
-BTN = (176, 124, 82)
-BTN_HOVER = (206, 160, 112)
-BTN_OFF = (150, 138, 118)
+OUTLINE = (30, 18, 10)
+LEATHER = (104, 64, 38)
+LEATHER_HI = (144, 98, 62)
+LEATHER_LO = (64, 37, 21)
+GRAIN = [(92, 56, 32), (116, 74, 45), (98, 60, 36)]
+GROOVE = (46, 27, 16)
+PAPER = (232, 214, 168)
+PAPER_SPECK = (220, 201, 155)
+SHADE = (168, 136, 92)
+GOLD, GOLD_HI, GOLD_LO = (214, 172, 76), (246, 214, 120), (146, 104, 42)
+STACK_V = [(150, 124, 84), (226, 208, 162), (192, 168, 122), (236, 220, 176), (176, 150, 106), (222, 203, 158)]
+STACK_H = [(244, 232, 196), (204, 182, 136), (236, 220, 178), (186, 162, 116), (222, 204, 160)]
+SPINE = [(150, 120, 82), (112, 78, 50), (78, 50, 30), (56, 34, 20), (78, 50, 30), (112, 78, 50), (150, 120, 82)]
+RIBBON = [(206, 58, 54), (172, 36, 36), (172, 36, 36), (172, 36, 36), (118, 22, 24)]
+INK = (22, 16, 10)                 # Minecraft book text is plain black
+GREY = (110, 100, 88)
 
-
-def _mix(a, b, t: float):
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+ARROW = [                          # "next page" arrow; the previous arrow is its mirror
+    ".....##......",
+    ".....#o##....",
+    "#####ooo##...",
+    "#ooooooooo##.",
+    "#oooooooooo##",
+    "#ooooooooo##.",
+    "#####ooo##...",
+    ".....#o##....",
+    ".....##......",
+]
+ARROW_W, ARROW_H = len(ARROW[0]) * PX, len(ARROW) * PX
 
 
 def wrap_text(text: str, font: pygame.font.Font, width: int) -> list[str]:
@@ -89,6 +96,151 @@ def wrap_text(text: str, font: pygame.font.Font, width: int) -> list[str]:
     return lines
 
 
+# ── pixel-art builders (cached) ───────────────────────────────────────────────────────────────
+
+_ART_CACHE: dict = {}
+
+
+def _mix(a, b, t: float):
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def _round_rect(s, color, x, y, w, h, cut, under):
+    """Filled rect with Minecraft-style rounded corners (corner pixels painted `under`)."""
+    pygame.draw.rect(s, color, (x, y, w, h))
+    for cx, cy, dx, dy in ((x, y, 1, 1), (x + w - 1, y, -1, 1),
+                           (x, y + h - 1, 1, -1), (x + w - 1, y + h - 1, -1, -1)):
+        s.set_at((cx, cy), under)
+        if cut >= 2:
+            s.set_at((cx + dx, cy), under)
+            s.set_at((cx, cy + dy), under)
+
+
+def _open_book_art(hp: int) -> pygame.Surface:
+    """The open book, `hp` art-pixels of page height, scaled up with nearest-neighbour."""
+    key = ("open", hp)
+    if key in _ART_CACHE:
+        return _ART_CACHE[key]
+    W, H = ART_W, hp + 18
+    s = pygame.Surface((W, H + 8), pygame.SRCALPHA)
+    clear = (0, 0, 0, 0)
+    rng = random.Random(11)
+
+    # leather cover: outline, bevel, grain, stitched seam
+    _round_rect(s, OUTLINE, 0, 0, W, H, 2, clear)
+    _round_rect(s, LEATHER, 1, 1, W - 2, H - 2, 1, OUTLINE)
+    for _ in range(W * H // 8):
+        x, y = rng.randrange(1, W - 1), rng.randrange(1, H - 1)
+        if s.get_at((x, y))[:3] == LEATHER:
+            s.set_at((x, y), rng.choice(GRAIN))
+    pygame.draw.line(s, LEATHER_HI, (3, 1), (W - 4, 1))
+    pygame.draw.line(s, LEATHER_HI, (1, 3), (1, H - 4))
+    pygame.draw.line(s, LEATHER_LO, (3, H - 2), (W - 4, H - 2))
+    pygame.draw.line(s, LEATHER_LO, (W - 2, 3), (W - 2, H - 4))
+    for x in range(8, W - 8, 3):
+        s.set_at((x, 3), LEATHER_LO)
+        s.set_at((x, H - 4), LEATHER_LO)
+    for y in range(8, H - 8, 3):
+        s.set_at((3, y), LEATHER_LO)
+        s.set_at((W - 4, y), LEATHER_LO)
+
+    # dark groove the pages sit in
+    pygame.draw.rect(s, GROOVE, (5, 5, W - 10, H - 10))
+    bot = 7 + hp                                    # first row below the pages
+
+    # page stacks: 6 staggered sheets on each side, 5 along the bottom
+    for i, c in enumerate(STACK_V):
+        top, end = 8 + (i % 3), bot + 4 - (i % 2)
+        pygame.draw.line(s, c, (6 + i, top), (6 + i, end))
+        pygame.draw.line(s, c, (W - 7 - i, top), (W - 7 - i, end))
+        for y in range(top + 5 + i, end, 7):        # a hint of separate sheets
+            s.set_at((6 + i, y), _mix(c, (120, 92, 60), 0.35))
+            s.set_at((W - 7 - i, y), _mix(c, (120, 92, 60), 0.35))
+    for k, c in enumerate(STACK_H):
+        o = (k % 2) * 2
+        pygame.draw.line(s, c, (8 + o, bot + k), (LP + PW - 1, bot + k))
+        pygame.draw.line(s, c, (RP, bot + k), (W - 9 - o, bot + k))
+
+    # the two pages (only the outer TOP corners are rounded)
+    for px in (LP, RP):
+        pygame.draw.rect(s, PAPER, (px, 7, PW, hp))
+    for cx, dx in ((LP, 1), (RP + PW - 1, -1)):
+        for p in ((cx, 7), (cx + dx, 7), (cx, 8)):
+            s.set_at(p, GROOVE)
+    for _ in range(W * hp // 50):                   # paper grain
+        x, y = rng.randrange(LP + 1, W - LP - 1), rng.randrange(8, hp + 6)
+        if s.get_at((x, y))[:3] == PAPER:
+            s.set_at((x, y), PAPER_SPECK)
+    for i in range(24):                             # banded shading toward the spine
+        t = round(((24 - i) / 24) ** 2.2 * 0.9 / 0.06) * 0.06
+        if t <= 0:
+            continue
+        for x in (LP + PW - 1 - i, RP + i):
+            for y in range(8, hp + 6):
+                base = s.get_at((x, y))[:3]
+                if base != GROOVE:
+                    s.set_at((x, y), _mix(base, SHADE, t))
+    lift = _mix(PAPER, (255, 248, 226), 0.55)       # light rim where a page lifts off its stack
+    for y in range(10, hp + 4):
+        s.set_at((LP, y), lift)
+        s.set_at((RP + PW - 1, y), lift)
+    pygame.draw.line(s, (124, 96, 62), (LP + 2, 7), (LP + PW - 1, 7))
+    pygame.draw.line(s, (124, 96, 62), (RP, 7), (RP + PW - 3, 7))
+
+    # spine V-groove
+    for i, c in enumerate(SPINE):
+        pygame.draw.line(s, c, (LP + PW + i, 7), (LP + PW + i, bot + 4))
+
+    # gold corner guards
+    def guard(cx, cy, dx, dy):
+        for k in range(7):
+            s.set_at((cx + dx * k, cy), GOLD)
+            s.set_at((cx + dx * k, cy + dy), GOLD_HI if k < 6 else GOLD)
+            s.set_at((cx, cy + dy * k), GOLD)
+            s.set_at((cx + dx, cy + dy * k), GOLD_HI if k < 6 else GOLD)
+        for k in range(2, 8):
+            s.set_at((cx + dx * k, cy + dy * 2), GOLD_LO)
+            s.set_at((cx + dx * 2, cy + dy * k), GOLD_LO)
+    guard(1, 1, 1, 1)
+    guard(W - 2, 1, -1, 1)
+    guard(1, H - 2, 1, -1)
+    guard(W - 2, H - 2, -1, -1)
+
+    # red ribbon bookmark hanging out of the spine, with a swallow-tail end
+    mid = LP + PW + 3
+    y0, y1 = hp - 4, H + 7
+    for i, c in enumerate(RIBBON):
+        x = mid - 2 + i
+        for y in range(y0, y1 + 1):
+            if (y == H + 6 and x == mid) or (y == H + 7 and mid - 1 <= x <= mid + 1):
+                continue
+            s.set_at((x, y), c)
+    for y in range(y0 + 1, y1 - 1, 4):
+        for x in (mid - 1, mid + 1):
+            s.set_at((x, y), _mix(RIBBON[1], (255, 255, 255), 0.12))
+
+    big = pygame.transform.scale(s, (s.get_width() * PX, s.get_height() * PX))
+    _ART_CACHE[key] = big
+    return big
+
+
+def _arrow_art(direction: int, hover: bool) -> pygame.Surface:
+    key = ("arrow", direction, hover)
+    if key in _ART_CACHE:
+        return _ART_CACHE[key]
+    fill = (255, 250, 232) if hover else (233, 218, 176)
+    s = pygame.Surface((len(ARROW[0]), len(ARROW)), pygame.SRCALPHA)
+    for y, row in enumerate(ARROW):
+        for x, ch in enumerate(row):
+            if ch != ".":
+                s.set_at((x, y), OUTLINE if ch == "#" else fill)
+    if direction < 0:
+        s = pygame.transform.flip(s, True, False)
+    big = pygame.transform.scale(s, (s.get_width() * PX, s.get_height() * PX))
+    _ART_CACHE[key] = big
+    return big
+
+
 class BookUI:
     def __init__(self, gp):
         self.gp = gp
@@ -102,10 +254,9 @@ class BookUI:
         self.src_name: str | None = None   # "book" (blank) or an existing written_book_<id>
         self.slot = 0                      # hotbar slot the book was in when opened
         self.pages: list[str] = [""]
-        self.page = 0                      # the page being written / the first page shown
+        self.page = 0                      # the page being written / shown on the left or right
         self.signing = False
         self.title = ""
-        self.spread_mode = True            # two pages per screen (False on a narrow window)
 
     @property
     def _font(self) -> pygame.font.Font:
@@ -116,14 +267,7 @@ class BookUI:
         return self.gp.ui.font_small
 
     def _line_h(self) -> int:
-        return self._font.get_linesize() + 5
-
-    def _page_h(self) -> int:
-        return PAD_TOP + books.PAGE_LINES * self._line_h() + PAD_BOTTOM
-
-    @staticmethod
-    def _spread_fits(sw: int) -> bool:
-        return sw >= SPREAD_W + 24
+        return self._font.get_linesize() + 6
 
     def _signed_src(self) -> bool:
         return books.is_signed(self.src_name)
@@ -156,8 +300,7 @@ class BookUI:
         self.page = 0
         self.signing = False
         b = books.get(name)
-        self.title = (b or {}).get("title", "") if (b and b.get("signed")) else ""
-        self.spread_mode = self._spread_fits(gp.screen.get_width())
+        self.title = b.get("title", "") if (b and b.get("signed")) else ""
         self.open = True
         # one modal at a time, same as the sign editor
         gp._close_inventory()
@@ -175,14 +318,11 @@ class BookUI:
             except Exception:
                 pass
 
-    # ── page logic ───────────────────────────────────────────────────────────
+    # ── page logic (two pages per spread: left = even index, right = odd) ────
 
     def _base(self) -> int:
-        """Index of the first page on screen (the left page of the spread)."""
-        return self.page - (self.page % 2) if self.spread_mode else self.page
-
-    def _step(self) -> int:
-        return 2 if self.spread_mode else 1
+        """Index of the left page of the spread being shown."""
+        return self.page - (self.page % 2)
 
     def _fits(self, text: str) -> bool:
         return len(wrap_text(text, self._font, TEXT_W)) <= books.PAGE_LINES
@@ -191,23 +331,20 @@ class BookUI:
         return self._base() > 0
 
     def _has_next(self) -> bool:
-        target = self._base() + self._step()
-        if target < len(self.pages):
-            return True
-        # writing: the arrow on the last spread always opens a fresh one
-        return self.mode == "edit" and target < books.MAX_PAGES
+        target = self._base() + 2
+        return target < len(self.pages) or (self.mode == "edit" and target < books.MAX_PAGES)
 
     def _flip(self, direction: int) -> None:
-        base, step = self._base(), self._step()
+        base = self._base()
         if direction < 0:
             if base > 0:
-                self.page = max(0, base - step)
+                self.page = base - 2
             return
-        target = base + step
+        target = base + 2
         if target < len(self.pages):
             self.page = target
         elif self._has_next():
-            while len(self.pages) <= target:          # add blank pages up to the new spread
+            while len(self.pages) <= target:          # blank pages up to the new spread
                 self.pages.append("")
             self.page = target
 
@@ -291,41 +428,53 @@ class BookUI:
 
     # ── layout ───────────────────────────────────────────────────────────────
 
-    def _layout(self, sw: int, sh: int) -> dict:
-        self.spread_mode = self._spread_fits(sw)
-        page_h = self._page_h()
-        n_cols = 2 if self.spread_mode else 1
-        area_w = n_cols * PAGE_W + (GUTTER if self.spread_mode else 0)
-        cover_h = page_h + 2 * COVER_PAD + 4
-        group_h = cover_h + 14 + BTN_H + 14 + self._small.get_linesize()
-        ax = (sw - area_w) // 2
-        ay = max(8 + COVER_PAD, (sh - group_h) // 2 + COVER_PAD)
-        left = pygame.Rect(ax, ay, PAGE_W, page_h)
-        right = pygame.Rect(ax + PAGE_W + GUTTER, ay, PAGE_W, page_h) if self.spread_mode else None
-        area = pygame.Rect(ax, ay, area_w, page_h)
-        cover = area.inflate(2 * COVER_PAD, 2 * COVER_PAD)
-        cover.height += 4
-        last = right or left
-        line_h = self._line_h()
-        text_l = pygame.Rect(left.x + PAD_X, left.y + PAD_TOP, TEXT_W, books.PAGE_LINES * line_h)
-        text_r = pygame.Rect(right.x + PAD_X, right.y + PAD_TOP, TEXT_W, books.PAGE_LINES * line_h) if right else None
-        prev_r = pygame.Rect(left.x + 12, left.bottom - 32, 44, 24)
-        next_r = pygame.Rect(last.right - 12 - 44, last.bottom - 32, 44, 24)
-
-        row_y = cover.bottom + 14
-        cx = sw // 2
+    def _design(self) -> dict:
+        """Everything in DESIGN pixels (the canvas the book is drawn on)."""
+        lh = self._line_h()
+        hp = -(-(TOP_M + books.PAGE_LINES * lh + BOT_M) // PX)       # page height in art px
+        art_w, art_h = ART_W * PX, (hp + 18 + 8) * PX
+        page_y, page_h = 7 * PX, hp * PX
+        left = pygame.Rect(LP * PX, page_y, PW * PX, page_h)
+        right = pygame.Rect(RP * PX, page_y, PW * PX, page_h)
+        text_h = books.PAGE_LINES * lh
+        text_l = pygame.Rect(left.x + OUT_M, page_y + TOP_M, TEXT_W, text_h)
+        text_r = pygame.Rect(right.x + IN_M, page_y + TOP_M, TEXT_W, text_h)
+        ay = left.bottom - 12 - ARROW_H
+        prev_r = pygame.Rect(left.x + 12, ay, ARROW_W, ARROW_H)
+        next_r = pygame.Rect(right.right - 12 - ARROW_W, ay, ARROW_W, ARROW_H)
+        row_y = art_h + 8
+        cx = art_w // 2
         buttons: dict[str, pygame.Rect] = {}
         if self.mode == "read":
             buttons["close"] = pygame.Rect(cx - BTN_W // 2, row_y, BTN_W, BTN_H)
         elif self.signing:
-            buttons["confirm"] = pygame.Rect(cx - BTN_W - 8, row_y, BTN_W, BTN_H)
-            buttons["cancel"] = pygame.Rect(cx + 8, row_y, BTN_W, BTN_H)
-        else:
-            buttons["done"] = pygame.Rect(cx - BTN_W - 8, row_y, BTN_W, BTN_H)
-            buttons["sign"] = pygame.Rect(cx + 8, row_y, BTN_W, BTN_H)
-        return {"cover": cover, "area": area, "left": left, "right": right,
-                "text_l": text_l, "text_r": text_r, "prev": prev_r, "next": next_r,
-                "buttons": buttons, "hint_y": row_y + BTN_H + 12}
+            buttons["confirm"] = pygame.Rect(cx - BTN_W - BTN_GAP // 2, row_y, BTN_W, BTN_H)
+            buttons["cancel"] = pygame.Rect(cx + BTN_GAP // 2, row_y, BTN_W, BTN_H)
+        else:                                       # Minecraft order: Sign on the left, Done on the right
+            buttons["sign"] = pygame.Rect(cx - BTN_W - BTN_GAP // 2, row_y, BTN_W, BTN_H)
+            buttons["done"] = pygame.Rect(cx + BTN_GAP // 2, row_y, BTN_W, BTN_H)
+        return {"hp": hp, "w": art_w, "h": row_y + BTN_H + 4, "art_h": art_h, "line_h": lh,
+                "left": left, "right": right, "text_l": text_l, "text_r": text_r,
+                "prev": prev_r, "next": next_r, "buttons": buttons}
+
+    @staticmethod
+    def _xform(sw: int, sh: int, d: dict):
+        """Scale (only ever shrinks, for small windows) and offset of the canvas on screen."""
+        k = max(0.4, min(1.0, (sw - 16) / d["w"], (sh - 8) / d["h"]))
+        return k, (sw - d["w"] * k) / 2, max(4.0, (sh - d["h"] * k) / 2)
+
+    def _layout(self, sw: int, sh: int) -> dict:
+        """The same rects in SCREEN pixels, for hit-testing."""
+        d = self._design()
+        k, ox, oy = self._xform(sw, sh, d)
+
+        def T(r: pygame.Rect) -> pygame.Rect:
+            return pygame.Rect(round(ox + r.x * k), round(oy + r.y * k),
+                               max(1, round(r.w * k)), max(1, round(r.h * k)))
+        return {"left": T(d["left"]), "right": T(d["right"]),
+                "prev": T(d["prev"]), "next": T(d["next"]),
+                "book": T(pygame.Rect(0, 0, d["w"], d["art_h"])),
+                "buttons": {key: T(r) for key, r in d["buttons"].items()}}
 
     def _btn_enabled(self, key: str) -> bool:
         if key == "sign":
@@ -351,7 +500,7 @@ class BookUI:
             if not self.signing:
                 if event.y > 0:
                     self._flip(-1)
-                elif event.y < 0 and self.page + self._step() < len(self.pages):
+                elif event.y < 0 and self._base() + 2 < len(self.pages):
                     self._flip(1)                 # the wheel never creates new pages
             return True
         return False
@@ -380,7 +529,7 @@ class BookUI:
             return
 
         if k == pygame.K_ESCAPE:
-            self._commit(sign=False)                           # like the sign editor: Esc = done
+            self._commit(sign=False)                           # Esc = Done
         elif k == pygame.K_PAGEUP:
             self._flip(-1)
         elif k == pygame.K_PAGEDOWN:
@@ -393,8 +542,7 @@ class BookUI:
             self._type(event.unicode)
 
     def _on_click(self, pos) -> None:
-        sw, sh = self.gp.screen.get_width(), self.gp.screen.get_height()
-        lay = self._layout(sw, sh)
+        lay = self._layout(self.gp.screen.get_width(), self.gp.screen.get_height())
         for key, rect in lay["buttons"].items():
             if rect.collidepoint(pos):
                 if not self._btn_enabled(key):
@@ -410,31 +558,24 @@ class BookUI:
                 elif key == "cancel":
                     self.signing = False
                 return
-        if not self.signing:
-            if lay["prev"].collidepoint(pos) and self._has_prev():
-                self._flip(-1)
-                return
-            if lay["next"].collidepoint(pos) and self._has_next():
-                self._flip(1)
-                return
-            if self.mode == "edit":                             # click a page to write on it
-                base = self._base()
-                if lay["left"].collidepoint(pos) and base < len(self.pages):
-                    self.page = base
-                    return
-                if lay["right"] is not None and lay["right"].collidepoint(pos):
-                    if base + 1 < len(self.pages):
-                        self.page = base + 1
-                    elif base + 1 == len(self.pages) and self.pages[base].strip():
-                        self.pages.append("")
-                        self.page = base + 1
-                    return
-        if not lay["cover"].collidepoint(pos) and not self.signing:
-            # click outside the book: read = close, edit = save & close (like the sign editor)
-            if self.mode == "read":
-                self.close()
-            else:
-                self._commit(sign=False)
+        if self.signing:
+            return
+        if lay["prev"].inflate(12, 12).collidepoint(pos) and self._has_prev():
+            self._flip(-1)
+            return
+        if lay["next"].inflate(12, 12).collidepoint(pos) and self._has_next():
+            self._flip(1)
+            return
+        if self.mode == "edit":                                 # click a page to write on it
+            base = self._base()
+            if lay["left"].collidepoint(pos) and base < len(self.pages):
+                self.page = base
+            elif lay["right"].collidepoint(pos):
+                if base + 1 < len(self.pages):
+                    self.page = base + 1
+                elif base + 1 == len(self.pages) and self.pages[base].strip():
+                    self.pages.append("")
+                    self.page = base + 1
 
     # ── drawing ──────────────────────────────────────────────────────────────
 
@@ -442,146 +583,94 @@ class BookUI:
         if not self.open:
             return
         dim = pygame.Surface((sw, sh), pygame.SRCALPHA)
-        dim.fill((0, 0, 0, 150))
+        dim.fill((8, 8, 8, 190))                                # Minecraft darkens the world behind GUIs
         screen.blit(dim, (0, 0))
 
-        lay = self._layout(sw, sh)
-        cover, left, right = lay["cover"], lay["left"], lay["right"]
-        font, small = self._font, self._small
-        line_h = self._line_h()
+        d = self._design()
+        k, ox, oy = self._xform(sw, sh, d)
+        canvas = pygame.Surface((d["w"], d["h"]), pygame.SRCALPHA)
+        canvas.blit(_open_book_art(d["hp"]), (0, 0))
+        mx, my = pygame.mouse.get_pos()
+        mouse = ((mx - ox) / k, (my - oy) / k)                  # mouse in design pixels
+        font, small, lh = self._font, self._small, d["line_h"]
         blink = (pygame.time.get_ticks() // 500) % 2 == 0
-        mouse = pygame.mouse.get_pos()
-
-        self._draw_book_body(screen, lay)
 
         base = self._base()
-        sides = [("left" if right else "single", left, lay["text_l"], base)]
-        if right:
-            sides.append(("right", right, lay["text_r"], base + 1))
-        for side, prect, trect, idx in sides:
-            if self.signing and side in ("right", "single"):
-                self._draw_sign_stage(screen, prect, blink)
+        for side in (0, 1):
+            idx = base + side
+            prect = d["left"] if side == 0 else d["right"]
+            trect = d["text_l"] if side == 0 else d["text_r"]
+            if self.signing and side == 1:
+                self._draw_title_page(canvas, trect, blink)
                 continue
             if idx >= len(self.pages):
                 continue                                         # no such page yet: blank paper
             lines = wrap_text(self.pages[idx], font, TEXT_W)
             for i, ln in enumerate(lines[:books.PAGE_LINES]):
                 if ln:
-                    screen.blit(font.render(ln, True, INK), (trect.x, trect.y + i * line_h))
+                    canvas.blit(font.render(ln, False, INK), (trect.x, trect.y + i * lh))
             if self.mode == "edit" and idx == self.page and blink and not self.signing:
-                li = min(len(lines), books.PAGE_LINES) - 1
-                cx = trect.x + font.size(lines[li])[0] + 1
-                cy = trect.y + li * line_h
-                pygame.draw.line(screen, INK, (cx, cy + 2), (cx, cy + line_h - 5), 2)
-            num = small.render(str(idx + 1), True, MUTED)
-            screen.blit(num, (prect.centerx - num.get_width() // 2, prect.bottom - 26))
+                li = min(len(lines), books.PAGE_LINES) - 1      # Minecraft's blinking "_" cursor
+                canvas.blit(font.render("_", False, INK), (trect.x + font.size(lines[li])[0], trect.y + li * lh))
+            num = small.render(str(idx + 1), False, GREY)
+            canvas.blit(num, (prect.centerx - num.get_width() // 2, prect.bottom - 12 - ARROW_H // 2 - num.get_height() // 2))
 
-        # page-turn arrows
         if not self.signing:
             if self._has_prev():
-                self._draw_arrow(screen, lay["prev"], -1, lay["prev"].collidepoint(mouse))
+                canvas.blit(_arrow_art(-1, d["prev"].inflate(12, 12).collidepoint(mouse)), d["prev"].topleft)
             if self._has_next():
-                self._draw_arrow(screen, lay["next"], 1, lay["next"].collidepoint(mouse))
+                canvas.blit(_arrow_art(1, d["next"].inflate(12, 12).collidepoint(mouse)), d["next"].topleft)
 
-        # buttons (below the book, like Minecraft's Done button)
         signed = self._signed_src()
-        labels = {"close": "Close", "done": "Done", "sign": "Title" if signed else "Sign",
-                  "confirm": "Sign" if not signed else "Save", "cancel": "Cancel"}
-        for key, rect in lay["buttons"].items():
+        labels = {"close": "Done", "done": "Done", "sign": "Title" if signed else "Sign",
+                  "confirm": "Save Title" if signed else "Sign and Close", "cancel": "Cancel"}
+        for key, rect in d["buttons"].items():
             on = self._btn_enabled(key)
-            hov = on and rect.collidepoint(mouse)
-            pygame.draw.rect(screen, OUTLINE, rect.inflate(4, 4), border_radius=4)
-            pygame.draw.rect(screen, (BTN_HOVER if hov else BTN) if on else BTN_OFF, rect, border_radius=3)
-            pygame.draw.line(screen, _mix(BTN, (255, 235, 200), 0.5), (rect.x + 3, rect.y + 2), (rect.right - 4, rect.y + 2))
-            lab = small.render(labels[key], True, INK if on else MUTED)
-            screen.blit(lab, (rect.centerx - lab.get_width() // 2, rect.centery - lab.get_height() // 2))
+            self._draw_button(canvas, rect, labels[key], on, on and rect.collidepoint(mouse))
 
-        # hint
-        total = len(books.clean_pages(self.pages))
-        if self.mode == "read":
-            b = books.get(self.src_name) or {}
-            who = (f"{b.get('title') or 'Written Book'} - by {b.get('author', books.DEFAULT_AUTHOR)}"
-                   if b.get("signed") else "Unsigned book")
-            hint = f"{who}   |   {total} page{'s' if total != 1 else ''}   |   Left/Right: turn   |   Esc: close"
-        elif self.signing:
-            hint = "Type a title  |  Enter: confirm  |  Esc: back"
-        else:
-            hint = f"Type to write  |  PageUp/PageDown: turn page  |  Esc: done   ({len(self.pages)} page{'s' if len(self.pages) != 1 else ''})"
-        hs = small.render(hint, True, (230, 230, 230))
-        screen.blit(hs, (sw // 2 - hs.get_width() // 2, lay["hint_y"]))
+        # soft shadow under the book, then the canvas itself
+        aw, ah = d["w"] * k, d["art_h"] * k
+        shadow = pygame.Surface((int(aw * 0.94), int(26 * k) + 2), pygame.SRCALPHA)
+        pygame.draw.ellipse(shadow, (0, 0, 0, 75), shadow.get_rect())
+        screen.blit(shadow, (ox + aw * 0.03, oy + ah - 22 * k))
+        if k < 1.0:
+            canvas = pygame.transform.smoothscale(canvas, (max(1, int(d["w"] * k)), max(1, int(d["h"] * k))))
+        screen.blit(canvas, (round(ox), round(oy)))
 
-    def _draw_book_body(self, screen, lay) -> None:
-        cover, area, left, right = lay["cover"], lay["area"], lay["left"], lay["right"]
-        # soft drop shadow
-        sh = pygame.Surface((cover.width + 16, cover.height + 16), pygame.SRCALPHA)
-        pygame.draw.rect(sh, (0, 0, 0, 95), sh.get_rect(), border_radius=10)
-        screen.blit(sh, (cover.x - 4, cover.y + 6))
-        # leather cover with bevel
-        pygame.draw.rect(screen, LEATHER, cover, border_radius=6)
-        pygame.draw.rect(screen, LEATHER_HI, cover.inflate(-4, -4), 2, border_radius=5)
-        pygame.draw.line(screen, LEATHER_LO, (cover.x + 4, cover.bottom - 3), (cover.right - 5, cover.bottom - 3), 2)
-        pygame.draw.rect(screen, OUTLINE, cover, 3, border_radius=6)
-        # corner studs
-        for cx, cy in (cover.topleft, cover.topright, cover.bottomleft, cover.bottomright):
-            dx = 7 if cx == cover.x else -7
-            dy = 7 if cy == cover.y else -7
-            pygame.draw.circle(screen, LEATHER_HI, (cx + dx, cy + dy), 3)
-            pygame.draw.circle(screen, OUTLINE, (cx + dx, cy + dy), 3, 1)
-        # stacked page edges along the bottom
-        for k, col in enumerate(EDGE):
-            pygame.draw.rect(screen, col, (area.x + 1 + k, area.bottom + k, area.width - 2 - 2 * k, 1))
-        # the spine
-        if right is not None:
-            gut = pygame.Rect(left.right, area.y, right.x - left.right, area.height)
-            pygame.draw.rect(screen, SPINE, gut)
-            pygame.draw.line(screen, LEATHER_HI, (gut.centerx, gut.y), (gut.centerx, gut.bottom), 1)
-        # pages, shaded toward the spine like a real open book
-        singles = right is None
-        for prect, side in ((left, "single" if singles else "left"), (right, "right")):
-            if prect is None:
-                continue
-            pygame.draw.rect(screen, PAPER, prect)
-            if not singles:
-                for i in range(34):
-                    t = (1 - i / 34) ** 2 * 0.55
-                    x = prect.right - 1 - i if side == "left" else prect.x + i
-                    pygame.draw.line(screen, _mix(PAPER, PAPER_DARK, t), (x, prect.y), (x, prect.bottom - 1))
-            pygame.draw.rect(screen, PAPER_LINE, prect.inflate(-10, -10), 1)   # faint printed border
-            pygame.draw.rect(screen, OUTLINE, prect, 1)
-
-    def _draw_sign_stage(self, screen, prect: pygame.Rect, blink: bool) -> None:
+    def _draw_title_page(self, canvas, text: pygame.Rect, blink: bool) -> None:
+        """The title page (right-hand page), laid out like Minecraft's."""
         font, small = self._font, self._small
-        signed = self._signed_src()
-        label = font.render("Enter Book Title:", True, INK)
-        screen.blit(label, (prect.centerx - label.get_width() // 2, prect.y + PAD_TOP + 8))
-        box = pygame.Rect(prect.x + PAD_X + 20, prect.y + PAD_TOP + 52, TEXT_W - 40, 36)
-        pygame.draw.rect(screen, (240, 226, 190), box)
-        pygame.draw.rect(screen, OUTLINE, box, 2)
-        shown = self.title + ("|" if blink and len(self.title) < books.MAX_TITLE else "")
-        ts = font.render(shown, True, INK)
-        screen.blit(ts, (box.x + 8, box.centery - ts.get_height() // 2))
-        count = small.render(f"{len(self.title)}/{books.MAX_TITLE}", True, MUTED)
-        screen.blit(count, (box.right - count.get_width(), box.bottom + 4))
-        by = small.render(f"By {self._author()}", True, INK)
-        screen.blit(by, (prect.centerx - by.get_width() // 2, box.bottom + 30))
+        cx = text.centerx
+        label = font.render("Enter Book Title:", False, INK)
+        canvas.blit(label, (cx - label.get_width() // 2, text.y + 6))
+        title = font.render(self.title + ("_" if blink and len(self.title) < books.MAX_TITLE else ""), False, INK)
+        canvas.blit(title, (cx - title.get_width() // 2, text.y + 44))
+        by = font.render(f"by {self._author()}", False, GREY)
+        canvas.blit(by, (cx - by.get_width() // 2, text.y + 74))
         note = ("This only renames the book. You can keep writing in it at any lectern."
-                if signed else
-                "Signing names your book. You can still add more pages at a lectern.")
+                if self._signed_src() else
+                "Note! Signing names your book. You can still add more pages at a lectern.")
         for i, ln in enumerate(wrap_text(note, small, TEXT_W)):
-            surf = small.render(ln, True, MUTED)
-            screen.blit(surf, (prect.centerx - surf.get_width() // 2,
-                               box.bottom + 56 + i * (small.get_linesize() + 2)))
+            canvas.blit(small.render(ln, False, INK), (text.x, text.y + 118 + i * (small.get_linesize() + 3)))
 
-    @staticmethod
-    def _draw_arrow(screen, rect, direction: int, hover: bool) -> None:
-        fill = (250, 236, 196) if hover else (236, 220, 178)
-        x, y, w, h = rect
-        # a fat page-turn arrow: shaft + head
-        if direction > 0:
-            pts = [(x + 2, y + 7), (x + w - 18, y + 7), (x + w - 18, y + 1), (x + w - 2, y + h // 2),
-                   (x + w - 18, y + h - 1), (x + w - 18, y + h - 7), (x + 2, y + h - 7)]
+    def _draw_button(self, surf, rect: pygame.Rect, label: str, enabled: bool, hover: bool) -> None:
+        """Minecraft's grey stone button: black outline, lit top-left edge, shaded bottom-right."""
+        if not enabled:
+            face, hi, lo, txt = (58, 58, 58), (80, 80, 80), (34, 34, 34), (150, 150, 150)
+        elif hover:
+            face, hi, lo, txt = (112, 118, 170), (170, 176, 228), (62, 66, 104), (255, 255, 160)
         else:
-            pts = [(x + w - 2, y + 7), (x + 18, y + 7), (x + 18, y + 1), (x + 2, y + h // 2),
-                   (x + 18, y + h - 1), (x + 18, y + h - 7), (x + w - 2, y + h - 7)]
-        pygame.draw.polygon(screen, fill, pts)
-        pygame.draw.polygon(screen, OUTLINE, pts, 2)
+            face, hi, lo, txt = (112, 112, 112), (172, 172, 172), (62, 62, 62), (255, 255, 255)
+        pygame.draw.rect(surf, (0, 0, 0), rect)
+        inner = rect.inflate(-4, -4)
+        pygame.draw.rect(surf, face, inner)
+        pygame.draw.rect(surf, hi, (inner.x, inner.y, inner.width, 3))
+        pygame.draw.rect(surf, hi, (inner.x, inner.y, 3, inner.height))
+        pygame.draw.rect(surf, lo, (inner.x, inner.bottom - 3, inner.width, 3))
+        pygame.draw.rect(surf, lo, (inner.right - 3, inner.y, 3, inner.height))
+        font = self._font
+        shadow = font.render(label, False, (56, 56, 56) if enabled else (40, 40, 40))
+        lab = font.render(label, False, txt)
+        pos = (rect.centerx - lab.get_width() // 2, rect.centery - lab.get_height() // 2)
+        surf.blit(shadow, (pos[0] + 2, pos[1] + 2))
+        surf.blit(lab, pos)

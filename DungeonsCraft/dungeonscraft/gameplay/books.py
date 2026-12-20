@@ -26,7 +26,7 @@ from __future__ import annotations
 PREFIX = "written_book_"
 
 # Limits (the editor enforces them; they are generous compared to a sign).
-PAGE_LINES = 12          # wrapped text lines that fit on one page
+PAGE_LINES = 14          # wrapped text lines per page (same as Minecraft)
 MAX_PAGES = 2000         # effectively unlimited
 MAX_TITLE = 16
 DEFAULT_AUTHOR = "Adventurer"
