@@ -32,8 +32,10 @@ from dungeonscraft.gameplay import books
 #    on another. Art is built from 3x3 "pixels" like Minecraft's scaled GUI textures. ─────────
 PX = 3
 TEXT_W = 280
-LP, RP, PW = 12, 128, 109          # left page x, right page x, page width (art pixels)
-ART_W = 249                        # book width in art pixels
+LP, RP, PW = 12, 130, 109          # left page x, right page x, page width (art pixels)
+SPINE_W = RP - (LP + PW)           # 9 art pixels between the pages
+ART_W = 251                        # book width in art pixels
+FADE = 30                          # how far (art pixels) the shading creeps in from the spine
 TOP_M = 30                         # page top -> first text line (screen px)
 BOT_M = 48                         # last text line -> page bottom (page number + arrows)
 OUT_M, IN_M = 18, 30               # text margin on the outer / the spine side of a page
@@ -52,7 +54,7 @@ SHADE = (168, 136, 92)
 GOLD, GOLD_HI, GOLD_LO = (214, 172, 76), (246, 214, 120), (146, 104, 42)
 STACK_V = [(150, 124, 84), (226, 208, 162), (192, 168, 122), (236, 220, 176), (176, 150, 106), (222, 203, 158)]
 STACK_H = [(244, 232, 196), (204, 182, 136), (236, 220, 178), (186, 162, 116), (222, 204, 160)]
-SPINE = [(150, 120, 82), (112, 78, 50), (78, 50, 30), (56, 34, 20), (78, 50, 30), (112, 78, 50), (150, 120, 82)]
+SPINE_DARK = (62, 38, 23)
 RIBBON = [(206, 58, 54), (172, 36, 36), (172, 36, 36), (172, 36, 36), (118, 22, 24)]
 INK = (22, 16, 10)                 # Minecraft book text is plain black
 GREY = (110, 100, 88)
@@ -171,10 +173,12 @@ def _open_book_art(hp: int) -> pygame.Surface:
         x, y = rng.randrange(LP + 1, W - LP - 1), rng.randrange(8, hp + 6)
         if s.get_at((x, y))[:3] == PAPER:
             s.set_at((x, y), PAPER_SPECK)
-    for i in range(24):                             # banded shading toward the spine
-        t = round(((24 - i) / 24) ** 2.2 * 0.9 / 0.06) * 0.06
-        if t <= 0:
-            continue
+    # Smooth shading toward the spine: every column is blended a little more than the one before
+    # (no banding), ending exactly on the colour where the spine groove starts.
+    def shade_at(i):                                # i = distance from the spine edge, 0 = closest
+        return 0.9 * ((FADE - i) / FADE) ** 2.4
+    for i in range(FADE):
+        t = shade_at(i)
         for x in (LP + PW - 1 - i, RP + i):
             for y in range(8, hp + 6):
                 base = s.get_at((x, y))[:3]
@@ -187,9 +191,12 @@ def _open_book_art(hp: int) -> pygame.Surface:
     pygame.draw.line(s, (124, 96, 62), (LP + 2, 7), (LP + PW - 1, 7))
     pygame.draw.line(s, (124, 96, 62), (RP, 7), (RP + PW - 3, 7))
 
-    # spine V-groove
-    for i, c in enumerate(SPINE):
-        pygame.draw.line(s, c, (LP + PW + i, 7), (LP + PW + i, bot + 4))
+    # spine groove: a smooth V from the page shading down to the dark centre and back up
+    edge = _mix(PAPER, SHADE, shade_at(0))
+    half = SPINE_W // 2
+    for j in range(SPINE_W):
+        d = abs(j - half) / half                    # 0 at the centre, 1 at the page edge
+        pygame.draw.line(s, _mix(SPINE_DARK, edge, d ** 1.3), (LP + PW + j, 7), (LP + PW + j, bot + 4))
 
     # gold corner guards
     def guard(cx, cy, dx, dy):
@@ -207,7 +214,7 @@ def _open_book_art(hp: int) -> pygame.Surface:
     guard(W - 2, H - 2, -1, -1)
 
     # red ribbon bookmark hanging out of the spine, with a swallow-tail end
-    mid = LP + PW + 3
+    mid = LP + PW + SPINE_W // 2
     y0, y1 = hp - 4, H + 7
     for i, c in enumerate(RIBBON):
         x = mid - 2 + i
@@ -628,11 +635,6 @@ class BookUI:
             on = self._btn_enabled(key)
             self._draw_button(canvas, rect, labels[key], on, on and rect.collidepoint(mouse))
 
-        # soft shadow under the book, then the canvas itself
-        aw, ah = d["w"] * k, d["art_h"] * k
-        shadow = pygame.Surface((int(aw * 0.94), int(26 * k) + 2), pygame.SRCALPHA)
-        pygame.draw.ellipse(shadow, (0, 0, 0, 75), shadow.get_rect())
-        screen.blit(shadow, (ox + aw * 0.03, oy + ah - 22 * k))
         if k < 1.0:
             canvas = pygame.transform.smoothscale(canvas, (max(1, int(d["w"] * k)), max(1, int(d["h"] * k))))
         screen.blit(canvas, (round(ox), round(oy)))
