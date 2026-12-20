@@ -54,6 +54,8 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from dungeonscraft.gameplay import books      # written books: their text is saved with the world
+
 SAVE_VERSION   = 10         # bump when format changes (6: chest / placed-torch keys are WORLD coords; 7: wheat has 4 stages, ripe = "Wh4"; 8: placed minecarts are saved; 9: furniture item "table" renamed to "lectern"; 10: placed lectern object symbol "t" -> "Le")
 THUMB_W        = 160        # world-list thumbnail width (px)
 THUMB_INTERVAL = 30.0       # seconds between thumbnail refreshes while playing
@@ -538,6 +540,7 @@ def _serialise_game(game_panel) -> dict:
         "effects":            {k: round(v, 2) for k, v in getattr(gp, "_effects", {}).items()},
         "lever_state":        lever_state,
         "sign_text":          sign_text,
+        "written_books":      books.serialize(),   # text of every written book (items are written_book_<id>)
         # Elf villages: per-villager trade stock/xp/hp/position, village reputation.
         # (The villages themselves are rebuilt from the seed like any other chunk.)
         "villages":           gp.villages.serialize() if hasattr(gp, "villages") else {},
@@ -870,6 +873,10 @@ def _deserialise_into(data: dict, game_panel):
         k = (int(parts[0]), int(parts[1]), int(parts[2]))
         sign_text[k] = list(lines)
     gp._sign_text = sign_text
+
+    # Written books (absent in older saves -> no books). Always replaces the registry so a
+    # previously played world's books can never leak into this one.
+    books.load(data.get("written_books"))
 
     # Elf villages — registry of villager state + reputation (absent in older saves).
     if hasattr(gp, "villages"):

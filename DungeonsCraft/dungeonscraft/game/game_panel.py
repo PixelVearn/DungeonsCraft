@@ -44,6 +44,8 @@ from dungeonscraft.core import skin as _skin_mod              # player skin colo
 from dungeonscraft.audio.sound_manager import SoundManager
 from dungeonscraft.rendering.tileset import TileSet
 from dungeonscraft.ui.ui import UI, CRAFT_TABLE_SIZE, CRAFT_ANVIL_SIZE, ITEM_NAMES, CHEST_ROWS, CHEST_COLS
+from dungeonscraft.ui.book_ui import BookUI              # open-book screen (write at a lectern, read anywhere)
+from dungeonscraft.gameplay import books                 # written-book registry
 from dungeonscraft.world.world_map import WorldMap
 from dungeonscraft.world import doors as door_symbols
 from dungeonscraft.world.world_state import (WorldState, CHUNK_W, CHUNK_H,
@@ -500,6 +502,9 @@ class GamePanel(NetherfallMixin):
         self._editing_sign_is_wall: bool = False   # which dict to write back to on close
         self._sign_edit_lines: list[str] = []
         self._sign_edit_active_line: int = 0
+
+        # Books: write at a lectern, read anywhere (see ui/book_ui.py, gameplay/books.py).
+        self.book_ui = BookUI(self)
 
         # ── Recipe book (Minecraft-style unlock-by-possession) ─────────
         # Which recipes (by output item name) the player has unlocked
@@ -1464,6 +1469,8 @@ class GamePanel(NetherfallMixin):
         self._editing_sign_tile = None
         self._sign_edit_lines = []
         self._sign_edit_active_line = 0
+        self.book_ui.reset()
+        books.clear()              # written books belong to the world / save
         self._craft_grid_table = [None] * 9
         self._craft_grid_anvil = [None] * 9
         self._anvil_grid_uses = [None] * 9
@@ -5384,8 +5391,24 @@ class GamePanel(NetherfallMixin):
             self._till_with_hoe()
         elif name and name.endswith("_shovel"):
             self._till_with_shovel()
+        elif books.is_book(name):
+            self.book_ui.open_read(name)      # RMB with a written book in hand: read it, no lectern needed
         elif name in self.PLACEABLE_ITEMS:
             self._place_block(name)
+
+    def _interact_lectern(self, tile) -> bool:
+        """RMB on a lectern. With a plain Book or an UNSIGNED written book in hand this opens
+        the writing screen; with a SIGNED book it just opens it for reading. Returns False when
+        the held item has nothing to do with books, so the click falls through to the normal
+        held-item handling exactly as before."""
+        name = self._held_item_name()
+        if name == "book" or (books.is_book(name) and not books.is_signed(name)):
+            self.book_ui.open_edit(name)
+            return True
+        if books.is_book(name):
+            self.book_ui.open_read(name)
+            return True
+        return False
 
     # ── Composter + bone meal (Minecraft rules; see world/composting.py) ──────────────
 
@@ -9998,6 +10021,7 @@ class GamePanel(NetherfallMixin):
         crafting table, anvil, furnace, sign editor) is currently open."""
         return (self.inventory_open or self.chest_open or self.crafting_table_open
                 or self.anvil_open or self.furnace_open or self.sign_editor_open
+                or self.book_ui.open
                 or self.trade_open or self.standing_open)
 
     def _close_inventory(self):
@@ -10023,7 +10047,9 @@ class GamePanel(NetherfallMixin):
         which shouldn't normally happen given _open_sign_editor's own
         mutual-exclusion closes, but this ordering makes that impossible
         to get wrong regardless)."""
-        if self.sign_editor_open:
+        if self.book_ui.open:
+            self.book_ui.close_saving()   # (typing/Esc are handled inside BookUI; this is the safety net)
+        elif self.sign_editor_open:
             self._close_sign_editor(save=True)
         elif self.trade_open:
             self._close_trade()
@@ -12655,6 +12681,12 @@ class GamePanel(NetherfallMixin):
                 elif event.type == pygame.MOUSEBUTTONUP and event.button in (1, 3):
                     self.inv_system.end_drag_paint()
 
+                # ── Book screen (write at a lectern / read a written book) ──────
+                # Captured before InputManager sees anything, same reason as the
+                # sign editor below: typed letters must never leak into key bindings.
+                if self.book_ui.open and self.book_ui.handle_event(event):
+                    continue
+
                 # ── Sign editor keyboard/mouse capture, while open ──────
                 # Intercepted HERE, before process_event/debug even see
                 # the event, and unconditionally `continue`s — a
@@ -12847,7 +12879,7 @@ class GamePanel(NetherfallMixin):
             if (not self.game_over and not self.paused and not self.inventory_open
                     and not self.chest_open and not self.crafting_table_open
                     and not self.anvil_open and not self.furnace_open
-                    and not self.sign_editor_open and not self.trade_open
+                    and not self.sign_editor_open and not self.book_ui.open and not self.trade_open
                     and not self.standing_open):
                 # Pause from InputManager
                 if self.input_manager.consume_pause():
@@ -13036,6 +13068,8 @@ class GamePanel(NetherfallMixin):
                         self._interact_bed(mouse_tile)
                     elif target_symbol in ("Sg", "Sw"):
                         self._interact_sign(mouse_tile)
+                    elif target_symbol == "Le" and self._interact_lectern(mouse_tile):
+                        pass     # RMB on a lectern holding a book: write in it (or read it)
                     else:
                         self._use_held_item()
 
@@ -13514,7 +13548,7 @@ class GamePanel(NetherfallMixin):
             if (not self.game_over and not self.paused and not self.inventory_open
                     and not self.chest_open and not self.crafting_table_open
                     and not self.anvil_open and not self.furnace_open
-                    and not self.sign_editor_open and not self.trade_open
+                    and not self.sign_editor_open and not self.book_ui.open and not self.trade_open
                     and not self.standing_open
                     and self.player.attack_hitbox_active()
                     and not self.player.attack_damage_applied):
@@ -13682,6 +13716,7 @@ class GamePanel(NetherfallMixin):
             return
         if (self.inventory_open or self.chest_open or self.crafting_table_open
                 or self.anvil_open or self.furnace_open or self.sign_editor_open
+                or self.book_ui.open
                 or self.trade_open or self.standing_open or self.paused or self.game_over):
             return
 
@@ -13848,6 +13883,8 @@ class GamePanel(NetherfallMixin):
         # keyword argument on that already-large call.
         if self.sign_editor_open:
             self._draw_sign_editor(sw, sh)
+        if self.book_ui.open:
+            self.book_ui.draw(self.screen, sw, sh)
 
         # ── Villages: trade window + "Entering <village>" banner / toasts ──
         if self.trade_open and self._trade_villager is not None:

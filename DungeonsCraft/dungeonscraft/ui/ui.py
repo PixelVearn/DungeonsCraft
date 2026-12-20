@@ -8,6 +8,7 @@ from dungeonscraft.world import furniture
 from dungeonscraft.world import flags
 from dungeonscraft.netherfall import items as nether_items
 from dungeonscraft.gameplay.nomads import ITEM_NAMES as NOMAD_ITEM_NAMES, ITEM_HINTS as NOMAD_ITEM_HINTS
+from dungeonscraft.gameplay import books
 
 _DEPTH_NAMES  = {0: "", 1: "Dungeon", 2: "Deep Dungeon", 4: "Netherfall"}
 _DEPTH_COLORS = {1: (200, 160, 100), 2: (140, 120, 200), 4: (230, 80, 60)}
@@ -464,6 +465,27 @@ _ITEM_USE_HINT.update(PLANT_ITEM_HINTS)
 _ITEM_USE_HINT.update(NOMAD_ITEM_HINTS)
 _ITEM_USE_HINT.update(furniture.ITEM_HINTS)
 _ITEM_USE_HINT.update(flags.ITEM_HINTS)
+
+# Written books are unique items ("written_book_<id>", see gameplay/books.py), so their
+# name, hint and icon can't be fixed dictionary entries. These wrappers answer for any
+# such name on the fly and behave exactly like a plain dict for everything else.
+_ITEM_TILES1_CELL_BOOK = _ITEM_TILES1_CELL["book"]   # a written book uses the plain book's sprite
+
+
+class _BookAwareDict(dict):
+    def __init__(self, base, book_value):
+        super().__init__(base)
+        self._book_value = book_value
+
+    def get(self, key, default=None):
+        if isinstance(key, str) and key.startswith(books.PREFIX):
+            return self._book_value(key)
+        return super().get(key, default)
+
+
+ITEM_NAMES = _BookAwareDict(ITEM_NAMES, books.display_name)
+_ITEM_USE_HINT = _BookAwareDict(_ITEM_USE_HINT, books.use_hint)
+_ITEM_TILES1_CELL = _BookAwareDict(_ITEM_TILES1_CELL, lambda _n: _ITEM_TILES1_CELL_BOOK)
 
 _EQUIP_SLOT_LABEL = {"helmet": "Head", "chestplate": "Chest",
                      "leggings": "Legs", "boots": "Feet", "offhand": "Hand"}

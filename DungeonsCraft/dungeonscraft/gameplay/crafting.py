@@ -33,6 +33,8 @@ grid, same as real Minecraft).
 
 from __future__ import annotations
 
+from dungeonscraft.gameplay import books
+
 # ── Tool tiers ──────────────────────────────────────────────────────────────
 # Mirrors breakables.TOOL_TIERS ordering for pickaxe mining-gate checks.
 PICKAXE_TIERS = ["wood", "stone", "iron"]          # no gold pickaxe
@@ -110,6 +112,8 @@ def stack_limit_for(item_name: str) -> int:
         return NON_STACKABLE_LIMIT      # Minecraft: stews never stack
     if item_name in (BOW, MINECART):
         return NON_STACKABLE_LIMIT      # a bow wears out like a tool, a minecart is a vehicle: neither stacks
+    if books.is_book(item_name):
+        return NON_STACKABLE_LIMIT      # every written book carries its own text, so none are alike
     return DEFAULT_STACK_LIMIT
 
 
