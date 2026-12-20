@@ -14,7 +14,8 @@ Life of a book
        The book editor opens (ui/book_ui.py).
     2. "Done" turns it into an *unsigned* written book (a draft).
     3. "Sign" gives it a title. Signing does NOT lock it: at any lectern you
-       can keep writing, add pages, or change the title.
+       can keep writing, add pages (1 paper per new page beyond the existing
+       ones), or change the title.
     4. A written book (signed or not) can be READ anywhere: just right-click
        while holding it. No lectern needed.
 
@@ -25,9 +26,9 @@ from __future__ import annotations
 
 PREFIX = "written_book_"
 
-# Limits (the editor enforces them; they are generous compared to a sign).
+# Limits (the editor enforces them; pages beyond what a book already has cost 1 paper each).
 PAGE_LINES = 14          # wrapped text lines per page (same as Minecraft)
-MAX_PAGES = 2000         # effectively unlimited
+MAX_PAGES = 2000         # absolute safety cap (real limit is the player's paper supply)
 MAX_TITLE = 16
 DEFAULT_AUTHOR = "Adventurer"
 
@@ -84,8 +85,6 @@ def use_hint(name: str) -> str:
 
 def clean_pages(pages) -> list[str]:
     out = [str(p).rstrip() for p in (pages or [])]
-    while len(out) > 1 and not out[-1].strip():      # drop empty trailing pages
-        out.pop()
     return out or [""]
 
 

@@ -7,10 +7,12 @@ pixel page-turn arrows and grey Done / Sign buttons underneath.
 
 Two modes
   edit  Opened by right-clicking a LECTERN while holding a plain Book or ANY written book.
-        Type to write. Text flows from the left page onto the right page and on to new pages,
-        as many as you like. PageUp/PageDown or the arrows turn the spread (the right arrow on
-        the last spread adds a fresh one). "Done" saves. "Sign" (or "Title" on an already signed
-        book) names the book and does NOT lock it: come back to a lectern any time to add more.
+        Type to write. Use the "Add Page" button to append one page to the end (costs 1
+        paper and flips to it); that is the ONLY way pages are created. A page you added
+        stays in the book even if you leave it blank. Typing stops when the current page
+        is full, and PageUp/PageDown or the arrows only turn through pages that already
+        exist. "Done" saves. "Sign" (or "Title" on an already signed book) names the book
+        and does NOT lock it: come back to a lectern any time to add more.
   read  Opened by right-clicking while HOLDING a written book. No lectern needed.
 
 Data lives in gameplay/books.py. This file only handles input and drawing; game_panel.py just
@@ -264,6 +266,10 @@ class BookUI:
         self.page = 0                      # the page being written / shown on the left or right
         self.signing = False
         self.title = ""
+        self.original_pages = 1            # pages the book had on open (free); extra pages need paper
+        self._paper_spent = 0              # paper already taken for pages added in this edit session
+        self._notice_until = 0             # ms timestamp for the hint flash
+        self._notice_text = ""             # hint shown while _notice_until is in the future
 
     @property
     def _font(self) -> pygame.font.Font:
@@ -304,8 +310,12 @@ class BookUI:
         self.src_name = name
         self.slot = gp._selected_slot
         self.pages = pages or [""]
+        self.original_pages = len(self.pages)
         self.page = 0
         self.signing = False
+        self._paper_spent = 0
+        self._notice_until = 0
+        self._notice_text = ""
         b = books.get(name)
         self.title = b.get("title", "") if (b and b.get("signed")) else ""
         self.open = True
@@ -334,12 +344,111 @@ class BookUI:
     def _fits(self, text: str) -> bool:
         return len(wrap_text(text, self._font, TEXT_W)) <= books.PAGE_LINES
 
+    def _paper_count(self) -> int:
+        """Paper available in the inventory right now (the modal editor freezes it)."""
+        inv = getattr(self.gp, "inv_system", None)
+        if inv is None or not hasattr(inv, "count_item"):
+            return 0
+        try:
+            return int(inv.count_item("paper"))
+        except Exception:
+            return 0
+
+    def _max_pages(self) -> int:
+        """Existing pages are free; every page beyond that needs one paper."""
+        return min(books.MAX_PAGES,
+                   self.original_pages + self._paper_spent + self._paper_count())
+
+    def _notice(self, text: str, sound: str | None = None) -> None:
+        self._notice_until = pygame.time.get_ticks() + 1600
+        self._notice_text = text
+        if sound:
+            self._sfx(sound)
+
+    def _need_paper(self) -> None:
+        self._notice("Need paper to add more pages!", "play_damage")
+
+    def _need_add_page(self) -> None:
+        self._notice("Page is full — use Add Page to add a page", "play_damage")
+
+    def _take_paper(self, count: int = 1) -> bool:
+        """Deduct paper right when a page is created, so paper is never spent on nothing."""
+        if count <= 0:
+            return True
+        if self._paper_count() < count:
+            self._need_paper()
+            return False
+        inv = getattr(self.gp, "inv_system", None)
+        take = getattr(inv, "remove_items_by_name", None)
+        if not callable(take):
+            self._need_paper()
+            return False
+        try:
+            removed = int(take("paper", count))
+        except Exception:
+            removed = 0
+        if removed != count:
+            if removed > 0:                       # put back a partial removal
+                self._refund_paper(removed)
+            self._need_paper()
+            return False
+        self._paper_spent += count
+        return True
+
+    def _refund_paper(self, count: int) -> None:
+        """Give back paper for an added page that was deleted or trimmed on save."""
+        if count <= 0:
+            return
+        inv = getattr(self.gp, "inv_system", None)
+        add = getattr(inv, "add_item", None)
+        if callable(add):
+            try:
+                left = add("paper", count)
+                if not left:
+                    return
+                count = left
+            except Exception:
+                pass
+        fallback = getattr(self.gp, "_add_item", None)
+        if callable(fallback):
+            try:
+                left = fallback("paper", count)
+                if left:
+                    toss = getattr(self.gp, "_toss_item_in_front", None)
+                    if callable(toss):
+                        toss("paper", left)
+            except Exception:
+                pass
+
+    def _reconcile_paper(self) -> None:
+        """Keep paper spent equal to pages beyond the original count."""
+        extra = max(0, len(self.pages) - self.original_pages)
+        if self._paper_spent > extra:
+            self._refund_paper(self._paper_spent - extra)
+            self._paper_spent = extra
+
+    def _can_add_page(self) -> bool:
+        return (self.mode == "edit" and not self.signing
+                and len(self.pages) < self._max_pages())
+
+    def _add_page(self) -> bool:
+        """Append ONE new page to the end, flip to it, and pay 1 paper for it."""
+        if self.mode != "edit" or self.signing:
+            return False
+        if len(self.pages) >= self._max_pages():
+            self._need_paper()
+            return False
+        if not self._take_paper(1):
+            return False
+        self.pages.append("")
+        self.page = len(self.pages) - 1
+        return True
+
     def _has_prev(self) -> bool:
         return self._base() > 0
 
     def _has_next(self) -> bool:
-        target = self._base() + 2
-        return target < len(self.pages) or (self.mode == "edit" and target < books.MAX_PAGES)
+        return self._base() + 2 < len(self.pages)
 
     def _flip(self, direction: int) -> None:
         base = self._base()
@@ -350,10 +459,6 @@ class BookUI:
         target = base + 2
         if target < len(self.pages):
             self.page = target
-        elif self._has_next():
-            while len(self.pages) <= target:          # blank pages up to the new spread
-                self.pages.append("")
-            self.page = target
 
     def _type(self, ch: str) -> None:
         cur = self.pages[self.page]
@@ -362,11 +467,8 @@ class BookUI:
         if self._fits(cur + ch):
             self.pages[self.page] = cur + ch
             return
-        if len(self.pages) >= books.MAX_PAGES or ch == " ":
-            return
-        # page is full: carry on at the top of the next page (the right-hand one in a spread)
-        self.pages.insert(self.page + 1, "" if ch == "\n" else ch)
-        self.page += 1
+        if ch != " ":
+            self._need_add_page()                    # pages are only created by Add Page
 
     def _backspace(self) -> None:
         cur = self.pages[self.page]
@@ -375,6 +477,7 @@ class BookUI:
         elif self.page > 0 and len(self.pages) > 1:
             del self.pages[self.page]
             self.page -= 1
+            self._reconcile_paper()
 
     def _has_text(self) -> bool:
         return any(p.strip() for p in self.pages)
@@ -396,9 +499,21 @@ class BookUI:
         return (getattr(s, "player_name", "") or "").strip() or books.DEFAULT_AUTHOR
 
     def _commit(self, sign: bool = False) -> None:
-        """Save what was written, then close. Plain book + no text = nothing happens."""
+        """Save what was written, then close. Plain book + no text = nothing happens
+        (any paper spent on added pages is refunded). Added pages are kept even if blank:
+        paper was already taken as each page was created."""
         gp = self.gp
+        if not books.is_book(self.src_name) and not self._has_text():
+            if self._paper_spent:
+                self._refund_paper(self._paper_spent)
+                self._paper_spent = 0
+            self.close()
+            return
         pages = books.clean_pages(self.pages)
+        extra = max(0, len(pages) - self.original_pages)
+        if self._paper_spent > extra:
+            self._refund_paper(self._paper_spent - extra)
+        self._paper_spent = extra
         changed = False
         if books.is_book(self.src_name):                       # an existing written book
             changed = books.update(self.src_name, pages, signed=True if sign else None,
@@ -457,10 +572,14 @@ class BookUI:
         elif self.signing:
             buttons["confirm"] = pygame.Rect(cx - BTN_W - BTN_GAP // 2, row_y, BTN_W, BTN_H)
             buttons["cancel"] = pygame.Rect(cx + BTN_GAP // 2, row_y, BTN_W, BTN_H)
-        else:                                       # Minecraft order: Sign on the left, Done on the right
-            buttons["sign"] = pygame.Rect(cx - BTN_W - BTN_GAP // 2, row_y, BTN_W, BTN_H)
-            buttons["done"] = pygame.Rect(cx + BTN_GAP // 2, row_y, BTN_W, BTN_H)
-        return {"hp": hp, "w": art_w, "h": row_y + BTN_H + 4, "art_h": art_h, "line_h": lh,
+        else:                                       # Sign on the left, Add Page in the middle, Done on the right
+            total_w = 3 * BTN_W + 2 * BTN_GAP
+            x0 = cx - total_w // 2
+            buttons["sign"] = pygame.Rect(x0, row_y, BTN_W, BTN_H)
+            buttons["add_page"] = pygame.Rect(x0 + BTN_W + BTN_GAP, row_y, BTN_W, BTN_H)
+            buttons["done"] = pygame.Rect(x0 + 2 * (BTN_W + BTN_GAP), row_y, BTN_W, BTN_H)
+        hint_h = 24 if (self.mode == "edit" and not self.signing) else 0
+        return {"hp": hp, "w": art_w, "h": row_y + BTN_H + 4 + hint_h, "art_h": art_h, "line_h": lh,
                 "left": left, "right": right, "text_l": text_l, "text_r": text_r,
                 "prev": prev_r, "next": next_r, "buttons": buttons}
 
@@ -488,6 +607,8 @@ class BookUI:
             return self._has_text()
         if key == "confirm":
             return self.title.strip() != ""
+        if key == "add_page":
+            return self._can_add_page()
         return True
 
     # ── input ────────────────────────────────────────────────────────────────
@@ -552,6 +673,12 @@ class BookUI:
         lay = self._layout(self.gp.screen.get_width(), self.gp.screen.get_height())
         for key, rect in lay["buttons"].items():
             if rect.collidepoint(pos):
+                if key == "add_page":
+                    if not self._can_add_page():
+                        self._need_paper()                 # still give feedback when out of paper
+                        return
+                    self._add_page()
+                    return
                 if not self._btn_enabled(key):
                     return
                 if key == "close":
@@ -581,8 +708,7 @@ class BookUI:
                 if base + 1 < len(self.pages):
                     self.page = base + 1
                 elif base + 1 == len(self.pages) and self.pages[base].strip():
-                    self.pages.append("")
-                    self.page = base + 1
+                    self._notice("Use Add Page to create a new page")
 
     # ── drawing ──────────────────────────────────────────────────────────────
 
@@ -630,10 +756,22 @@ class BookUI:
 
         signed = self._signed_src()
         labels = {"close": "Done", "done": "Done", "sign": "Title" if signed else "Sign",
+                  "add_page": "Add Page",
                   "confirm": "Save Title" if signed else "Sign and Close", "cancel": "Cancel"}
         for key, rect in d["buttons"].items():
             on = self._btn_enabled(key)
             self._draw_button(canvas, rect, labels[key], on, on and rect.collidepoint(mouse))
+
+        if self.mode == "edit" and not self.signing:
+            now = pygame.time.get_ticks()
+            if now < self._notice_until:
+                hint, color = self._notice_text, (150, 40, 30)
+            else:
+                hint = f"Add Page costs 1 paper  (paper: {self._paper_count()})"
+                color = GREY
+            hs = small.render(hint, False, color)
+            canvas.blit(hs, ((d["w"] - hs.get_width()) // 2,
+                             d["h"] - 20))
 
         if k < 1.0:
             canvas = pygame.transform.smoothscale(canvas, (max(1, int(d["w"] * k)), max(1, int(d["h"] * k))))
