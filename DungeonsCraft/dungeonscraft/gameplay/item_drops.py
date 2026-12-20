@@ -88,7 +88,7 @@ class ItemDrop(Entity):
                  toss: bool = True, depth: int = 0, tile_size: int = 16, scale: int = 1,
                  burst_angle: float | None = None, burst_sibling_index: int = 0,
                  torch_seconds_remaining: float | None = None,
-                 uses_remaining: int | None = None):
+                 uses_remaining: int | None = None, toss_scale: float = 1.0):
         super().__init__(x, y, tile_size, scale)
         self.item_name = item_name
         self.count = count
@@ -181,7 +181,7 @@ class ItemDrop(Entity):
                 # as always.
                 angle = random.uniform(0, math.tau)
             k = tile_size / REF_TILE
-            speed = (random.uniform(30, 60) + extra_speed) * k
+            speed = (random.uniform(30, 60) + extra_speed) * k * toss_scale
             self.vx = math.cos(angle) * speed
             self.vy = math.sin(angle) * speed
             self.vz = random.uniform(160, 220) * k
@@ -411,7 +411,7 @@ class ItemDropSystem:
               direction: tuple[float, float] | None = None, depth: int = 0,
               tile_size: int = 16, scale: int = 1, toss: bool = True,
               torch_seconds_remaining: float | None = None,
-              uses_remaining: int | None = None) -> ItemDrop:
+              uses_remaining: int | None = None, toss_scale: float = 1.0) -> ItemDrop:
         """
         Spawn one ground-item drop. Consecutive calls landing at
         (approximately) the same (x, y) — a chest or furnace spilling
@@ -459,7 +459,7 @@ class ItemDropSystem:
                         burst_angle=burst_angle,
                         burst_sibling_index=self._burst_sibling_count,
                         torch_seconds_remaining=torch_seconds_remaining,
-                        uses_remaining=uses_remaining)
+                        uses_remaining=uses_remaining, toss_scale=toss_scale)
 
         if burst_angle is None:
             # This spawn just became the new burst anchor — remember

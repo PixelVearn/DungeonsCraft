@@ -352,8 +352,6 @@ class GamePanel(NetherfallMixin):
             on_armor_equipped=self._on_armor_equipped,
             take_tracked_uses=self._take_cursor_wear,
         )
-        self._monster_drop_done: set[int] = set()
-        self._sheep_drop_done: set[int] = set()
         self._drop_repeat_timer: float = 0.0   # counts down while drop-item key is held
         self._grass_spread_timer: float = 0.0  # counts UP toward GRASS_SPREAD_INTERVAL
         self._despawn_tick = 0.0   # Minecraft-style periodic despawn timer
@@ -1437,8 +1435,6 @@ class GamePanel(NetherfallMixin):
         self._nf_reset_for_new_world()
         self.monsters.clear()
         self.sheep.clear()
-        self._monster_drop_done.clear()
-        self._sheep_drop_done.clear()
         self.item_drops.drops = []
         self._pending_drop_spawns = {}
         self.villages.reset_world()        # a brand-new world: no villager/reputation carry-over
@@ -3371,8 +3367,6 @@ class GamePanel(NetherfallMixin):
         self._stow_minecarts()      # last resort: normal level changes stashed them already
         if self.player is not None:
             self.player.riding = False
-        self._monster_drop_done = set()
-        self._sheep_drop_done = set()
         self.game_over = False
         self.paused = False
         self._gameover_sfx_played = False
@@ -11262,7 +11256,8 @@ class GamePanel(NetherfallMixin):
     def _spawn_item_drop(self, item_name: str, count: int, cx: float, cy: float,
                          direction: tuple[float, float] | None = None,
                          torch_seconds_remaining: float | None = None,
-                         uses_remaining: int | None = None):
+                         uses_remaining: int | None = None,
+                         toss_scale: float = 1.0):
         """Spawn a physical, bouncy ground-item drop at pixel position
         (cx, cy) — mined blocks, monster kills, chest/furnace contents,
         and manual drops all funnel through here instead of teleporting
@@ -11289,7 +11284,8 @@ class GamePanel(NetherfallMixin):
         self.item_drops.spawn(item_name, count, cx, cy, direction=direction, depth=self.current_depth,
                               tile_size=self.tile_size, scale=self.display_scale,
                               torch_seconds_remaining=torch_seconds_remaining,
-                              uses_remaining=uses_remaining)
+                              uses_remaining=uses_remaining,
+                              toss_scale=toss_scale)
 
     def _facing_vector(self) -> tuple[float, float]:
         return {"up": (0, -1), "down": (0, 1),
@@ -11594,12 +11590,14 @@ class GamePanel(NetherfallMixin):
 
     def _try_spawn_monster_drops(self):
         for m in self.monsters:
-            mid = id(m)
-            if mid in self._monster_drop_done or not m.is_dead():
+            # Per-instance flag, NOT id(m): a dead mob is dropped from self.monsters and
+            # garbage-collected, and Python reuses its memory address for the next spawned
+            # mob. A stale id set then silently skips the new mob's loot ("drops nothing").
+            if getattr(m, "_loot_dropped", False) or not m.is_dead():
                 continue
+            m._loot_dropped = True
             if getattr(m, "is_villager", False):
                 # Elf villagers drop nothing (no coin-farming by murder).
-                self._monster_drop_done.add(mid)
                 continue
             self.villages.on_monster_killed(m)      # nearby villages appreciate it
             cx, cy = m.rect.center
@@ -11614,7 +11612,6 @@ class GamePanel(NetherfallMixin):
                 loot_count = random.randint(lo, hi)
                 if loot_count > 0:
                     self._spawn_item_drop(loot_name, loot_count, cx, cy)
-            self._monster_drop_done.add(mid)
 
     # ── Bow, arrows, thrown eggs and egg laying ───────────────────────────────────────────
     # Rules and numbers: gameplay/ranged.py. Flight: entities/projectile.py. Hold the attack
@@ -12442,6 +12439,12 @@ class GamePanel(NetherfallMixin):
                 cx, cy = pr.pos.x, pr.pos.y
             self.screen.blit(img, img.get_rect(center=(int(cx - off.x), int(cy - off.y))))
 
+    # Adult animals always drop BOTH their meat and their secondary item, and all
+    # of it is tossed only a short distance so the corpse's whole loot pile sits
+    # inside one pickup radius (a wide burst could leave the wool/feather/leather
+    # behind while the player auto-collects just the meat).
+    ANIMAL_KILL_DROP_TOSS_SCALE = 0.55
+
     def _try_spawn_sheep_drops(self):
         """
         Same fire-once-per-corpse pattern as _try_spawn_monster_drops
@@ -12451,33 +12454,34 @@ class GamePanel(NetherfallMixin):
         hit multiple times while already dying would drop loot per hit
         instead of once per death).
 
-        Drop counts match real Minecraft's own kill-drop amounts
-        exactly: 1 wool, 1-2 raw mutton — noticeably less generous than
-        shearing (which this game doesn't implement as a separate
-        mechanic; the brief only asked for kill drops).
+        Drop counts follow Minecraft's kill-drop amounts: 1 wool + 1-2 raw
+        mutton for a sheep, 1-3 raw beef + 1-2 leather for a cow, 1 raw
+        chicken + 1-2 feathers for a chicken. The secondary drop is always
+        rolled at least once so an adult kill can never give meat alone.
         """
         for s in self.sheep:
-            sid = id(s)
-            if sid in self._sheep_drop_done or not s.is_dead():
+            # Per-instance flag, not id(s) -- see _try_spawn_monster_drops:
+            # reused object addresses used to make freshly spawned animals
+            # look like corpses that had already dropped their loot.
+            if getattr(s, "_loot_dropped", False) or not s.is_dead():
                 continue
+            s._loot_dropped = True
             if getattr(s, "is_baby", False):            # babies drop nothing
-                self._sheep_drop_done.add(sid)
                 continue
             cx, cy = s.rect.center
+            toss = self.ANIMAL_KILL_DROP_TOSS_SCALE
             if getattr(s, "SOUND_KIND", "sheep") == "chicken":
                 # Like Minecraft: 1 raw chicken and feathers (Minecraft drops 0-2; here always at
                 # least one, so a chicken is never killed for nothing). Cook the meat in a
                 # furnace or on a campfire.
-                self._spawn_item_drop("raw_chicken", 1, cx, cy)
-                self._spawn_item_drop("feather", random.randint(1, 2), cx, cy)
+                self._spawn_item_drop("raw_chicken", 1, cx, cy, toss_scale=toss)
+                self._spawn_item_drop("feather", random.randint(1, 2), cx, cy, toss_scale=toss)
             elif getattr(s, "SOUND_KIND", "sheep") == "cow":
-                self._spawn_item_drop("raw_beef", random.randint(1, 3), cx, cy)   # Minecraft: 1-3 beef
-                if random.random() < 0.7:
-                    self._spawn_item_drop("leather", random.randint(1, 2), cx, cy)   # Minecraft: 0-2 leather
+                self._spawn_item_drop("raw_beef", random.randint(1, 3), cx, cy, toss_scale=toss)
+                self._spawn_item_drop("leather", random.randint(1, 2), cx, cy, toss_scale=toss)
             else:
-                self._spawn_item_drop("wool", 1, cx, cy)
-                self._spawn_item_drop("raw_mutton", random.randint(1, 2), cx, cy)
-            self._sheep_drop_done.add(sid)
+                self._spawn_item_drop("wool", 1, cx, cy, toss_scale=toss)
+                self._spawn_item_drop("raw_mutton", random.randint(1, 2), cx, cy, toss_scale=toss)
 
     def _fade(self, mode: str, duration: float = 0.2):
         overlay = pygame.Surface((self.screen.get_width(), self.screen.get_height()))
