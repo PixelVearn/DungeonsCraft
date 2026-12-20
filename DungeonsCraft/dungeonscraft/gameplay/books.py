@@ -12,9 +12,9 @@ save_manager.py, key "written_books").
 Life of a book
     1. A plain ``book`` (3 paper + 1 leather) is right-clicked on a LECTERN.
        The book editor opens (ui/book_ui.py).
-    2. "Done" turns it into an *unsigned* written book (a draft). It can be
-       re-opened and edited, but only at a lectern.
-    3. "Sign" asks for a title, then locks the book for good.
+    2. "Done" turns it into an *unsigned* written book (a draft).
+    3. "Sign" gives it a title. Signing does NOT lock it: at any lectern you
+       can keep writing, add pages, or change the title.
     4. A written book (signed or not) can be READ anywhere: just right-click
        while holding it. No lectern needed.
 
@@ -26,8 +26,8 @@ from __future__ import annotations
 PREFIX = "written_book_"
 
 # Limits (the editor enforces them; they are generous compared to a sign).
-PAGE_LINES = 10          # wrapped text lines that fit on one page
-MAX_PAGES = 50
+PAGE_LINES = 12          # wrapped text lines that fit on one page
+MAX_PAGES = 2000         # effectively unlimited
 MAX_TITLE = 16
 DEFAULT_AUTHOR = "Adventurer"
 
@@ -77,8 +77,6 @@ def display_name(name: str) -> str:
 
 
 def use_hint(name: str) -> str:
-    if is_signed(name):
-        return "RMB: Read"
     return "RMB: Read  |  RMB on a lectern: Write"
 
 
@@ -107,9 +105,9 @@ def create(pages, signed: bool = False, title: str = "", author: str = DEFAULT_A
 
 def update(name: str, pages, signed: bool | None = None, title: str | None = None,
            author: str | None = None) -> bool:
-    """Rewrite an existing book. A signed book can never be changed again."""
+    """Rewrite an existing book (signed or not). `signed=True` (re)titles it."""
     b = get(name)
-    if b is None or b.get("signed"):
+    if b is None:
         return False
     b["pages"] = clean_pages(pages)
     if signed:

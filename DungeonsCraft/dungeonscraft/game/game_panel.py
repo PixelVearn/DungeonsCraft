@@ -5397,16 +5397,13 @@ class GamePanel(NetherfallMixin):
             self._place_block(name)
 
     def _interact_lectern(self, tile) -> bool:
-        """RMB on a lectern. With a plain Book or an UNSIGNED written book in hand this opens
-        the writing screen; with a SIGNED book it just opens it for reading. Returns False when
+        """RMB on a lectern. With a plain Book or ANY written book (signed or not) in hand this
+        opens the writing screen, so a book can be added to whenever you like. Returns False when
         the held item has nothing to do with books, so the click falls through to the normal
         held-item handling exactly as before."""
         name = self._held_item_name()
-        if name == "book" or (books.is_book(name) and not books.is_signed(name)):
+        if name == "book" or books.is_book(name):
             self.book_ui.open_edit(name)
-            return True
-        if books.is_book(name):
-            self.book_ui.open_read(name)
             return True
         return False
 
