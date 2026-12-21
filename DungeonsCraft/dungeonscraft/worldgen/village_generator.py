@@ -522,6 +522,7 @@ def person_name(race: str, rng: SeededRNG, used: set) -> str:
 # ── Human homes: a table, chairs and a rug (template space: door on the bottom wall) ─────────
 
 _RUG_COLORS = ("red", "blue", "green", "brown", "purple")
+_ELF_RUG_COLORS = ("green", "brown")          # elves furnish their houses too, in forest colours
 
 
 def _interior_pockets(tiles: dict) -> int:
@@ -693,8 +694,8 @@ def stamp_village(rng: SeededRNG, rows: list[str], objects: dict, cx: int, cy: i
         door_dx = brng.choice([w // 2 - 1, w // 2]) if kind != "farm" else 3
         door_dx = max(2, min(w - 3, door_dx)) if kind != "farm" else 3
         tiles, meta = _make_building(kind, door_dx)
-        if race == "human":
-            decorate_template(kind, w, tiles, drng.choice(_RUG_COLORS))
+        # Both races furnish their houses (rug, table, chairs): elves keep to forest colours.
+        decorate_template(kind, w, tiles, drng.choice(_RUG_COLORS if race == "human" else _ELF_RUG_COLORS))
         if side == "S":
             tiles, meta = _flip(tiles, meta, h)
         placed.append({"kind": kind, "slot": slot, "side": side, "x": bx, "y": by,
