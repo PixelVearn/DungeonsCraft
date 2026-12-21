@@ -22,7 +22,8 @@ Layout (chunk-local coordinates, interior tiles 1..38 x 1..28)
 Eight building slots surround a central plaza (campfire + four torches) and a
 village sign. A village always has a forge (smith), a wheat farm (farmer), a
 barracks (guard posts) and at least one home; the remaining slots are drawn from
-workshop / alchemist hut / mine house / more homes. Every resident owns a bed
+workshop / alchemist hut / mine house / more homes, and most villages turn one spare home into a
+LIBRARY (the librarian's house: bookshelves and the lectern he works at). Every resident owns a bed
 and (specialists) a job-site block, which the game uses for their daily
 schedule and for restocking their trades.
 
@@ -71,13 +72,19 @@ _SLOTS = {
 _SIZES = {
     "home": (7, 7), "home_l": (8, 7), "forge": (7, 7), "workshop": (7, 7),
     "alchemist": (7, 7), "minehouse": (7, 7), "barracks": (8, 7), "farm": (7, 6),
+    "library": (7, 7),
 }
 
 # job-site block each profession works at, and where the farmer/others stand
 _KIND_PROFESSION = {
     "forge": "smith", "workshop": "builder", "alchemist": "alchemist",
-    "minehouse": "prospector", "farm": "farmer",
+    "minehouse": "prospector", "farm": "farmer", "library": "librarian",
 }
+
+# Chance that a village (or elf village) turns one of its SPARE homes into a library.  The lectern is
+# the librarian's job block and is furnished ONLY there now (plus, rarely, in a noble's mansion): it
+# used to stand in every house, which would have made every unemployed villager a librarian.
+LIBRARY_CHANCE = 0.75
 
 # Wood-wall object / door / bed / etc. -- see object_registry.py
 WALL, DOOR, BED, CHEST, LECTERN, TORCH = "Ww", "|", "Bd", "c", "Le", "L"
@@ -401,7 +408,6 @@ def _make_building(kind: str, door_dx: int):
         put(1, 1, BED); beds.append((1, 1))
         if kind == "home":
             put(last, 1, CHEST)
-            put(last, 2, LECTERN)
         elif kind == "forge":
             put(last, 1, "An")
             meta.update(jobsite=(last, 1), job_stand=(last, 2), jobsite_symbol="An")
@@ -418,16 +424,27 @@ def _make_building(kind: str, door_dx: int):
             put(last, 1, "Fu")
             meta.update(jobsite=(last, 1), job_stand=(last, 2), jobsite_symbol="Fu")
             put(2, 1, CHEST)
+    elif kind == "library":
+        # The librarian's house: his bed, a wall of bookshelves along the far wall, a few more
+        # shelves, a chest, and the LECTERN he works at (his job block) in the far corner.
+        # Rows: 1 far wall, 5 entry row (the door's tile stays free: the door is at x 2..4).
+        put(1, 1, BED); beds.append((1, 1))
+        for x in (2, 3, 4):
+            put(x, 1, "Bk")
+        put(last, 1, LECTERN)
+        meta.update(jobsite=(last, 1), job_stand=(last, 2), jobsite_symbol="Le")
+        put(1, 3, "Bk")
+        put(last, 3, "Bk")
+        put(last, 5, "Bk")
+        put(1, 5, CHEST)
     elif kind == "home_l":
         put(1, 1, BED); beds.append((1, 1))
         put(last, 1, BED); beds.append((last, 1))
         put(3, 1, CHEST)
-        put(4, 1, LECTERN)          # NOT on row 3: that row holds the entry tile
     elif kind == "barracks":
         put(1, 1, BED); beds.append((1, 1))
         put(2, 1, BED); beds.append((2, 1))
         put(last, 1, CHEST)
-        put(last, 3, LECTERN)
     meta["wall_torches"] = house_torch_spots(w, h)       # 4 torches, spread round the walls
     return t, meta
 
@@ -638,6 +655,12 @@ def stamp_village(rng: SeededRNG, rows: list[str], objects: dict, cx: int, cy: i
     fillers = ["workshop", "alchemist", "minehouse", "home", "home_l", "home"]
     brng.shuffle(fillers)
     kinds = (mandatory + fillers)[:n_buildings]
+    # A library: one SPARE home (never the mandatory one: the farmer needs its bed) becomes the
+    # librarian's house.  Its own RNG branch, so the village's other dice are untouched.
+    if rng.branch("library").random() < LIBRARY_CHANCE:
+        spare = [i for i in range(len(mandatory), len(kinds)) if kinds[i] in ("home", "home_l")]
+        if spare:
+            kinds[spare[0]] = "library"
 
     # Wide kinds need a wide slot: assign them first.
     def slot_w(name):
@@ -816,7 +839,7 @@ def stamp_village(rng: SeededRNG, rows: list[str], objects: dict, cx: int, cy: i
     #    can tidy them away in worlds generated before this change.
     legacy_titles = {"home": "Home of", "home_l": "Home of", "barracks": "Barracks",
                      "forge": "Smithy", "workshop": "Workshop",
-                     "alchemist": "Alchemist", "minehouse": "Mine House"}
+                     "alchemist": "Alchemist", "minehouse": "Mine House", "library": "Library"}
     for bi, b in enumerate(placed):
         specs = [s for s in owners.get(bi, []) if any(s is r for r in residents)]
         if not specs:

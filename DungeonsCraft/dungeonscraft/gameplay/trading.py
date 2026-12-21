@@ -105,6 +105,9 @@ PROFESSIONS: dict[str, Profession] = {
     #   builder     blocks and furniture; convenience crafts are sold CHEAP (near their material value)
     #   prospector  the miner: buys RAW ore, rock and obsidian, sells pickaxes, shovel, torches (from level 1: you
     #               need light before anything else) and rails
+    #   librarian   paper and books: buys sugar cane, paper, leather and plain books, sells paper, books,
+    #               bookshelves and lecterns (his own job block). Writing pages costs paper, so he is the
+    #               one to visit when a book runs out of pages.
     # Rules of thumb used for the prices: a smelted ingot is worth more than its raw ore; a tool is
     # worth a little more than its materials; a bulk offer is cheaper per item than a single one;
     # nothing is sold that has no use in the game (hoes) or that is strictly worse than another
@@ -205,6 +208,18 @@ PROFESSIONS: dict[str, Profession] = {
         _o((C, 3), ("iron_shovel", 1), 3, 6, 4),         # digs up floors (sand, grass...)
         _o(("obsidian", 2), (C, 3), 4, 6, 4),            # hard to make (water on lava, iron pickaxe)
         _o((C, 7), ("rail", 16), 4, 8, 5),
+    )),
+    "librarian": Profession("librarian", "Librarian", "Le", "book", (
+        _o(("sugar_cane", 6), (C, 1), 12, 2, 1),         # the raw material of paper
+        _o((C, 1), ("paper", 6), 10, 2, 1),              # pages for your books
+        _o(("paper", 8), (C, 1), 12, 3, 2),              # buys back below what he sells it for: no loop
+        _o(("leather", 3), (C, 1), 10, 3, 2),            # book covers
+        _o((C, 2), ("book", 1), 6, 4, 2),                # 3 paper + 1 leather, bound for you
+        _o((C, 1), ("lectern", 1), 4, 6, 3),             # his own job block
+        _o((C, 3), ("bookshelf", 1), 4, 5, 3),
+        _o(("book", 2), (C, 3), 8, 5, 3),                # 1.5 coins a book < the 2 he sells one for
+        _o((C, 5), ("bookshelf", 2), 3, 8, 4),
+        _o((C, 9), ("paper", 64), 4, 12, 5),             # 0.14 a sheet: cheaper in bulk, dearer than he buys
     )),
     # No trades: a guard keeps the peace, a commoner just lives here.
     "guard": Profession("guard", "Guard", None, "iron_sword", ()),

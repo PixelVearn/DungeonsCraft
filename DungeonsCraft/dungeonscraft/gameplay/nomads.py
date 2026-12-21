@@ -47,6 +47,7 @@ JOBSITE_BY_PROFESSION: dict[str, tuple[str, str]] = {
     "builder":    ("Tc", "crafting table"),
     "alchemist":  ("Ck", "cauldron"),
     "prospector": ("Fu", "furnace"),
+    "librarian":  ("Le", "lectern"),
 }
 
 ITEM_NAMES = {LEAD: "Lead"}

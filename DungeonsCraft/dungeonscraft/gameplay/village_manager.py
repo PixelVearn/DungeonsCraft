@@ -69,6 +69,8 @@ LINES = {
                   "Do not drink the green one."],
     "prospector": ["Struck iron yesterday!", "The ore is calling.", "Torches! Mind the dark down there.",
                    "Got coal? I'll pay."],
+    "librarian": ["Shh... quiet, please.", "Paper and books, fresh stock!", "Write your own book at my lectern.",
+                  "Every great tale starts with a blank page."],
     "guard": ["Stay out of trouble.", "All quiet.", "Welcome to {village}.", "Eyes open out there."],
     "commoner": ["Lovely weather.", "Have you met the smith?", "Strange sounds from the caves lately...",
                  "Welcome, traveler!", "{village} is a good place to live.",

@@ -53,6 +53,7 @@ CITY_CHANCE = 0.035           # chance a chunk is a city CENTRE candidate (needs
 CITY_SPACING = 6              # no two city centres within this many chunks (Chebyshev)
 CITY_MIN_RING = 3             # centre at least 3 chunks from the spawn chunk (footprint stays clear of it)
 
+MANSION_LECTERN_CHANCE = 0.4  # share of noble mansions that keep a (decorative) lectern beside their library wall
 HOME_OCCUPIED = 0.6           # share of plain homes that start lived in (keeps a city's population sane)
 STONE_WALL = "Ws"             # city + castle walls (iron pickaxe)
 BWALL = "Wm"                  # smooth stone: plaza pillars and lamp posts only
@@ -181,8 +182,10 @@ vg._SIZES.setdefault("mansion", (12, 7))
 _SIZES = vg._SIZES
 _ROLE_KINDS = {
     "residential": ["home_l", "home_l", "home", "home", "home", "elder_home", "elder_home", "home"],
-    "craft": ["forge", "workshop", "alchemist", "minehouse", "home", "home", "elder_home", "home_l"],
-    "market": ["workshop", "alchemist", "forge", "home_l", "home", "home", "elder_home", "home"],
+    # "library" = the librarian's house (bookshelves + the lectern he works at): one in the craft quarter
+    # and one in the market, so a city always has two librarians.
+    "craft": ["forge", "workshop", "alchemist", "minehouse", "home", "library", "elder_home", "home_l"],
+    "market": ["workshop", "alchemist", "forge", "home_l", "home", "library", "elder_home", "home"],
     "farm": ["farm", "farm", "home_l", "home", "home", "elder_home", "home", "home"],
     "military": ["barracks", "barracks", "forge", "home_l", "home", "elder_home", "home", "home"],
 }
@@ -195,9 +198,10 @@ def _base_kind(kind: str) -> str:
     return "home" if kind == "elder_home" else kind
 
 
-def _make_mansion(door_dx: int):
+def _make_mansion(door_dx: int, lectern: bool = False):
     """A noble's mansion, 12 x 7, door on the BOTTOM wall: a library wall, two beds in the far
-    corners and a long cloth-covered dining table (4 tables in a row, chairs both sides) on a rug."""
+    corners and a long cloth-covered dining table (4 tables in a row, chairs both sides) on a rug.
+    `lectern`: some mansions also keep a lectern beside the library wall (a noble's reading desk)."""
     w, h = _SIZES["mansion"]
     t = {}
     for dx in range(w):
@@ -213,6 +217,8 @@ def _make_mansion(door_dx: int):
     t[(w - 3, 1)] = ("N", CHEST)
     for x in range(4, 8):                                    # the library
         t[(x, 1)] = ("N", "Bk")
+    if lectern:
+        t[(3, 1)] = ("N", vg.LECTERN)                        # between the chest and the first shelf
     rug = fu.carpet_char("purple", "N")
     for x in range(3, 9):
         for y in range(2, 5):
@@ -447,6 +453,7 @@ def _stamp_regular_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInf
 
     brng = rng.branch("buildings")
     drng = rng.branch("decor")
+    lrng = rng.branch("mansion_lectern")        # its own dice: the layout of everything else is untouched
     placed: list[dict] = []
     if role == "noble":
         slots = _clamp_slots(_NOBLE_SLOTS, edges)
@@ -470,8 +477,10 @@ def _stamp_regular_district(rng: SeededRNG, rows, objects, cx, cy, info: CityInf
         else:
             door_dx = brng.choice([w // 2 - 1, w // 2])
             door_dx = max(2, min(w - 3, door_dx))
-        tiles, meta = _make_mansion(door_dx) if bkind == "mansion" else _make_building(bkind, door_dx)
-        if bkind != "mansion":
+        if bkind == "mansion":
+            tiles, meta = _make_mansion(door_dx, lectern=lrng.random() < MANSION_LECTERN_CHANCE)
+        else:
+            tiles, meta = _make_building(bkind, door_dx)
             decorate_template(bkind, w, tiles, drng.choice(vg._RUG_COLORS))
         if bkind == "barracks":                  # houses stay wood; mansions are built stone already
             tiles = _restyle(tiles, wall=STONE_WALL)

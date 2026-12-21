@@ -29,7 +29,8 @@ from dungeonscraft.entities.villager import Villager
 
 # profession -> art folder suffix  (assets/npc/human_<suffix>)
 _ART = {"smith": "blacksmith", "commoner": "commoner", "farmer": "farmer", "builder": "builder",
-        "alchemist": "alchemist", "prospector": "prospector", "guard": "guard", "child": "child",
+        "alchemist": "alchemist", "prospector": "prospector", "librarian": "librarian", "guard": "guard",
+        "child": "child",
         "elder": "elder", "noble": "noble", "king": "king", "queen": "queen"}
 _FIXED_GENDER = {"king": False, "queen": True}      # these two have no "_f" / plain twin
 

@@ -15,7 +15,7 @@
     "inventory": 101,
     "use_potion": 102,
     "pause": 112,
-    "drop_item": 103,
+    "drop_item": 97,
     "village_standing": 118,
     "dismount": 1073742048
   },

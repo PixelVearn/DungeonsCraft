@@ -29,6 +29,7 @@ PALETTES: dict[str, dict[str, tuple[int, int, int]]] = {
     "builder":    {"main": (160, 92, 42),  "light": (204, 128, 64),  "dark": (90, 48, 22),  "mid": (180, 108, 52)},
     "alchemist":  {"main": (56, 88, 164),  "light": (92, 128, 208),  "dark": (30, 46, 98),  "mid": (72, 108, 186)},
     "prospector": {"main": (150, 56, 46),  "light": (198, 86, 66),   "dark": (86, 30, 26),  "mid": (174, 70, 56)},
+    "librarian":  {"main": (140, 48, 104), "light": (186, 84, 144),  "dark": (80, 24, 62),  "mid": (162, 64, 122)},
     # Guards wear iron armour: a bright polished-steel cloak (the smith's is a darker slate).
     # NOTE: only used when GUARD_USES_ORIGINAL_SKIN (below) is False.
     "guard":      {"main": (138, 150, 170), "light": (196, 206, 222), "dark": (78, 86, 102),  "mid": (166, 178, 196)},
