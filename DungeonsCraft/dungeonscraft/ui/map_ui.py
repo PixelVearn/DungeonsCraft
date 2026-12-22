@@ -1,17 +1,16 @@
 """
 map_ui.py  --  the explorer-map screen (RMB with a map in hand).
 
-A parchment with a chart of the area: one coloured square per chunk (grass, desert, sea, coast), the
-villages and cities, a red X on the target, and a blinking dot for YOU -- so you can walk until the
-dot sits on the X.  When you are further away than the chart reaches, an arrow at its edge points
-the way.  Underneath: how far and which direction, and what to do there.
+A plain parchment that shows only two things: the target (X for treasure, castle for a stronghold)
+and you.  The target is in the middle; when you are too far to fit, your marker waits on the edge
+on your side.  No terrain, villages or cities.
 
-Same lifecycle as ui/book_ui.py: `open`, `reset()`, `handle_event()` (returns True when it ate the
-event), `draw()`.  Any click, Esc, E or Enter puts the map away.
+Same lifecycle as ui/book_ui.py: `open`, `reset()`, `handle_event()`, `draw()`.
 """
 from __future__ import annotations
 
 import math
+import random
 
 import pygame
 
@@ -19,28 +18,26 @@ from dungeonscraft.gameplay import maps
 
 IW, IH = maps.IW, maps.IH
 
-_PARCHMENT = (228, 208, 160)
-_PARCHMENT_DARK = (198, 170, 112)
-_INK = (74, 48, 26)
-_RED = (196, 38, 34)
+_INK = (58, 36, 22)
+_RED = (172, 30, 28)
+_PAPER = (196, 164, 108)          # same tan as the map item icons
+_GRID = 64                        # the parchment is drawn 64x64 and scaled up, for crisp pixels
+_SPAN = 220                       # world tiles from one side of the map to the other
+_FADE_MS = 180
 
-# chart size in chunks: always at least this much around the target, never more than this
-_MIN_CHUNKS = (7, 5)
-_MAX_CHUNKS = (19, 11)
-
-
-def _biome_color(biome: str) -> tuple[int, int, int]:
-    if biome.startswith("sea"):
-        return (86, 134, 184)
-    if biome == "desert":
-        return (222, 200, 136)
-    if biome.startswith("coast"):
-        return (146, 182, 120)
-    return (122, 168, 92)
+_CASTLE = ("#.##.#", "######", "######", "##..##", "##..##")
 
 
-def _shade(c, d):
-    return tuple(max(0, min(255, v + d)) for v in c)
+def _parchment() -> pygame.Surface:
+    rng = random.Random(7)
+    surf = pygame.Surface((_GRID, _GRID))
+    for y in range(_GRID):
+        for x in range(_GRID):
+            edge = min(x, y, _GRID - 1 - x, _GRID - 1 - y)
+            d = rng.choice((-4, 0, 0, 0, 4)) - max(0, 7 - edge) * 7
+            surf.set_at((x, y), tuple(max(0, v + d) for v in _PAPER))
+    pygame.draw.rect(surf, _INK, surf.get_rect(), 1)
+    return surf
 
 
 class MapUI:
@@ -51,8 +48,8 @@ class MapUI:
     def reset(self) -> None:
         self.open = False
         self.name: str | None = None
-        self._terrain: pygame.Surface | None = None
-        self._terrain_key = None
+        self._paper: pygame.Surface | None = None
+        self._opened_at = 0
 
     # ── opening / closing ─────────────────────────────────────────────────────
 
@@ -62,7 +59,7 @@ class MapUI:
         gp = self.gp
         self.name = name
         self.open = True
-        self._terrain = None
+        self._opened_at = pygame.time.get_ticks()
         # one modal at a time, like the book screen
         gp._close_inventory()
         gp.chest_open = False
@@ -77,7 +74,6 @@ class MapUI:
     def close(self) -> None:
         self.open = False
         self.name = None
-        self._terrain = None
 
     # ── input ─────────────────────────────────────────────────────────────────
 
@@ -95,60 +91,14 @@ class MapUI:
             return True
         return False
 
-    # ── chart geometry ────────────────────────────────────────────────────────
+    # ── drawing ───────────────────────────────────────────────────────────────
 
     def _player_tile(self):
         try:
             _fx, _fy, wx, wy = self.gp._player_world_tile()
-            return int(wx), int(wy)
+            return float(wx), float(wy)
         except Exception:
             return None
-
-    def _bounds(self, m, player):
-        """Chunk rectangle (cx0, cx1, cy0, cy1) the chart shows."""
-        half_w, half_h = _MIN_CHUNKS[0] // 2, _MIN_CHUNKS[1] // 2
-        cx0, cx1 = m["cx"] - half_w, m["cx"] + half_w
-        cy0, cy1 = m["cy"] - half_h, m["cy"] + half_h
-        if player is not None:
-            pcx, pcy = player[0] // IW, player[1] // IH
-            nx0, nx1 = min(cx0, pcx - 1), max(cx1, pcx + 1)
-            ny0, ny1 = min(cy0, pcy - 1), max(cy1, pcy + 1)
-            if nx1 - nx0 + 1 <= _MAX_CHUNKS[0] and ny1 - ny0 + 1 <= _MAX_CHUNKS[1]:
-                cx0, cx1, cy0, cy1 = nx0, nx1, ny0, ny1        # you are on the chart too
-        return cx0, cx1, cy0, cy1
-
-    def _build_terrain(self, bounds, cell: int) -> pygame.Surface:
-        ws = self.gp.world_state
-        cx0, cx1, cy0, cy1 = bounds
-        surf = pygame.Surface(((cx1 - cx0 + 1) * cell, (cy1 - cy0 + 1) * cell))
-        for cy in range(cy0, cy1 + 1):
-            for cx in range(cx0, cx1 + 1):
-                base = _biome_color(ws.get_chunk_biome(cx, cy))
-                col = _shade(base, 7 if (cx + cy) % 2 else -7)
-                r = pygame.Rect((cx - cx0) * cell, (cy - cy0) * cell, cell, cell)
-                surf.fill(col, r)
-        # chunk grid, faint
-        for i in range(cx1 - cx0 + 2):
-            pygame.draw.line(surf, _shade(_PARCHMENT_DARK, -40), (i * cell, 0), (i * cell, surf.get_height()), 1)
-        for j in range(cy1 - cy0 + 2):
-            pygame.draw.line(surf, _shade(_PARCHMENT_DARK, -40),
-                             (0, j * cell), (surf.get_width(), j * cell), 1)
-        # villages and cities
-        for cy in range(cy0, cy1 + 1):
-            for cx in range(cx0, cx1 + 1):
-                x, y = (cx - cx0) * cell + cell // 2, (cy - cy0) * cell + cell // 2
-                if ws.city_planner.center_of(cx, cy) is not None:
-                    pygame.draw.rect(surf, _INK, (x - 5, y - 4, 11, 9))
-                    pygame.draw.rect(surf, (210, 190, 150), (x - 4, y - 3, 9, 7))
-                    pygame.draw.rect(surf, _INK, (x - 5, y - 7, 3, 3))
-                    pygame.draw.rect(surf, _INK, (x + 3, y - 7, 3, 3))
-                elif ws.village_planner.is_village_chunk(cx, cy):
-                    pygame.draw.polygon(surf, _INK, [(x - 5, y), (x, y - 5), (x + 5, y)])
-                    pygame.draw.rect(surf, _INK, (x - 4, y, 9, 5))
-                    pygame.draw.rect(surf, (210, 190, 150), (x - 3, y + 1, 7, 3))
-        return surf
-
-    # ── drawing ───────────────────────────────────────────────────────────────
 
     def draw(self, screen: pygame.Surface, sw: int, sh: int) -> None:
         m = maps.get(self.name) if self.name else None
@@ -156,111 +106,72 @@ class MapUI:
             self.close()
             return
         ui = self.gp.ui
+        now = pygame.time.get_ticks()
+        t = min(1.0, (now - self._opened_at) / _FADE_MS)
+        ease = 1 - (1 - t) ** 3
+
         shade = pygame.Surface((sw, sh), pygame.SRCALPHA)
-        shade.fill((0, 0, 0, 150))
+        shade.fill((0, 0, 0, int(150 * ease)))
         screen.blit(shade, (0, 0))
 
-        pw, ph = min(sw - 40, max(780, int(sw * 0.58))), min(sh - 40, max(560, int(sh * 0.68)))
-        panel = pygame.Rect((sw - pw) // 2, (sh - ph) // 2, pw, ph)
-        pygame.draw.rect(screen, _PARCHMENT_DARK, panel.inflate(10, 10), border_radius=10)
-        pygame.draw.rect(screen, _PARCHMENT, panel, border_radius=8)
-        pygame.draw.rect(screen, _INK, panel, width=2, border_radius=8)
+        unit = max(4, min(sw - 40, sh - 110) * 8 // (10 * _GRID))   # screen pixels per map pixel
+        size = unit * _GRID
+        rect = pygame.Rect((sw - size) // 2, (sh - size) // 2 + int((1 - ease) * 40), size, size)
+        if self._paper is None or self._paper.get_width() != size:
+            self._paper = pygame.transform.scale(_parchment(), (size, size))
+        screen.blit(self._paper, rect)
 
-        title = maps.display_name(self.name)
-        t = ui.font_big.render(title, True, _INK)
-        screen.blit(t, (panel.centerx - t.get_width() // 2, panel.y + 10))
+        def block(x, y, w, h, color):
+            pygame.draw.rect(screen, color, (round(x), round(y), w, h))
 
-        foot_h = 78
-        chart = pygame.Rect(panel.x + 18, panel.y + 16 + t.get_height(), pw - 36,
-                            ph - 16 - t.get_height() - foot_h - 10)
+        # the target, always in the middle
+        cx, cy = rect.center
+        if m["kind"] == maps.KIND_TREASURE:
+            color = (44, 110, 48) if m.get("found") else _RED
+            for i in range(-3, 4):
+                for j in (i, -i):
+                    block(cx + (i - 0.5) * unit, cy + (j - 0.5) * unit, unit, unit, color)
+        else:
+            for row, line in enumerate(_CASTLE):
+                for col, ch in enumerate(line):
+                    if ch == "#":
+                        block(cx + (col - 3) * unit, cy + (row - 2.5) * unit, unit, unit, _INK)
+
+        # you: kept inside the border, on the side you really are
         player = self._player_tile()
-        bounds = self._bounds(m, player)
-        cx0, cx1, cy0, cy1 = bounds
-        ncx, ncy = cx1 - cx0 + 1, cy1 - cy0 + 1
-        cell = max(6, min(chart.w // ncx, chart.h // ncy))
-        ox = chart.x + (chart.w - ncx * cell) // 2
-        oy = chart.y + (chart.h - ncy * cell) // 2
-        key = (bounds, cell)
-        if self._terrain is None or self._terrain_key != key:
-            self._terrain = self._build_terrain(bounds, cell)
-            self._terrain_key = key
-        screen.blit(self._terrain, (ox, oy))
-        frame = pygame.Rect(ox, oy, ncx * cell, ncy * cell)
-        pygame.draw.rect(screen, _INK, frame.inflate(4, 4), width=3)
-
-        def to_px(wx: float, wy: float):
-            return (ox + (wx + 0.5 - cx0 * IW) / IW * cell,
-                    oy + (wy + 0.5 - cy0 * IH) / IH * cell)
-
-        # the X
-        tx, ty = to_px(m["wx"], m["wy"])
-        if m.get("found"):
-            pygame.draw.circle(screen, (40, 120, 50), (int(tx), int(ty)), 9, 3)
-        else:
-            arm = 8
-            pulse = 1 + int(1.5 * (0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 260.0)))
-            for off in (-1, 0, 1):
-                pygame.draw.line(screen, _RED, (tx - arm, ty - arm + off), (tx + arm, ty + arm + off), 3)
-                pygame.draw.line(screen, _RED, (tx - arm, ty + arm + off), (tx + arm, ty - arm + off), 3)
-            pygame.draw.circle(screen, _RED, (int(tx), int(ty)), arm + 4 + pulse, 1)
-
-        # you
         if player is not None:
-            px_, py_ = to_px(player[0], player[1])
-            if frame.collidepoint(px_, py_):
-                if (pygame.time.get_ticks() // 350) % 2 == 0:
-                    pygame.draw.circle(screen, (255, 255, 255), (int(px_), int(py_)), 6)
-                    pygame.draw.circle(screen, (30, 90, 220), (int(px_), int(py_)), 4)
-            else:                                           # off the chart: an arrow at the edge, towards the X
-                ang = math.atan2(ty - py_, tx - px_)
-                cxm, cym = frame.center
-                # the arrow sits on the chart's edge on YOUR side and points in, towards the X
-                dirx, diry = -math.cos(ang), -math.sin(ang)
-                k = min((frame.w / 2 - 14) / max(abs(dirx), 1e-6), (frame.h / 2 - 14) / max(abs(diry), 1e-6))
-                ax, ay = cxm + dirx * k, cym + diry * k
-                tip = (ax - dirx * 10, ay - diry * 10)
-                left = (ax + (diry) * 7, ay - (dirx) * 7)
-                right = (ax - (diry) * 7, ay + (dirx) * 7)
-                pygame.draw.polygon(screen, (30, 90, 220), [tip, left, right])
-                pygame.draw.polygon(screen, (255, 255, 255), [tip, left, right], 1)
+            scale = size / _SPAN
+            dx, dy = (player[0] - m["wx"]) * scale, (player[1] - m["wy"]) * scale
+            limit = size / 2 - 5 * unit
+            far = max(abs(dx), abs(dy)) / limit
+            if far > 1:
+                dx, dy = dx / far, dy / far
+            r = unit * (1.6 if far > 1 else 2.2) + unit * 0.3 * math.sin(now / 300.0)
+            pos = (round(cx + dx), round(cy + dy))
+            pygame.draw.circle(screen, _INK, pos, round(r + unit * 0.7))
+            pygame.draw.circle(screen, (255, 255, 255), pos, round(r))
 
-        # compass
-        cr = (frame.right - 26, frame.y + 28)
-        pygame.draw.circle(screen, _PARCHMENT, cr, 18)
-        pygame.draw.circle(screen, _INK, cr, 18, 2)
-        pygame.draw.polygon(screen, _RED, [(cr[0], cr[1] - 14), (cr[0] - 5, cr[1] + 2), (cr[0] + 5, cr[1] + 2)])
-        pygame.draw.polygon(screen, _INK, [(cr[0], cr[1] + 14), (cr[0] - 5, cr[1] - 2), (cr[0] + 5, cr[1] - 2)])
-        n = ui.font_small.render("N", True, _INK)
-        screen.blit(n, (cr[0] - n.get_width() // 2, cr[1] - 33))
+        n = ui.font_big.render("N", True, _INK)
+        screen.blit(n, (rect.centerx - n.get_width() // 2, rect.y + 2 * unit))
 
-        # text underneath
-        lines = self._lines(m, player)
-        y = panel.bottom - foot_h
-        for text, color in lines:
-            img = ui.font.render(text, True, color)
-            screen.blit(img, (panel.centerx - img.get_width() // 2, y))
-            y += img.get_height() + 3
+        title = ui.font_big.render(maps.display_name(self.name), True, (240, 224, 186))
+        screen.blit(title, (rect.centerx - title.get_width() // 2, rect.y - title.get_height() - 8))
+        line = ui.font.render(self._line(m, player), True, (240, 224, 186))
+        screen.blit(line, (rect.centerx - line.get_width() // 2, rect.bottom + 10))
 
-    def _lines(self, m, player):
-        kind = m["kind"]
-        out = []
-        if player is not None:
-            dx, dy = m["wx"] - player[0], m["wy"] - player[1]
-            if abs(dx) <= 2 and abs(dy) <= 2:
-                out.append(("You are standing right on the X.", (150, 30, 30)))
-            else:
-                parts = []
-                if abs(dx) > 2:
-                    parts.append(f"{abs(dx)} tiles {'east' if dx > 0 else 'west'}")
-                if abs(dy) > 2:
-                    parts.append(f"{abs(dy)} tiles {'south' if dy > 0 else 'north'}")
-                out.append(("The X is " + " and ".join(parts) + ".", _INK))
-        if kind == maps.KIND_TREASURE:
-            if m.get("found"):
-                out.append(("You dug up this treasure already.", (40, 110, 50)))
-            else:
-                out.append(("Something is buried under the X. Dig the grass, then the dirt.", _INK))
+    def _line(self, m, player) -> str:
+        if player is None:
+            return ""
+        dx, dy = m["wx"] - player[0], m["wy"] - player[1]
+        dist = round(math.hypot(dx, dy))
+        if dist <= 2:
+            return "You are here."
+        ns = "south" if dy > 0 else "north"
+        ew = "east" if dx > 0 else "west"
+        if abs(dx) > 2 * abs(dy):
+            way = ew
+        elif abs(dy) > 2 * abs(dx):
+            way = ns
         else:
-            out.append(("A stronghold lies deep beneath the X: find stairs down.", _INK))
-        out.append(("Click or press Esc to put the map away.", (120, 96, 64)))
-        return out
+            way = f"{ns}-{ew}"
+        return f"{dist} tiles {way}"
