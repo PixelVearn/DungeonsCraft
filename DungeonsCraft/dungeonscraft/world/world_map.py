@@ -385,6 +385,7 @@ class WorldMap:
     def _invalidate_wall_cache(self):
         self._wall_sprite_cache = {}
         self._wall_surf_cache = {}
+        self._shore_wall_style_cache = {}
         # Anything that changes which sprite a tile gets also makes the cached
         # tile layer stale (it is repainted on the next draw).
         self._layer_gen = getattr(self, "_layer_gen", 0) + 1
@@ -500,6 +501,64 @@ class WorldMap:
                 return shore.tile(liquid_variant(ch, sides), styles)
         return tileset.image_for(ch)
 
+    def _shore_style_for_wall(self, tx: int, ty: int):
+        """Ground style to paint in a shore band next to a rock/wall tile (#).
+
+        Generated rocks overwrite the ground tile, so they have no ground style
+        of their own.  Infer the ground they stand on from the terrain around
+        their connected rock blob — preferring ground that itself touches a
+        liquid (the sand of a beach, the grass around a lake) — so a rock on
+        the shore does not leave the water next to it with no shore band."""
+        key = (tx, ty)
+        cache = getattr(self, "_shore_wall_style_cache", None)
+        if cache is None:
+            cache = self._shore_wall_style_cache = {}
+        if key in cache:
+            return cache[key]
+        rows, w, h = self.rows, self.w, self.h
+        if not (0 <= tx < w and 0 <= ty < h) or rows[ty][tx] != "#" \
+                or tx in (0, w - 1) or ty in (0, h - 1):
+            cache[key] = None
+            return None
+
+        seen = {key}
+        queue = [key]
+        qi = 0
+        ground_seen: set[tuple[int, int]] = set()
+        preferred: dict[str, int] = {}
+        fallback = None
+        while qi < len(queue) and len(seen) <= 64:
+            cx, cy = queue[qi]
+            qi += 1
+            for dx, dy in _SHORE_OFFSETS:
+                nx, ny = cx + dx, cy + dy
+                if not (0 <= nx < w and 0 <= ny < h):
+                    continue
+                ch = self.eff_char(nx, ny)
+                if ch == "#":
+                    if (nx, ny) in seen or nx in (0, w - 1) or ny in (0, h - 1):
+                        continue
+                    seen.add((nx, ny))
+                    queue.append((nx, ny))
+                    continue
+                if (nx, ny) in ground_seen:
+                    continue
+                ground_seen.add((nx, ny))
+                style = style_of(ch)
+                if style is None:
+                    continue
+                if fallback is None:
+                    fallback = style
+                touches_liquid = any(
+                    0 <= nx + sx < w and 0 <= ny + sy < h
+                    and self.eff_char(nx + sx, ny + sy) in LIQUID_CHARS
+                    for sx, sy in _SHORE_OFFSETS[:4])
+                if touches_liquid:
+                    preferred[style] = preferred.get(style, 0) + 1
+        result = (max(preferred, key=preferred.get) if preferred else fallback)
+        cache[key] = result
+        return result
+
     def shore_styles(self, tx: int, ty: int) -> list:
         """Ground style (grass / dirt / ... or None) of the 8 neighbours of a
         liquid cell, in the order N, E, S, W, NE, SE, SW, NW.  Together with
@@ -514,7 +573,11 @@ class WorldMap:
             # The outermost ring of a stitched viewport is filler, not
             # real ground — never draw a shore against it.
             if 0 < nx < w - 1 and 0 < ny < h - 1:
-                styles.append(style_of(self.eff_char(nx, ny)))
+                ch = self.eff_char(nx, ny)
+                style = style_of(ch)
+                if style is None and ch == "#":
+                    style = self._shore_style_for_wall(nx, ny)
+                styles.append(style)
             else:
                 styles.append(None)
         # A corner nub only exists to join the shore bands of two neighbouring liquid cells.
