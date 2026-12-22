@@ -46,6 +46,8 @@ from dungeonscraft.rendering.tileset import TileSet
 from dungeonscraft.ui.ui import UI, CRAFT_TABLE_SIZE, CRAFT_ANVIL_SIZE, ITEM_NAMES, CHEST_ROWS, CHEST_COLS
 from dungeonscraft.ui.book_ui import BookUI              # open-book screen (write at a lectern, read anywhere)
 from dungeonscraft.gameplay import books                 # written-book registry
+from dungeonscraft.gameplay import maps                  # explorer maps + buried treasure
+from dungeonscraft.ui.map_ui import MapUI                # the unrolled-map screen
 from dungeonscraft.world.world_map import WorldMap
 from dungeonscraft.world import doors as door_symbols
 from dungeonscraft.world.world_state import (WorldState, CHUNK_W, CHUNK_H,
@@ -503,6 +505,8 @@ class GamePanel(NetherfallMixin):
 
         # Books: write at a lectern, read anywhere (see ui/book_ui.py, gameplay/books.py).
         self.book_ui = BookUI(self)
+        # Explorer maps (the librarian sells them): RMB unrolls one (see ui/map_ui.py, gameplay/maps.py).
+        self.map_ui = MapUI(self)
 
         # ── Recipe book (Minecraft-style unlock-by-possession) ─────────
         # Which recipes (by output item name) the player has unlocked
@@ -1467,6 +1471,8 @@ class GamePanel(NetherfallMixin):
         self._sign_edit_active_line = 0
         self.book_ui.reset()
         books.clear()              # written books belong to the world / save
+        self.map_ui.reset()
+        maps.clear()               # explorer maps + still-buried chests belong to the world / save too
         self._craft_grid_table = [None] * 9
         self._craft_grid_anvil = [None] * 9
         self._anvil_grid_uses = [None] * 9
@@ -3851,6 +3857,8 @@ class GamePanel(NetherfallMixin):
                     item_name, item_count = BREAK_DROPS[kind]
                     self._spawn_item_drop(item_name, item_count, cx, cy)
                 self.particles.spawn_burst(cx, cy, kind, count=8)
+                if new_floor == "H":
+                    self._maybe_reveal_treasure(tx, ty)      # a buried chest lies under this dirt?
                 self.world.rebuild_blocked()
                 return
             is_wall = kind.startswith("wall_") or is_ore_kind(kind)
@@ -5387,8 +5395,33 @@ class GamePanel(NetherfallMixin):
             self._till_with_shovel()
         elif books.is_book(name):
             self.book_ui.open_read(name)      # RMB with a written book in hand: read it, no lectern needed
+        elif maps.is_map(name):
+            self.map_ui.open_map(name)        # RMB with an explorer map in hand: unroll it
         elif name in self.PLACEABLE_ITEMS:
             self._place_block(name)
+
+    # ── Explorer maps + buried treasure (gameplay/maps.py, ui/map_ui.py) ──────────────
+
+    def issue_explorer_map(self, template: str) -> str | None:
+        """A librarian sold a map: pick a real target around the player and return the unique item
+        name ("explorer_map_<id>"), or None when nothing worth mapping was found (nothing is paid)."""
+        _fx, _fy, wx, wy = self._player_world_tile()
+        return maps.issue(self.world_state, template, int(wx), int(wy))
+
+    def _maybe_reveal_treasure(self, tx: int, ty: int) -> None:
+        """The dirt at LOCAL tile (tx, ty) was just dug into a hole.  If a Treasure Map buried a chest
+        here, it is down in the hole now: a chest appears (its loot table is "treasure")."""
+        if self.current_depth != DEPTH_OVERWORLD:
+            return
+        ccx, ccy, lx, ly = self._composite_to_chunk_local(tx, ty)
+        if maps.unbury(ccx, ccy, lx, ly) is None:
+            return
+        self.world.objects[(tx, ty)] = maps.BURIED_LOOT
+        ts = self.tile_size
+        cx, cy = tx * ts + ts // 2, ty * ts + ts // 2
+        self.particles.spawn_burst(cx, cy, "floor_dirt", count=14)
+        self.sound.play_treasure()
+        self.villages._push_toast("You dug up buried treasure!", (255, 226, 140), key="treasure")
 
     def _interact_lectern(self, tile) -> bool:
         """RMB on a lectern. With a plain Book or ANY written book (signed or not) in hand this
@@ -7217,7 +7250,7 @@ class GamePanel(NetherfallMixin):
     # ── Chest inventory ───────────────────────────────────────────────────────
 
     # Which loot table each closed-chest symbol variant should roll from.
-    _CHEST_LOOT_KIND = {"c": "house", "cm": "mineshaft", "cs": "stronghold"}
+    _CHEST_LOOT_KIND = {"c": "house", "cm": "mineshaft", "cs": "stronghold", "ct": "treasure"}
 
     def _chest_loot_kind(self, symbol: str) -> str:
         """Loot table of a chest symbol.  A stronghold-style chest inside a Netherfall FORTRESS rolls the
@@ -10012,7 +10045,7 @@ class GamePanel(NetherfallMixin):
         crafting table, anvil, furnace, sign editor) is currently open."""
         return (self.inventory_open or self.chest_open or self.crafting_table_open
                 or self.anvil_open or self.furnace_open or self.sign_editor_open
-                or self.book_ui.open
+                or self.book_ui.open or self.map_ui.open
                 or self.trade_open or self.standing_open)
 
     def _close_inventory(self):
@@ -10038,7 +10071,9 @@ class GamePanel(NetherfallMixin):
         which shouldn't normally happen given _open_sign_editor's own
         mutual-exclusion closes, but this ordering makes that impossible
         to get wrong regardless)."""
-        if self.book_ui.open:
+        if self.map_ui.open:
+            self.map_ui.close()
+        elif self.book_ui.open:
             self.book_ui.close_saving()   # (typing/Esc are handled inside BookUI; this is the safety net)
         elif self.sign_editor_open:
             self._close_sign_editor(save=True)
@@ -12687,6 +12722,8 @@ class GamePanel(NetherfallMixin):
                 # sign editor below: typed letters must never leak into key bindings.
                 if self.book_ui.open and self.book_ui.handle_event(event):
                     continue
+                if self.map_ui.open and self.map_ui.handle_event(event):
+                    continue
 
                 # ── Sign editor keyboard/mouse capture, while open ──────
                 # Intercepted HERE, before process_event/debug even see
@@ -12880,7 +12917,7 @@ class GamePanel(NetherfallMixin):
             if (not self.game_over and not self.paused and not self.inventory_open
                     and not self.chest_open and not self.crafting_table_open
                     and not self.anvil_open and not self.furnace_open
-                    and not self.sign_editor_open and not self.book_ui.open and not self.trade_open
+                    and not self.sign_editor_open and not self.book_ui.open and not self.map_ui.open and not self.trade_open
                     and not self.standing_open):
                 # Pause from InputManager
                 if self.input_manager.consume_pause():
@@ -13035,7 +13072,7 @@ class GamePanel(NetherfallMixin):
                     elif (target_symbol in composting.COMPOSTER_SYMBOLS
                           and self._interact_composter(mouse_tile)):
                         pass     # RMB on a composter: take its bone meal / put a compostable item in
-                    elif target_symbol in ("c", "cm", "cs", "C"):
+                    elif target_symbol in ("c", "cm", "cs", "ct", "C"):
                         # "C" (already showing open) is included on purpose,
                         # not just "c"/"cm"/"cs" — a chest should be openable
                         # even while it's showing as open, the same way
@@ -13549,7 +13586,7 @@ class GamePanel(NetherfallMixin):
             if (not self.game_over and not self.paused and not self.inventory_open
                     and not self.chest_open and not self.crafting_table_open
                     and not self.anvil_open and not self.furnace_open
-                    and not self.sign_editor_open and not self.book_ui.open and not self.trade_open
+                    and not self.sign_editor_open and not self.book_ui.open and not self.map_ui.open and not self.trade_open
                     and not self.standing_open
                     and self.player.attack_hitbox_active()
                     and not self.player.attack_damage_applied):
@@ -13717,7 +13754,7 @@ class GamePanel(NetherfallMixin):
             return
         if (self.inventory_open or self.chest_open or self.crafting_table_open
                 or self.anvil_open or self.furnace_open or self.sign_editor_open
-                or self.book_ui.open
+                or self.book_ui.open or self.map_ui.open
                 or self.trade_open or self.standing_open or self.paused or self.game_over):
             return
 
@@ -13886,6 +13923,8 @@ class GamePanel(NetherfallMixin):
             self._draw_sign_editor(sw, sh)
         if self.book_ui.open:
             self.book_ui.draw(self.screen, sw, sh)
+        if self.map_ui.open:
+            self.map_ui.draw(self.screen, sw, sh)
 
         # ── Villages: trade window + "Entering <village>" banner / toasts ──
         if self.trade_open and self._trade_villager is not None:

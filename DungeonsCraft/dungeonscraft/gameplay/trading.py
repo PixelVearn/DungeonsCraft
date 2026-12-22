@@ -107,7 +107,9 @@ PROFESSIONS: dict[str, Profession] = {
     #               need light before anything else) and rails
     #   librarian   paper and books: buys sugar cane, paper, leather and plain books, sells paper, books,
     #               bookshelves and lecterns (his own job block). Writing pages costs paper, so he is the
-    #               one to visit when a book runs out of pages.
+    #               one to visit when a book runs out of pages. He also sells MAPS: a Treasure Map (a chest
+    #               buried a few chunks away) and, dearer, a Stronghold Map (a small chance it is one with
+    #               a Netherfall portal).
     # Rules of thumb used for the prices: a smelted ingot is worth more than its raw ore; a tool is
     # worth a little more than its materials; a bulk offer is cheaper per item than a single one;
     # nothing is sold that has no use in the game (hoes) or that is strictly worse than another
@@ -220,6 +222,10 @@ PROFESSIONS: dict[str, Profession] = {
         _o(("book", 2), (C, 3), 8, 5, 3),                # 1.5 coins a book < the 2 he sells one for
         _o((C, 5), ("bookshelf", 2), 3, 8, 4),
         _o((C, 9), ("paper", 64), 4, 12, 5),             # 0.14 a sheet: cheaper in bulk, dearer than he buys
+        # Explorer maps (gameplay/maps.py).  The item listed here is a TEMPLATE: when the trade goes
+        # through, VillageManager.execute_trade swaps it for a unique map with a real target.
+        _o((C, 7), ("treasure_map", 1), 2, 6, 3, give2=("paper", 3)),         # a chest buried under dirt: dig!
+        _o((C, 18), ("stronghold_map", 1), 1, 12, 4, give2=("book", 2)),      # a stronghold (rarely one with a portal)
     )),
     # No trades: a guard keeps the peace, a commoner just lives here.
     "guard": Profession("guard", "Guard", None, "iron_sword", ()),

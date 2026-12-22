@@ -43,7 +43,7 @@ PROFESSION_BLURB = {
     "alchemist": "Brews potions. Buys flowers, glass, bones and slime balls.",
     "builder": "Sells building materials. Buys wood, planks and stone.",
     "prospector": "Sells mining gear and torches. Buys rock, coal, ore and obsidian.",
-    "librarian": "Sells paper, books, bookshelves and lecterns. Buys sugar cane, paper, leather and books.",
+    "librarian": "Sells paper, books, bookshelves, lecterns and treasure maps. Buys sugar cane, paper, leather and books.",
 }
 
 

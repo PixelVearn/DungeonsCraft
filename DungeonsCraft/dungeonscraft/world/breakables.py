@@ -113,7 +113,7 @@ _STATION_KIND = {"Tc": "station_table", "Fu": "station_furnace", "An": "station_
 # entry here. "cm"/"cs" are the mineshaft/stronghold loot-table variants —
 # visually identical to "c", same HP/drop/particles, they just remember
 # which loot table to roll from when first opened or broken unopened.
-_CONTAINER_KIND = {"c": "chest", "cm": "chest", "cs": "chest", "Bk": "bookshelf"}
+_CONTAINER_KIND = {"c": "chest", "cm": "chest", "cs": "chest", "ct": "chest", "Bk": "bookshelf"}
 _LIGHT_KIND = {"L": "torch"}
 # Simple placeable decorations with no special mechanics of their own —
 # lever can ALSO be wall-mounted (see game_panel.py's wall_torches dict,

@@ -34,6 +34,7 @@ grid, same as real Minecraft).
 from __future__ import annotations
 
 from dungeonscraft.gameplay import books
+from dungeonscraft.gameplay import maps
 
 # ── Tool tiers ──────────────────────────────────────────────────────────────
 # Mirrors breakables.TOOL_TIERS ordering for pickaxe mining-gate checks.
@@ -114,6 +115,8 @@ def stack_limit_for(item_name: str) -> int:
         return NON_STACKABLE_LIMIT      # a bow wears out like a tool, a minecart is a vehicle: neither stacks
     if books.is_book(item_name):
         return NON_STACKABLE_LIMIT      # every written book carries its own text, so none are alike
+    if maps.is_map(item_name):
+        return NON_STACKABLE_LIMIT      # every explorer map has its own target
     return DEFAULT_STACK_LIMIT
 
 

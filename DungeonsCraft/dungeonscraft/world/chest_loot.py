@@ -69,7 +69,22 @@ _LOOT_TABLE_FORTRESS: list = [
     ("coal",          10, 2, 6),
 ]
 
+# A BURIED treasure chest (the librarian's Treasure Map): you dug for it, so it pays well in
+# coins and ingots, with a chance of a good tool, armour or a potion.
+_LOOT_TABLE_TREASURE: list = [
+    ("coin",          30, 12, 30),
+    ("gold_ingot",    18, 2, 5),
+    ("iron_ingot",    16, 3, 7),
+    ("raw_gold",      12, 2, 5),
+    ("potion",        10, 1, 3),
+    ("gold_sword",     5, 1, 1),
+    ("iron_pickaxe",   5, 1, 1),
+    ("iron_chestplate", 3, 1, 1),
+    ("gold_helmet",    3, 1, 1),
+]
+
 _TABLES: dict[str, list] = {
+    "treasure":   _LOOT_TABLE_TREASURE,
     "fortress":   _LOOT_TABLE_FORTRESS,
     "house":      _LOOT_TABLE_HOUSE,
     "mineshaft":  _LOOT_TABLE_MINESHAFT,
@@ -79,6 +94,7 @@ _TABLES: dict[str, list] = {
 # Stronghold chests feel like a genuine haul, not just "one better item" —
 # a couple more stacks than the other two tables.
 _NUM_STACKS_RANGE: dict[str, tuple] = {
+    "treasure":   (5, 8),
     "fortress":   (4, 6),
     "house":      (3, 5),
     "mineshaft":  (3, 5),

@@ -55,6 +55,7 @@ from pathlib import Path
 from typing import Optional
 
 from dungeonscraft.gameplay import books      # written books: their text is saved with the world
+from dungeonscraft.gameplay import maps       # explorer maps + buried treasure: saved with the world
 
 SAVE_VERSION   = 10         # bump when format changes (6: chest / placed-torch keys are WORLD coords; 7: wheat has 4 stages, ripe = "Wh4"; 8: placed minecarts are saved; 9: furniture item "table" renamed to "lectern"; 10: placed lectern object symbol "t" -> "Le")
 THUMB_W        = 160        # world-list thumbnail width (px)
@@ -541,6 +542,7 @@ def _serialise_game(game_panel) -> dict:
         "lever_state":        lever_state,
         "sign_text":          sign_text,
         "written_books":      books.serialize(),   # text of every written book (items are written_book_<id>)
+        "explorer_maps":      maps.serialize(),    # every explorer map's target + the still-buried chests
         # Elf villages: per-villager trade stock/xp/hp/position, village reputation.
         # (The villages themselves are rebuilt from the seed like any other chunk.)
         "villages":           gp.villages.serialize() if hasattr(gp, "villages") else {},
@@ -569,7 +571,7 @@ def _serialise_game(game_panel) -> dict:
 
 
 _VIEW_IW, _VIEW_IH, _VIEW_R = 38, 28, 1      # chunk interior size / load radius (same constants as _apply_save_data)
-_CHEST_SYMBOLS = ("c", "C", "cm", "cs")
+_CHEST_SYMBOLS = ("c", "C", "cm", "cs", "ct")
 
 
 def _legacy_local_to_world(gx: int, gy: int, cx: int, cy: int) -> tuple:
@@ -877,6 +879,7 @@ def _deserialise_into(data: dict, game_panel):
     # Written books (absent in older saves -> no books). Always replaces the registry so a
     # previously played world's books can never leak into this one.
     books.load(data.get("written_books"))
+    maps.load(data.get("explorer_maps"))        # absent in older saves -> no maps
 
     # Elf villages — registry of villager state + reputation (absent in older saves).
     if hasattr(gp, "villages"):

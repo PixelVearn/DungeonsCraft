@@ -9,6 +9,7 @@ from dungeonscraft.world import flags
 from dungeonscraft.netherfall import items as nether_items
 from dungeonscraft.gameplay.nomads import ITEM_NAMES as NOMAD_ITEM_NAMES, ITEM_HINTS as NOMAD_ITEM_HINTS
 from dungeonscraft.gameplay import books
+from dungeonscraft.gameplay import maps
 
 _DEPTH_NAMES  = {0: "", 1: "Dungeon", 2: "Deep Dungeon", 4: "Netherfall"}
 _DEPTH_COLORS = {1: (200, 160, 100), 2: (140, 120, 200), 4: (230, 80, 60)}
@@ -486,6 +487,30 @@ class _BookAwareDict(dict):
 ITEM_NAMES = _BookAwareDict(ITEM_NAMES, books.display_name)
 _ITEM_USE_HINT = _BookAwareDict(_ITEM_USE_HINT, books.use_hint)
 _ITEM_TILES1_CELL = _BookAwareDict(_ITEM_TILES1_CELL, lambda _n: _ITEM_TILES1_CELL_BOOK)
+
+# Explorer maps ("explorer_map_<id>", gameplay/maps.py) are unique items just like written books: every
+# one has its own target.  The two names the librarian's trade table lists (a map is made when the
+# trade goes through) are ordinary entries.  A map uses the paper sprite.
+_ITEM_TILES1_CELL_PAPER = _ITEM_TILES1_CELL["paper"]
+ITEM_NAMES.update({maps.TEMPLATE_TREASURE: "Treasure Map", maps.TEMPLATE_STRONGHOLD: "Stronghold Map"})
+dict.update(_ITEM_TILES1_CELL, {maps.TEMPLATE_TREASURE: _ITEM_TILES1_CELL_PAPER,
+                                maps.TEMPLATE_STRONGHOLD: _ITEM_TILES1_CELL_PAPER})
+
+
+class _MapAwareDict(dict):
+    def __init__(self, base, map_value):
+        super().__init__(base)
+        self._map_value = map_value
+
+    def get(self, key, default=None):
+        if isinstance(key, str) and key.startswith(maps.PREFIX):
+            return self._map_value(key)
+        return super().get(key, default)
+
+
+ITEM_NAMES = _MapAwareDict(ITEM_NAMES, maps.display_name)
+_ITEM_USE_HINT = _MapAwareDict(_ITEM_USE_HINT, maps.use_hint)
+_ITEM_TILES1_CELL = _MapAwareDict(_ITEM_TILES1_CELL, lambda _n: _ITEM_TILES1_CELL_PAPER)
 
 _EQUIP_SLOT_LABEL = {"helmet": "Head", "chestplate": "Chest",
                      "leggings": "Legs", "boots": "Feet", "offhand": "Hand"}

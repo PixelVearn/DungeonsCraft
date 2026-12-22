@@ -40,6 +40,7 @@ from dungeonscraft.world import doors as dr
 from dungeonscraft.rendering.lighting import DayNightClock
 from dungeonscraft.entities.monster import PLAYER
 from dungeonscraft.gameplay.trading import TradeState
+from dungeonscraft.gameplay import maps
 from dungeonscraft.worldgen.village_generator import (
     WALL, BARRACKS_SIGN, house_torch_tiles, farm_tiles, legacy_farm_tiles, _NAME_A, _NAME_B)
 from dungeonscraft.entities.villager import Villager
@@ -3288,9 +3289,17 @@ class VillageManager:
             if not self._fits(pay, get):
                 last_fail = "Your inventory is full."
                 break
+            prize = get[0]
+            if maps.is_template(prize):
+                # An explorer map is made on the spot, with a real target; if there is nothing
+                # worth mapping nearby the trade is refused BEFORE the player pays.
+                prize = gp.issue_explorer_map(prize)
+                if prize is None:
+                    last_fail = "Hmm... I can't find anything worth mapping around here."
+                    break
             for n, c in pay:
                 gp.inv_system.remove_items_by_name(n, c)
-            gp._add_item(get[0], get[1])
+            gp._add_item(prize, get[1])
             st.uses[idx] += 1
             done += 1
             old, new = trading.add_xp(st, offer.xp)

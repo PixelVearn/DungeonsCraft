@@ -185,7 +185,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "Fd", "Nd", "c", "C", "cm", "cs", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "Nf", "Ff", "Qf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "Fd", "Nd", "c", "C", "cm", "cs", "ct", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "Nf", "Ff", "Qf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / sheet_name
@@ -254,6 +254,7 @@ class ObjectRegistry:
             "C": from_tiles1(8, 11),    # chest (open) — universal open sprite for all chest kinds
             "cm": from_tiles1(7, 11),   # chest (closed) — mineshaft loot (same sprite as "c")
             "cs": from_tiles1(7, 11),   # chest (closed) — stronghold loot (same sprite as "c")
+            "ct": from_tiles1(7, 11),   # chest (closed) — buried treasure (dug up from a Treasure Map)
             # Wall objects — sandbox-ready, same tiles as map '#' walls
             "Wr": wall_rock,
             "Ws": wall_dungeon,
