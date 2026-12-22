@@ -13152,7 +13152,15 @@ class GamePanel(NetherfallMixin):
                         # see _open_chest/_save_chunk_objects) — but it also
                         # means this won't need revisiting if/when a second
                         # viewer becomes possible later.
-                        self._open_chest(mouse_tile)
+                        #
+                        # Exception: holding dirt over a chest sitting in a
+                        # hole means BURY it (see _bury_chest), not open it.
+                        _held = self._held_item_name()
+                        if (_held in ("dirt", "netherrack") and mouse_tile is not None
+                                and self._can_place_at(mouse_tile[0], mouse_tile[1], _held)):
+                            self._use_held_item()
+                        else:
+                            self._open_chest(mouse_tile)
                     elif target_symbol == "Bk":
                         self._open_bookshelf(mouse_tile)
                     elif target_symbol in door_symbols.ALL_DOORS:
