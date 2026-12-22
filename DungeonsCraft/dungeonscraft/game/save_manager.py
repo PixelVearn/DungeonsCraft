@@ -244,6 +244,14 @@ def _serialise_game(game_panel) -> dict:
             list(s) if s is not None else None for s in slots
         ]
 
+    # buried_chests: (wx, wy, depth) → chest symbol under a refilled dirt tile.
+    # Contents live in chest_inv_cache above; this only remembers that a chest
+    # is hidden there so digging the dirt reveals it again.
+    buried_chests: dict = {
+        f"{wx},{wy},{d}": sym
+        for (wx, wy, d), sym in getattr(gp, "_buried_chests", {}).items()
+    }
+
     # bookshelf_inv_cache: ("bookshelf_inv", wx, wy, depth) → 6-slot list.
     # Same stable (wx, wy, depth) keying as chest_inv_cache above, written as
     # "wx,wy,depth"; the tuple tag is re-added on load.
@@ -536,6 +544,7 @@ def _serialise_game(game_panel) -> dict:
         "chunk_tile_cache":   chunk_tile_cache,
         "nf_floors_v2":       True,     # Netherfall's ground blocks are their own tile characters (netherfall/floors.py)
         "chest_inv_cache":    chest_inv_cache,
+        "buried_chests":      buried_chests,
         "bookshelf_inv_cache": bookshelf_inv_cache,
         "furnace_state":      furnace_state,
         "effects":            {k: round(v, 2) for k, v in getattr(gp, "_effects", {}).items()},
@@ -801,6 +810,17 @@ def _deserialise_into(data: dict, game_panel):
             tuple(s) if s is not None else None for s in slots
         ]
     gp._chest_inv_cache = chest_inv_cache
+
+    # buried_chests (absent in older saves -> no buried chests)
+    buried_chests: dict = {}
+    for key_str, sym in (data.get("buried_chests") or {}).items():
+        try:
+            parts = key_str.split(",")
+            if len(parts) == 3:
+                buried_chests[(int(parts[0]), int(parts[1]), int(parts[2]))] = str(sym)
+        except (TypeError, ValueError):
+            continue
+    gp._buried_chests = buried_chests
 
     # bookshelf_inv_cache (player-edited shelf contents: 6 book slots)
     raw_shelf = data.get("bookshelf_inv_cache", {}) or {}

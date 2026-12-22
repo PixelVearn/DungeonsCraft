@@ -391,10 +391,12 @@ class GamePanel(NetherfallMixin):
         # Empty outside of "a save was just loaded" — SaveManager is the
         # only thing that ever populates it.
         self._pending_drop_spawns: dict[int, list[dict]] = {}
-        # Tiles that are valid to place a block on: open floor, not solid,
-        # and not already occupied by another object.
+        # Tiles that are valid to place a block on: open floor, plus a dug
+        # hole "H" (an object placed over a hole first fills/hides the hole
+        # with the base ground — see _place_block_inner), and not already
+        # occupied by another object.
         # (a carpet is a floor too: chairs, tables, beds... can stand on one)
-        self._sandbox_placeable_floor = {".", "M", "N", "O", "9", "x"} | set(furniture.CARPET_CHARS) | set(nf_floors.CHARS)
+        self._sandbox_placeable_floor = {".", "M", "N", "O", "9", "x", "H"} | set(furniture.CARPET_CHARS) | set(nf_floors.CHARS)
 
         # ── Chest inventory ──────────────────────────────────────────────
         # When the player opens a chest, we load/generate its 27-slot
@@ -526,6 +528,7 @@ class GamePanel(NetherfallMixin):
         # TABLE + ANVIL, deduplicated), so nothing extra is needed here
         # beyond starting this set empty.
         self._chest_inv_cache: dict = {}       # ("chest_inv", wx, wy, depth) -> 27 slots  (see _chest_key)
+        self._buried_chests: dict = {}         # (wx, wy, depth) -> closed chest symbol under dirt
         self._unlocked_recipes: set[str] = set()
 
         # Recipe-unlock toast — SEPARATE from _save_toast_text/_timer
@@ -1405,6 +1408,7 @@ class GamePanel(NetherfallMixin):
         self._recipe_book_category = "all"
         self._recipe_ghost = None
         self._chest_inv_cache = {}
+        self._buried_chests = {}
         self._furnace_state = {}
         self._lever_is_on = {}
         self._lever_toggle_time = {}
@@ -3858,6 +3862,7 @@ class GamePanel(NetherfallMixin):
                     self._spawn_item_drop(item_name, item_count, cx, cy)
                 self.particles.spawn_burst(cx, cy, kind, count=8)
                 if new_floor == "H":
+                    self._maybe_reveal_buried_chest(tx, ty)  # a player-buried chest?
                     self._maybe_reveal_treasure(tx, ty)      # a buried chest lies under this dirt?
                 self.world.rebuild_blocked()
                 return
@@ -6663,7 +6668,12 @@ class GamePanel(NetherfallMixin):
 
         if item_name in ("dirt", "netherrack"):
             # Dirt (netherrack, in Netherfall) only ever goes into a hole (refilling it) — nowhere else.
-            return self.world.rows[ty][tx] in ("H", "~", "A") and (tx, ty) not in self.world.objects
+            # It may also bury a chest sitting in that hole (see _bury_chest).
+            _ch = self.world.rows[ty][tx]
+            _obj = self.world.objects.get((tx, ty))
+            return (_ch in ("H", "~", "A")
+                    and ((tx, ty) not in self.world.objects
+                         or (_ch == "H" and _obj in self._CHEST_SYMBOLS)))
 
         ground_tile_items = ("wood_floor", "stone_floor", "grass", "sand") + tuple(
             i for i in nf_floors.KIND_ITEMS if i != "netherrack")
@@ -6711,6 +6721,48 @@ class GamePanel(NetherfallMixin):
             return combat.facing_from_angle(ang)
         return furniture.cardinal_from_delta(tx - ptx, ty - pty, getattr(self.player, "direction", "down"))
 
+    def _clear_hole_liquid(self, tx: int, ty: int) -> None:
+        """Remove any water/lava flow that had collected in a dug hole."""
+        self.world.flow.pop((tx, ty), None)
+        self.world.lava_flow.pop((tx, ty), None)
+        self.water.hold.discard((tx, ty))
+        self.water.poke()
+        self.lava.poke()
+
+    def _fill_dug_hole(self, tx: int, ty: int) -> str:
+        """Fill a dug hole ("H") with this dimension's base ground so an object
+        can sit on it instead of over a pit, clearing any liquid that flowed in."""
+        _base = self._base_floor()
+        self.world.set_tile(tx, ty, _base)
+        self._record_tile_edit(tx, ty, _base)
+        self._clear_hole_liquid(tx, ty)
+        return _base
+
+    def _bury_chest(self, tx: int, ty: int, symbol: str) -> None:
+        """Cover a chest sitting in a hole with dirt: hide it from the world
+        until that dirt is dug up again (its contents stay in _chest_inv_cache)."""
+        if self.chest_open and self._open_chest_tile == (tx, ty):
+            symbol = self._open_chest_symbol or "c"
+            self._close_chest()
+        elif symbol == "C":
+            symbol = self._open_chest_symbol or "c"
+        self._buried_chests[self._wkey((tx, ty))] = symbol
+        self.world.objects.pop((tx, ty), None)
+        self.world.rebuild_blocked()
+
+    def _maybe_reveal_buried_chest(self, tx: int, ty: int) -> bool:
+        """Dirt was just dug into a hole here: bring back any player-buried chest."""
+        symbol = self._buried_chests.pop(self._wkey((tx, ty)), None)
+        if symbol is None:
+            return False
+        self.world.objects[(tx, ty)] = symbol
+        self.world.rebuild_blocked()
+        ts = self.tile_size
+        cx, cy = tx * ts + ts // 2, ty * ts + ts // 2
+        self.particles.spawn_burst(cx, cy, "floor_dirt", count=8)
+        self.sound.play_place()
+        return True
+
     def _can_place_furniture(self, item_name: str, tx: int, ty: int) -> bool:
         """Pure validity check shared by the highlight and the real placement."""
         ch = self.world.rows[ty][tx]
@@ -6742,7 +6794,9 @@ class GamePanel(NetherfallMixin):
                 sym = furniture.chair_symbol_for_look(self._furniture_look(ptx, pty, tx, ty))
             else:
                 sym = furniture.ITEM_SYMBOL[item_name]
-            if self.world.rows[ty][tx] in FARMLAND:        # a solid piece squashes farmland to dirt
+            if self.world.rows[ty][tx] == "H":              # a hole is filled before the piece goes down
+                self._fill_dug_hole(tx, ty)
+            elif self.world.rows[ty][tx] in FARMLAND:       # a solid piece squashes farmland to dirt
                 self.world.set_tile(tx, ty, "M")
                 self._record_tile_edit(tx, ty, "M")
             self.world.objects[(tx, ty)] = sym
@@ -7049,19 +7103,22 @@ class GamePanel(NetherfallMixin):
             return
 
         # Dirt refills a hole ("H") back into plain dirt ("M") — the reverse
-        # of digging dirt with a shovel. It goes nowhere else.
+        # of digging dirt with a shovel. It goes nowhere else.  A chest
+        # sitting in the hole is BURIED instead (hidden under the dirt, and
+        # dug back up later when that dirt is dug into a hole again).
         if item_name in ("dirt", "netherrack"):
             # Fills a hole even when it holds water (flowing OR a poured source).
-            if self.world.rows[ty][tx] not in ("H", "~", "A") or (tx, ty) in self.world.objects:
+            _ch = self.world.rows[ty][tx]
+            _obj = self.world.objects.get((tx, ty))
+            _burying_chest = _ch == "H" and _obj in self._CHEST_SYMBOLS
+            if _ch not in ("H", "~", "A") or ((tx, ty) in self.world.objects and not _burying_chest):
                 return
+            if _burying_chest:
+                self._bury_chest(tx, ty, _obj)
             _fill = nf_floors.NETHERRACK if item_name == "netherrack" else "M"
             self.world.set_tile(tx, ty, _fill)
             self._record_tile_edit(tx, ty, _fill)
-            self.world.flow.pop((tx, ty), None)
-            self.world.lava_flow.pop((tx, ty), None)     # dirt smothers lava too
-            self.lava.poke()
-            self.water.hold.discard((tx, ty))
-            self.water.poke()
+            self._clear_hole_liquid(tx, ty)
             self._remove_item_from_slot(self._selected_slot, 1)
             self.world.rebuild_blocked()
             self.sound.play_place()
@@ -7087,6 +7144,17 @@ class GamePanel(NetherfallMixin):
             return  # already occupied
         if self._entity_blocks_placement(tx, ty, item_name):
             return  # something is standing there: a solid block can't be placed inside it
+
+        # Placing an object into a dug hole fills the hole with the base
+        # ground first, so the object sits on solid ground.  The exception is
+        # a CHEST: it sits down inside the hole like found buried treasure,
+        # leaving the hole ("H") visible around it -- and can be buried under
+        # dirt again later (see the dirt/refill branch above).
+        if item_name in self.PLACEABLE_ITEMS and self.world.rows[ty][tx] == "H":
+            if item_name == "chest":
+                self._clear_hole_liquid(tx, ty)
+            else:
+                self._fill_dug_hole(tx, ty)
 
         if item_name in ("rock", "stone", "smooth_stone", "obsidian", "wood_block", "crimson_wall",
                          "nether_rock", "fortress_wall", "smooth_nether_rock"):
@@ -7251,6 +7319,7 @@ class GamePanel(NetherfallMixin):
 
     # Which loot table each closed-chest symbol variant should roll from.
     _CHEST_LOOT_KIND = {"c": "house", "cm": "mineshaft", "cs": "stronghold", "ct": "treasure"}
+    _CHEST_SYMBOLS = ("c", "C", "cm", "cs", "ct")
 
     def _chest_loot_kind(self, symbol: str) -> str:
         """Loot table of a chest symbol.  A stronghold-style chest inside a Netherfall FORTRESS rolls the
