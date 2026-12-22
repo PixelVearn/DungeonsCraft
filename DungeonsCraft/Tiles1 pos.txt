@@ -196,6 +196,12 @@
 
 	Cursed skull = c14,r13
 
+	faded map = c15,r13
+
+	stronghold map = c16,r13
+
+	treasure map = c17,r13
+
  
 
 	empty heart (UI or player health like minecraft) = c0,r0
