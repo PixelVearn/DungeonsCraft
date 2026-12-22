@@ -490,11 +490,21 @@ _ITEM_TILES1_CELL = _BookAwareDict(_ITEM_TILES1_CELL, lambda _n: _ITEM_TILES1_CE
 
 # Explorer maps ("explorer_map_<id>", gameplay/maps.py) are unique items just like written books: every
 # one has its own target.  The two names the librarian's trade table lists (a map is made when the
-# trade goes through) are ordinary entries.  A map uses the paper sprite.
-_ITEM_TILES1_CELL_PAPER = _ITEM_TILES1_CELL["paper"]
+# trade goes through) are ordinary entries.  A map with no registry data shows the faded sprite.
+_CELL_FADED_MAP = (15, 13)
+_CELL_STRONGHOLD_MAP = (16, 13)
+_CELL_TREASURE_MAP = (17, 13)
 ITEM_NAMES.update({maps.TEMPLATE_TREASURE: "Treasure Map", maps.TEMPLATE_STRONGHOLD: "Stronghold Map"})
-dict.update(_ITEM_TILES1_CELL, {maps.TEMPLATE_TREASURE: _ITEM_TILES1_CELL_PAPER,
-                                maps.TEMPLATE_STRONGHOLD: _ITEM_TILES1_CELL_PAPER})
+dict.update(_ITEM_TILES1_CELL, {maps.TEMPLATE_TREASURE: _CELL_TREASURE_MAP,
+                                maps.TEMPLATE_STRONGHOLD: _CELL_STRONGHOLD_MAP})
+
+
+def _map_cell(name):
+    m = maps.get(name)
+    if m is None:
+        return _CELL_FADED_MAP
+    # a portal stronghold looks like a plain stronghold map
+    return _CELL_TREASURE_MAP if m["kind"] == maps.KIND_TREASURE else _CELL_STRONGHOLD_MAP
 
 
 class _MapAwareDict(dict):
@@ -510,7 +520,7 @@ class _MapAwareDict(dict):
 
 ITEM_NAMES = _MapAwareDict(ITEM_NAMES, maps.display_name)
 _ITEM_USE_HINT = _MapAwareDict(_ITEM_USE_HINT, maps.use_hint)
-_ITEM_TILES1_CELL = _MapAwareDict(_ITEM_TILES1_CELL, lambda _n: _ITEM_TILES1_CELL_PAPER)
+_ITEM_TILES1_CELL = _MapAwareDict(_ITEM_TILES1_CELL, _map_cell)
 
 _EQUIP_SLOT_LABEL = {"helmet": "Head", "chestplate": "Chest",
                      "leggings": "Legs", "boots": "Feet", "offhand": "Hand"}
