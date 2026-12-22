@@ -10114,7 +10114,7 @@ class GamePanel(NetherfallMixin):
         crafting table, anvil, furnace, sign editor) is currently open."""
         return (self.inventory_open or self.chest_open or self.crafting_table_open
                 or self.anvil_open or self.furnace_open or self.sign_editor_open
-                or self.book_ui.open or self.map_ui.open
+                or self.book_ui.open
                 or self.trade_open or self.standing_open)
 
     def _close_inventory(self):
@@ -10140,9 +10140,7 @@ class GamePanel(NetherfallMixin):
         which shouldn't normally happen given _open_sign_editor's own
         mutual-exclusion closes, but this ordering makes that impossible
         to get wrong regardless)."""
-        if self.map_ui.open:
-            self.map_ui.close()
-        elif self.book_ui.open:
+        if self.book_ui.open:
             self.book_ui.close_saving()   # (typing/Esc are handled inside BookUI; this is the safety net)
         elif self.sign_editor_open:
             self._close_sign_editor(save=True)
@@ -12986,7 +12984,7 @@ class GamePanel(NetherfallMixin):
             if (not self.game_over and not self.paused and not self.inventory_open
                     and not self.chest_open and not self.crafting_table_open
                     and not self.anvil_open and not self.furnace_open
-                    and not self.sign_editor_open and not self.book_ui.open and not self.map_ui.open and not self.trade_open
+                    and not self.sign_editor_open and not self.book_ui.open and not self.trade_open
                     and not self.standing_open):
                 # Pause from InputManager
                 if self.input_manager.consume_pause():
@@ -13663,7 +13661,7 @@ class GamePanel(NetherfallMixin):
             if (not self.game_over and not self.paused and not self.inventory_open
                     and not self.chest_open and not self.crafting_table_open
                     and not self.anvil_open and not self.furnace_open
-                    and not self.sign_editor_open and not self.book_ui.open and not self.map_ui.open and not self.trade_open
+                    and not self.sign_editor_open and not self.book_ui.open and not self.trade_open
                     and not self.standing_open
                     and self.player.attack_hitbox_active()
                     and not self.player.attack_damage_applied):
@@ -13831,7 +13829,7 @@ class GamePanel(NetherfallMixin):
             return
         if (self.inventory_open or self.chest_open or self.crafting_table_open
                 or self.anvil_open or self.furnace_open or self.sign_editor_open
-                or self.book_ui.open or self.map_ui.open
+                or self.book_ui.open
                 or self.trade_open or self.standing_open or self.paused or self.game_over):
             return
 
