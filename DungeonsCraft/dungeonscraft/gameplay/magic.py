@@ -18,11 +18,12 @@ SPELLS = {
     "storm_tome": ("Storm Tome",   3, 50, 2.5, 25, 8, (255, 240, 90),  ("iron_ingot", "gold_ingot")),
 }
 MAX_LEVEL = 10
-RANGE = 7          # tiles
+RANGE = 14         # tiles: fireball and storm orb reach
+FROST_RANGE = 12.0 # tiles: frost shards reach
 REGEN = 5.0        # energy per second
 
 # projectile: speed (tiles/s), range (tiles)
-FLIGHT = {"fire": (10.0, RANGE), "frost": (13.0, 5.5), "storm": (8.5, RANGE)}
+FLIGHT = {"fire": (10.0, RANGE), "frost": (13.0, FROST_RANGE), "storm": (8.5, RANGE)}
 BLAST_TILES = 1.5            # fireball explosion radius
 FROST_SHARDS = 5
 FROST_SPREAD = math.radians(48)
@@ -286,7 +287,8 @@ class Magic:
             here = pygame.Vector2(x, y)
             if b["kind"] == "fire":
                 _glow(screen, here, ts * 0.9, (120, 50, 10))
-                img = art["orb"][int(self.time * 14) % len(art["orb"])]
+                img = _orb_facing(art["orb"][int(self.time * 14) % len(art["orb"])],
+                                  math.atan2(d.y, d.x))
                 screen.blit(img, img.get_rect(center=(int(x), int(y))))
             elif b["kind"] == "frost":
                 _glow(screen, here, ts * 0.45, (30, 70, 120))
@@ -346,6 +348,20 @@ def _creatures(gp) -> list:
 
 
 _GLOWS: dict = {}
+_ORB_ROT: dict = {}
+
+
+def _orb_facing(img, heading: float):
+    """The hellfire orb art points right (tail trails left); turn it to fly along `heading`.
+    Snapped to 45-degree steps so the pixel art stays crisp, and cached per frame + direction."""
+    steps = int(round(heading / (math.pi / 4))) % 8
+    if steps == 0:
+        return img
+    key = (id(img), steps)
+    out = _ORB_ROT.get(key)
+    if out is None:
+        out = _ORB_ROT[key] = pygame.transform.rotate(img, -steps * 45)
+    return out
 
 
 def _glow(screen, pos, radius, colour) -> None:
