@@ -5,6 +5,10 @@ A plain parchment that shows only two things: the target (X for treasure, castle
 and you.  The target is in the middle; when you are too far to fit, your marker waits on the edge
 on your side.  No terrain, villages or cities.
 
+Both kinds know their layer (a treasure is buried in the overworld, a stronghold is in the deep
+layer), so above or below it the map says which way to go instead of "You are here".  In Netherfall
+the map cannot place you at all.
+
 It is held, not a screen: you keep walking with it out.  RMB or Esc puts it away, and so does
 switching to another item or opening an inventory.
 """
@@ -16,6 +20,7 @@ import random
 import pygame
 
 from dungeonscraft.gameplay import maps
+from dungeonscraft.world.world_state import DEPTH_OVERWORLD, DEPTH_DEEP, DEPTH_NETHER
 
 IW, IH = maps.IW, maps.IH
 
@@ -152,7 +157,8 @@ class MapUI:
                         block(cx + (col - 3) * unit, cy + (row - 2.5) * unit, unit, unit, _INK)
 
         # you: kept inside the border, on the side you really are
-        player = self._player_tile()
+        depth = gp.current_depth
+        player = None if depth == DEPTH_NETHER else self._player_tile()
         if player is not None:
             scale = size / _SPAN
             dx, dy = (player[0] - m["wx"]) * scale, (player[1] - m["wy"]) * scale
@@ -179,16 +185,32 @@ class MapUI:
 
         title = ui.font.render(maps.display_name(self.name), True, (240, 224, 186))
         screen.blit(title, (rect.centerx - title.get_width() // 2, rect.y - title.get_height() - 8))
-        line = ui.font.render(self._line(m, player), True, (240, 224, 186))
-        screen.blit(line, (rect.centerx - line.get_width() // 2, rect.bottom + 10))
+        y = rect.bottom + 10
+        for text in self._lines(m, player, depth):
+            line = ui.font.render(text, True, (240, 224, 186))
+            x = min(rect.centerx - line.get_width() // 2, sw - line.get_width() - 8)   # stay on screen
+            screen.blit(line, (x, y))
+            y += line.get_height() + 2
 
-    def _line(self, m, player) -> str:
+    def _lines(self, m, player, depth: int) -> list[str]:
+        """The text under the map: how far across, then how far up or down."""
+        if depth == DEPTH_NETHER:
+            return ["The map is useless here."]
         if player is None:
-            return ""
+            return []
+        goal = DEPTH_OVERWORLD if m["kind"] == maps.KIND_TREASURE else DEPTH_DEEP
+        levels = goal - depth                # > 0: the target is below you
+        climb = ""
+        if levels:
+            n = abs(levels)
+            climb = f"{n} level{'s' if n > 1 else ''} {'down' if levels > 0 else 'up'}"
+
         dx, dy = m["wx"] - player[0], m["wy"] - player[1]
         dist = round(math.hypot(dx, dy))
         if dist <= 2:
-            return "You are here."
+            if not levels:
+                return ["You are here."]
+            return ["Right below you." if levels > 0 else "Right above you.", f"Go {climb}."]
         ns = "south" if dy > 0 else "north"
         ew = "east" if dx > 0 else "west"
         if abs(dx) > 2 * abs(dy):
@@ -197,4 +219,5 @@ class MapUI:
             way = ns
         else:
             way = f"{ns}-{ew}"
-        return f"{dist} tiles {way}"
+        across = f"{dist} tiles {way}"
+        return [across, f"and {climb}"] if levels else [across]
