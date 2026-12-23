@@ -59,7 +59,7 @@ DIRS4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
 # Object symbols that block walking (doors are NOT here: they can be opened).
 SOLID_OBJECTS = frozenset({
     "F", "Sf", "Smf", "Nf", "Ff", "Qf", "Bk", "Wm", "Wq", "Wr", "Ws", "Ww", "Wo", "c", "cm", "cs", "C", "K", "Tc",
-    "Fu", "An", "Le", "Bd", "Co", "Sg", "Ck",
+    "Fu", "An", "En", "Le", "Bd", "Co", "Sg", "Ck",
 })
 
 

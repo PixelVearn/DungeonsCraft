@@ -44,6 +44,7 @@ PARTICLE_COLORS: dict[str, list[tuple[int, int, int]]] = {
     "ore_coal": [(30, 30, 30), (90, 90, 90)],       # black coal flecks
     "ore_iron": [(180, 140, 110), (140, 100, 80)],  # rust/tan iron flecks
     "ore_gold": [(230, 190, 60), (200, 160, 40)],   # gold flecks
+    "station_enchant": [(122, 70, 176), (42, 23, 69)],
     "station_table": [(150, 105, 60), (110, 75, 40)],   # wood brown chips
     "station_furnace": [(90, 90, 90), (255, 140, 30)],  # stone grey + ember
     "station_anvil": [(70, 70, 80), (150, 150, 160)],   # dark iron grey

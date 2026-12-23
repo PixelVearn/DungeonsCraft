@@ -424,7 +424,7 @@ def _maybe_carve_special_room(grid, rooms, objects, w, h, floor_tile, rng,
     # or a placed object that already blocks movement — either one is a
     # legitimate seal, not a leak, if it happens to border the room.
     SOLID_CHARS = {"#", "S", "~", "H", "g", "i", "b", "V"}
-    BLOCKING_OBJECTS = {"c", "cm", "cs", "|", "D", "Nd", "Ndo", "Fd", "Fdo", "Id", "Io", "Tc", "Fu", "An",
+    BLOCKING_OBJECTS = {"c", "cm", "cs", "|", "D", "Nd", "Ndo", "Fd", "Fdo", "Id", "Io", "Tc", "Fu", "An", "En",
                         "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Bk", "F", "Sf", "Smf", "Nf", "Ff", "Qf"}
 
     def leads_somewhere(cell, ox, oy):

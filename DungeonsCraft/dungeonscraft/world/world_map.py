@@ -107,7 +107,7 @@ class WorldMap:
         # here) is intentionally absent: the wall it's mounted on is
         # already solid, same reasoning that already keeps "L" (torch)
         # and "Lv" (lever) out of this set.
-        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "Fd", "Nd", "c", "C", "cm", "cs", "ct", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "Nf", "Ff", "Qf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "Fd", "Nd", "c", "C", "cm", "cs", "ct", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Tc", "Fu", "An", "En", "Id", "F", "Sf", "Smf", "Nf", "Ff", "Qf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
         # Solid objects you can still SEE through (a fence is just bars): line of sight ignores
         # them (see pathfinding.has_line_of_sight / SEE_THROUGH); walking is still blocked.
         self.see_through_objects = {"F", "Sf", "Smf", "Nf", "Ff", "Qf"}

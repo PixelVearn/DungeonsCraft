@@ -185,7 +185,7 @@ class ObjectRegistry:
         # in world_map.py is. Keep both in sync if you change either, but
         # world_map.py's copy is the one rebuild_blocked()/is_blocked_tile()
         # actually read.
-        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "Fd", "Nd", "c", "C", "cm", "cs", "ct", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Tc", "Fu", "An", "Id", "F", "Sf", "Smf", "Nf", "Ff", "Qf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
+        self.blocking_objects = {"h", "Le", "T", "Tn", "Wn", "Wk", "Wf", "|", "Cd", "Fd", "Nd", "c", "C", "cm", "cs", "ct", "Wr", "Ws", "Ww", "Wm", "Wq", "Wo", "Tc", "Fu", "An", "En", "Id", "F", "Sf", "Smf", "Nf", "Ff", "Qf", "K", "Bd", "Sg", "Ck", "Co", "Bk"} | set(COMPOSTER_SYMBOLS) | set(furniture.BLOCKING_FURNITURE)
 
         # Load Tiles1 spritesheet — the single source for every object now
         tiles1_path = tiles_dir / sheet_name
@@ -269,6 +269,7 @@ class ObjectRegistry:
                                                  # swapped in via WorldMap.draw()'s
                                                  # symbol_override_fn, not a separate
                                                  # placeable item of its own.
+            "En": from_main(6, 14),     # Enchanting Table
             "An": from_tiles1(10, 7),   # Anvil (functional, 3x3 metal-gear crafting)
             "Id": from_tiles1(13, 10),  # Dungeon Door (iron bars, closed) — solid
             "Io": from_tiles1(14, 10),  # Dungeon Door (iron bars, opened) — walkable

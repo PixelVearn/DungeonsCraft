@@ -16,19 +16,29 @@ SPELLS = {
     "heal_tome":  ("Healing Tome", 1, 40, 2.0, 20, 4, (110, 230, 120), ("apple", "gold_ingot")),
     "frost_tome": ("Frost Tome",   2, 35, 3.0, 30, 2, (140, 210, 255), ("iron_ingot", "coal")),
     "storm_tome": ("Storm Tome",   3, 50, 2.5, 25, 8, (255, 240, 90),  ("iron_ingot", "gold_ingot")),
+    "shadow_tome": ("Shadow Tome", 4, 45, 2.0, 25, 7, (170, 100, 230), ("bone", "coal")),
 }
 MAX_LEVEL = 10
+SHADOW_DRAIN = 2   # hit points a landed shadow bolt gives back
 RANGE = 14         # tiles: fireball and storm orb reach
 FROST_RANGE = 12.0 # tiles: frost shards reach
 REGEN = 5.0        # energy per second
 
 # projectile: speed (tiles/s), range (tiles)
-FLIGHT = {"fire": (10.0, RANGE), "frost": (13.0, FROST_RANGE), "storm": (8.5, RANGE)}
+FLIGHT = {"fire": (10.0, RANGE), "frost": (13.0, FROST_RANGE), "storm": (8.5, RANGE), "shadow": (9.0, RANGE)}
 BLAST_TILES = 1.5            # fireball explosion radius
 FROST_SHARDS = 5
 FROST_SPREAD = math.radians(48)
 FREEZE_S = 3.0
 CHAIN_JUMPS, CHAIN_TILES = 2, 3.0
+
+
+def ingredients(tome: str) -> dict:
+    """What the Enchanting Table takes for one tome: a Book plus its two ingredients."""
+    need = {"book": 1}
+    for item in SPELLS[tome][7]:
+        need[item] = need.get(item, 0) + 1
+    return need
 
 
 class Magic:
@@ -160,6 +170,11 @@ class Magic:
             if hit is not None and self._strike(gp, hit, b, None):
                 if not hit.is_dying() and not getattr(hit, "is_boss", False):
                     hit.magic_frozen = FREEZE_S
+        elif b["kind"] == "shadow":
+            self._spark(*pos, b["colour"], ts, 22, 3.5, 0.5)
+            self._effect("ring", [pos], b["colour"], 0.3, ts)
+            if hit is not None and self._strike(gp, hit, b, heading):
+                gp.player.hp = min(gp.player.max_hp, gp.player.hp + SHADOW_DRAIN)
         else:
             self._spark(*pos, b["colour"], ts, 18, 4.0)
             self._effect("ring", [pos], b["colour"], 0.25, ts)
@@ -242,6 +257,7 @@ class Magic:
             gp.player.hp = min(gp.player.max_hp, gp.player.hp + round(power))
             self._effect("ring", [me], colour, 0.5, ts)
             self._spark(*me, colour, ts, 20, 2.0, 0.6)
+            gp.sound.play_spell("nature")
             self._gain(gp, 5)
         elif item == "fire_tome":
             self._shoot(gp, "fire", me, angle, round(power), colour, shot)
@@ -250,12 +266,15 @@ class Magic:
             for i in range(FROST_SHARDS):
                 off = FROST_SPREAD * (i / (FROST_SHARDS - 1) - 0.5)
                 self._shoot(gp, "frost", me, angle + off, round(power), colour, shot)
-            gp.sound.play_swing()
+            gp.sound.play_spell("frost")
+        elif item == "shadow_tome":
+            self._shoot(gp, "shadow", me, angle, round(power), colour, shot)
+            gp.sound.play_spell("shadow")
         else:
             prey = [m for m in _creatures(gp) if math.dist(m.hurt_rect.center, aim) <= 3 * ts]
             target = min(prey, key=lambda m: math.dist(m.hurt_rect.center, aim), default=None)
             self._shoot(gp, "storm", me, angle, round(power), colour, shot, target)
-            gp.sound.play_swing()
+            gp.sound.play_spell("holy")
 
         self.energy -= cost
         self.cooldown = cooldown
@@ -299,6 +318,10 @@ class Magic:
                        here - d * ts * 0.35, here - side * ts * 0.11]
                 pygame.draw.polygon(screen, b["colour"], pts)
                 pygame.draw.line(screen, (255, 255, 255), here - d * ts * 0.25, pts[0], 2)
+            elif b["kind"] == "shadow":
+                _glow(screen, here, ts * 0.7, (70, 20, 110))
+                pygame.draw.circle(screen, b["colour"], here, ts * 0.2)
+                pygame.draw.circle(screen, (15, 6, 25), here, ts * 0.12)
             else:
                 _glow(screen, here, ts * 0.8, (100, 90, 30))
                 for _ in range(5):                          # crackling arms
@@ -325,11 +348,6 @@ class Magic:
 
     def draw(self, gp, screen) -> None:
         """The HUD: tome gems, energy bar, level."""
-        # coloured gem on each tome in the hotbar (they share the book sprite)
-        for rect, slot in zip(gp.ui.hotbar_rects(*screen.get_size()), gp._slots):
-            if slot and slot[0] in SPELLS:
-                pygame.draw.circle(screen, SPELLS[slot[0]][6], (rect.right - 8, rect.top + 8), 5)
-
         held = gp._held_item_name()
         offhand = gp.equipped.get("offhand")
         if held not in SPELLS and offhand in SPELLS:
@@ -337,13 +355,15 @@ class Magic:
         if held not in SPELLS and self.energy >= self.max_energy:
             return
         x, y, w = 10, 10, 160
-        pygame.draw.rect(screen, (24, 20, 32), (x - 6, y - 6, 250, 70), border_radius=4)
+        pygame.draw.rect(screen, (24, 20, 32), (x - 6, y - 6, 280, 70), border_radius=4)
         pygame.draw.rect(screen, (20, 16, 30), (x, y, w, 14))
         pygame.draw.rect(screen, (90, 120, 255), (x, y, int(w * self.energy / self.max_energy), 14))
         xp = "MAX" if self.level >= MAX_LEVEL else f"{self.xp}/{self.xp_needed} XP"
         lines = [f"Energy {int(self.energy)}/{self.max_energy}", f"Magic Lv {self.level}  {xp}"]
         if held in SPELLS:
             lines.append(f"{SPELLS[held][0]}: {SPELLS[held][2]} energy, level {SPELLS[held][1]}")
+        if held in SPELLS:      # the book you are casting from
+            screen.blit(gp.ui._get_item_image(held), (x + w + 40, y - 2))
         for i, text in enumerate(lines):
             screen.blit(gp.ui.font_small.render(text, True, (235, 230, 255)), (x, y + 17 + i * 16))
 

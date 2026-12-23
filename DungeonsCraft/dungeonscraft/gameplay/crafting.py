@@ -914,10 +914,12 @@ CRAFTING_RECIPES_TABLE.append(Recipe("book", 1, _r(
     [None,    "leather", None],
 )))
 
-# Spell books (gameplay/magic.py): a book between two ingredients.
-for _tome, _a, _b in (("fire_tome", "coal", "gold_ingot"), ("heal_tome", "apple", "gold_ingot"),
-                      ("frost_tome", "iron_ingot", "coal"), ("storm_tome", "iron_ingot", "gold_ingot")):
-    CRAFTING_RECIPES_TABLE.append(Recipe(_tome, 1, _r([_a, "book", _b])))
+# Enchanting table (spell tomes are made on it, see ui/enchant_ui.py).
+CRAFTING_RECIPES_TABLE.append(Recipe("enchanting_table", 1, _r(
+    [None,          "book",     None],
+    ["gold_ingot",  "obsidian", "gold_ingot"],
+    ["obsidian",    "obsidian", "obsidian"],
+)))
 
 # Bookshelf — Minecraft's shape: a 3x3 with planks on the top and bottom rows
 # and a row of books in the middle.  Six planks + three books.
@@ -1176,7 +1178,8 @@ RECIPE_CATEGORY: dict[str, str] = {
     "bell": "furniture",
     "paper": "building",
     "book": "furniture",
-    "fire_tome": "tools", "heal_tome": "tools", "frost_tome": "tools", "storm_tome": "tools",
+    "fire_tome": "tools", "heal_tome": "tools", "frost_tome": "tools", "storm_tome": "tools", "shadow_tome": "tools",
+    "enchanting_table": "furniture",
     "bookshelf": "furniture",
     # ── Food & kitchen ──
     "bowl": "food", "mushroom_soup": "food", "suspicious_soup": "food",

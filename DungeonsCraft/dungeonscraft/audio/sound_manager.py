@@ -75,6 +75,10 @@ class SoundManager:
         # it loops continuously and its volume is re-set every frame based
         # on distance to the nearest active source, not just played once.
         self.sfx_fire = self._load_sound("fire-sound1.wav")
+
+        # One-shot spell book sounds (the Fire Tome keeps its hellfire launch).
+        self.sfx_spells = {k: self._load_sound(f"spells sounds/{k}-sound1.wav")
+                           for k in ("enchant", "frost", "holy", "nature", "shadow")}
         # Reserve a dedicated channel so a burst of combat/pickup sfx
         # stealing channels from the shared pool never cuts the fire loop
         # off mid-crackle. pygame.mixer defaults to 8 channels; index 7
@@ -916,6 +920,14 @@ class SoundManager:
         """The player releasing an arrow."""
         if self.sfx_bow_shoot is not None:
             try: self.sfx_bow_shoot.play()
+            except Exception: pass
+
+    def play_spell(self, name: str):
+        snd = self.sfx_spells.get(name)
+        if snd is not None:
+            try:
+                snd.set_volume(self._sfx_volume)
+                snd.play()
             except Exception: pass
 
     def play_swing(self):

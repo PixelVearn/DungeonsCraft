@@ -104,7 +104,7 @@ _FLOOR_TILE_KIND = {
 }
 
 # Placed crafting-station object symbol -> station kind
-_STATION_KIND = {"Tc": "station_table", "Fu": "station_furnace", "An": "station_anvil"}
+_STATION_KIND = {"Tc": "station_table", "Fu": "station_furnace", "An": "station_anvil", "En": "station_enchant"}
 
 # Other placeable object symbols that are breakable but aren't "stations"
 # (no crafting grid attached to them).
@@ -390,7 +390,7 @@ MINING_TOOL_CATEGORY: dict[str, str] = {
     "wall_nether_rock": "pickaxe", "wall_fortress": "pickaxe",
     "ore_coal": "pickaxe", "ore_iron": "pickaxe", "ore_gold": "pickaxe",
     "ore_obsidian": "pickaxe",
-    "station_furnace": "pickaxe", "station_anvil": "pickaxe",
+    "station_furnace": "pickaxe", "station_anvil": "pickaxe", "station_enchant": "pickaxe",
     "dungeon_door": "pickaxe", "bell": "pickaxe",
     "tree": "axe", "wall_wood": "axe",
     "tree_crimson": "axe", "wall_crimson": "axe",
@@ -492,7 +492,7 @@ HELD_TORCH_DURATION_SECONDS = 120.0   # 2 minutes of continuous
 # pickaxe) to take damage at all, same idea as ore requiring a tool.
 STATION_MIN_TIER: dict[str, str] = {
     "station_furnace": "wood",
-    "station_anvil": "wood",
+    "station_anvil": "wood", "station_enchant": "wood",
     "dungeon_door": "stone",   # iron-tier — needs at least a stone pickaxe
 }
 
@@ -616,7 +616,7 @@ BREAKABLE_HP: dict[str, int] = {
     "ore_obsidian": 40,          # slow to mine, like Minecraft
     "station_table": 6,
     "station_furnace": 12,
-    "station_anvil": 18,
+    "station_anvil": 18, "station_enchant": 18,
     "chest": 6,
     "bookshelf": 6,
     "torch": 1,
@@ -710,6 +710,7 @@ BREAK_DROPS: dict[str, tuple[str, int]] = {
     "station_table": ("crafting_table", 1),
     "station_furnace": ("furnace", 1),
     "station_anvil": ("anvil", 1),
+    "station_enchant": ("enchanting_table", 1),
     "chest": ("chest", 1),
     "bookshelf": ("bookshelf", 1),
     "torch": ("torch", 1),

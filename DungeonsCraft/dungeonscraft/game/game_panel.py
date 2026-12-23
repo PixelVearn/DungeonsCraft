@@ -44,6 +44,7 @@ from dungeonscraft.core import skin as _skin_mod              # player skin colo
 from dungeonscraft.audio.sound_manager import SoundManager
 from dungeonscraft.rendering.tileset import TileSet
 from dungeonscraft.ui.ui import UI, CRAFT_TABLE_SIZE, CRAFT_ANVIL_SIZE, ITEM_NAMES, CHEST_ROWS, CHEST_COLS
+from dungeonscraft.ui.enchant_ui import EnchantUI
 from dungeonscraft.ui.book_ui import BookUI              # open-book screen (write at a lectern, read anywhere)
 from dungeonscraft.gameplay import books                 # written-book registry
 from dungeonscraft.gameplay import maps                  # explorer maps + buried treasure
@@ -146,7 +147,7 @@ class GamePanel(NetherfallMixin):
     PLACEABLE_ITEMS = frozenset((
         "rock", "stone", "smooth_stone", "obsidian", "wood_block", "crimson_wall", "nether_rock", "fortress_wall", "smooth_nether_rock", "smooth_nether_fence", "rail",
     *nf_floors.KIND_ITEMS,
-        "crafting_table", "furnace", "anvil", "chest", "torch",
+        "crafting_table", "furnace", "anvil", "enchanting_table", "chest", "torch",
         "door", "crimson_door", "fortress_door", "dungeon_door", "wood_floor", "stone_floor",
         "grass", "sand", "dirt", "sapling", "wheat_seeds", "fence", "stone_fence",
         "smooth_stone_fence", "crimson_fence", "fortress_fence", "lever", "campfire", "bed",
@@ -510,6 +511,7 @@ class GamePanel(NetherfallMixin):
 
         # Books: write at a lectern, read anywhere (see ui/book_ui.py, gameplay/books.py).
         self.book_ui = BookUI(self)
+        self.enchant_ui = EnchantUI(self)
         # Explorer maps (the librarian sells them): RMB unrolls one (see ui/map_ui.py, gameplay/maps.py).
         self.map_ui = MapUI(self)
 
@@ -1481,6 +1483,7 @@ class GamePanel(NetherfallMixin):
         self._sign_edit_lines = []
         self._sign_edit_active_line = 0
         self.book_ui.reset()
+        self.enchant_ui.reset()
         books.clear()              # written books belong to the world / save
         self.map_ui.reset()
         maps.clear()               # explorer maps + still-buried chests belong to the world / save too
@@ -6643,7 +6646,7 @@ class GamePanel(NetherfallMixin):
     _PLACED_SYMBOL = {
         "rock": "Wr", "stone": "Ws", "smooth_stone": "Wm", "obsidian": "Wo", "wood_block": "Ww", "crafting_table": "Tc", "furnace": "Fu",
         "crimson_wall": "Wn", "nether_rock": "Wk", "fortress_wall": "Wf", "smooth_nether_rock": "Wq",
-        "anvil": "An", "chest": "c", "torch": "L", "fence": "F", "stone_fence": "Sf",
+        "anvil": "An", "enchanting_table": "En", "chest": "c", "torch": "L", "fence": "F", "stone_fence": "Sf",
         "smooth_stone_fence": "Smf", "crimson_fence": "Nf", "fortress_fence": "Ff", "smooth_nether_fence": "Qf",
         "lever": "Lv", "campfire": "K",
         "composter": "Co", "lectern": "Le", "door": "|", "crimson_door": "Nd", "fortress_door": "Fd", "dungeon_door": "Id", "bed": "Bd", "sign": "Sg",
@@ -7294,6 +7297,8 @@ class GamePanel(NetherfallMixin):
         elif item_name == "furnace":
             self.world.objects[(tx, ty)] = "Fu"
             self._furnace_state.setdefault(self._wkey((tx, ty)), self._new_furnace_state())
+        elif item_name == "enchanting_table":
+            self.world.objects[(tx, ty)] = "En"
         elif item_name == "anvil":
             self.world.objects[(tx, ty)] = "An"
         elif item_name == "chest":
@@ -10245,7 +10250,7 @@ class GamePanel(NetherfallMixin):
         crafting table, anvil, furnace, sign editor) is currently open."""
         return (self.inventory_open or self.chest_open or self.crafting_table_open
                 or self.anvil_open or self.furnace_open or self.sign_editor_open
-                or self.book_ui.open
+                or self.book_ui.open or self.enchant_ui.open
                 or self.trade_open or self.standing_open)
 
     def _close_inventory(self):
@@ -10271,7 +10276,9 @@ class GamePanel(NetherfallMixin):
         which shouldn't normally happen given _open_sign_editor's own
         mutual-exclusion closes, but this ordering makes that impossible
         to get wrong regardless)."""
-        if self.book_ui.open:
+        if self.enchant_ui.open:
+            self.enchant_ui.close()
+        elif self.book_ui.open:
             self.book_ui.close_saving()   # (typing/Esc are handled inside BookUI; this is the safety net)
         elif self.sign_editor_open:
             self._close_sign_editor(save=True)
@@ -12964,6 +12971,8 @@ class GamePanel(NetherfallMixin):
                 # sign editor below: typed letters must never leak into key bindings.
                 if self.book_ui.open and self.book_ui.handle_event(event):
                     continue
+                if self.enchant_ui.open and self.enchant_ui.handle_event(event):
+                    continue
                 if self.map_ui.open and self.map_ui.handle_event(event):
                     continue
 
@@ -13168,7 +13177,7 @@ class GamePanel(NetherfallMixin):
             if (not self.game_over and not self.paused and not self.inventory_open
                     and not self.chest_open and not self.crafting_table_open
                     and not self.anvil_open and not self.furnace_open
-                    and not self.sign_editor_open and not self.book_ui.open and not self.trade_open
+                    and not self.sign_editor_open and not self.book_ui.open and not self.enchant_ui.open and not self.trade_open
                     and not self.standing_open):
                 # Pause from InputManager
                 if self.input_manager.consume_pause():
@@ -13364,6 +13373,8 @@ class GamePanel(NetherfallMixin):
                         self._open_furnace(mouse_tile)
                     elif target_symbol == "Tc":
                         self._open_crafting_table(mouse_tile)
+                    elif target_symbol == "En":
+                        self.enchant_ui.open_table()
                     elif target_symbol == "An":
                         self._open_anvil(mouse_tile)
                     elif target_symbol == "Bd":
@@ -13857,7 +13868,7 @@ class GamePanel(NetherfallMixin):
             if (not self.game_over and not self.paused and not self.inventory_open
                     and not self.chest_open and not self.crafting_table_open
                     and not self.anvil_open and not self.furnace_open
-                    and not self.sign_editor_open and not self.book_ui.open and not self.trade_open
+                    and not self.sign_editor_open and not self.book_ui.open and not self.enchant_ui.open and not self.trade_open
                     and not self.standing_open
                     and self.player.attack_hitbox_active()
                     and not self.player.attack_damage_applied):
@@ -14025,7 +14036,7 @@ class GamePanel(NetherfallMixin):
             return
         if (self.inventory_open or self.chest_open or self.crafting_table_open
                 or self.anvil_open or self.furnace_open or self.sign_editor_open
-                or self.book_ui.open
+                or self.book_ui.open or self.enchant_ui.open
                 or self.trade_open or self.standing_open or self.paused or self.game_over):
             return
 
@@ -14196,6 +14207,8 @@ class GamePanel(NetherfallMixin):
         if self.book_ui.open:
             self.book_ui.draw(self.screen, sw, sh)
         self.magic.draw(self, self.screen)
+        if self.enchant_ui.open:
+            self.enchant_ui.draw(self.screen, sw, sh)
         if self.map_ui.open:
             self.map_ui.draw(self.screen, sw, sh)
 

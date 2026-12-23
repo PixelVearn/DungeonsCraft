@@ -149,6 +149,7 @@ _ITEM_TILES1_CELL = {
     "crafting_table": (9, 7),
     "furnace":        (9, 6),
     "anvil":          (10, 7),
+    "enchanting_table": (6, 14),
     "chest":          (7, 11),
     "door":           (11, 10),
     "dungeon_door":   (13, 10),
@@ -370,6 +371,7 @@ ITEM_NAMES = {
     "crafting_table": "Crafting Table",
     "furnace":        "Furnace",
     "anvil":          "Anvil",
+    "enchanting_table": "Enchanting Table",
     "chest":          "Chest",
     "door":           "Door",
     "dungeon_door":   "Dungeon Door",
@@ -434,6 +436,7 @@ _ITEM_USE_HINT = {
     "crafting_table": "RMB: Place",
     "furnace":        "RMB: Place",
     "anvil":          "RMB: Place",
+    "enchanting_table": "RMB: Place (turns books into spell tomes)",
     "chest":          "RMB: Place",
     "door":           "RMB: Place",
     "dungeon_door":   "RMB: Place",
@@ -486,7 +489,10 @@ class _BookAwareDict(dict):
 
 
 ITEM_NAMES.update({k: v[0] for k, v in magic.SPELLS.items()})
-dict.update(_ITEM_TILES1_CELL, {k: _ITEM_TILES1_CELL_BOOK for k in magic.SPELLS})
+dict.update(_ITEM_TILES1_CELL, {       # each spell book has its own cover on row 14
+    "fire_tome": (8, 14), "frost_tome": (9, 14), "heal_tome": (10, 14),
+    "storm_tome": (11, 14), "shadow_tome": (12, 14)})
+_ITEM_USE_HINT.update({k: f"SPACE: Cast ({v[2]} energy, magic level {v[1]})" for k, v in magic.SPELLS.items()})
 ITEM_NAMES = _BookAwareDict(ITEM_NAMES, books.display_name)
 _ITEM_USE_HINT = _BookAwareDict(_ITEM_USE_HINT, books.use_hint)
 _ITEM_TILES1_CELL = _BookAwareDict(_ITEM_TILES1_CELL, lambda _n: _ITEM_TILES1_CELL_BOOK)
