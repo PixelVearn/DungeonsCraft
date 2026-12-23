@@ -9178,6 +9178,15 @@ class GamePanel(NetherfallMixin):
                             LightKind.TORCH))
 
         sources.extend(self._nf_light_sources(start_tx, end_tx, start_ty, end_ty))   # skull gates, Vearn
+
+        # Daylight down the up stairs, so the way out shows without a torch.  Added here and not in
+        # _enumerate_fire_sources: it is only for seeing, monster spawning is unchanged.
+        if self.current_depth == DEPTH_DUNGEON:
+            half = self.tile_size // 2
+            for (tx, ty), symbol in window_items(self.world.objects, start_tx, end_tx, start_ty, end_ty):
+                if symbol == "u" and in_view(tx, ty):
+                    sources.append((tx * self.tile_size + half, ty * self.tile_size + half,
+                                    LightKind.STAIR_DAYLIGHT))
         return sources
 
     def _is_position_lit(self, px: float, py: float) -> bool:

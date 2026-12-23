@@ -298,6 +298,9 @@ class LightKind:
     built for lighting, so they get less reach than a dedicated
     campfire."""
     TORCH   = (5.0, 255)
+    # Daylight falling down the way out of a Dungeon (not the Deep): smaller and softer than a
+    # torch, slightly cool.  Enough to find the up stair, not to light a room.
+    STAIR_DAYLIGHT = (3.5, 210, (215, 230, 255))
     CAMPFIRE = (6.5, 255)
     FURNACE  = (4, 220)
     # Night Vision potion: a small, dimmer glow around the DRINKER only.
@@ -350,7 +353,7 @@ class LightingSystem:
         called at all (see _get_light_stamp's cache-key comment).
         """
         for kind in (LightKind.TORCH, LightKind.CAMPFIRE, LightKind.FURNACE,
-                     LightKind.NIGHT_VISION, LightKind.LAVA, LightKind.MAGMA_SLIME,
+                     LightKind.NIGHT_VISION, LightKind.STAIR_DAYLIGHT, LightKind.LAVA, LightKind.MAGMA_SLIME,
                      LightKind.NETHER_GATE_OPEN, LightKind.NETHER_GATE_LIT, LightKind.NETHER_VEARN):
             self._get_light_stamp(int(kind[0] * tile_size), kind[1],
                                   kind[2] if len(kind) > 2 else None)
