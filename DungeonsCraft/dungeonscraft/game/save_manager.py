@@ -1178,6 +1178,11 @@ def _deserialise_into(data: dict, game_panel):
     # overwrite it.
     if gp.equipped.get("offhand") != "torch":
         gp._torch_offhand_seconds_remaining = None
+    # Equipped-wear map may also hold a spell tome under "offhand"; clear
+    # it if the loaded off-hand item is not a tome (nothing/torch).
+    _off = gp.equipped.get("offhand")
+    if not (isinstance(_off, str) and _off.endswith("_tome")):
+        gp._armor_equipped_uses_remaining.pop("offhand", None)
 
 
 # ──────────────────────────────────────────────────────────────────────────────

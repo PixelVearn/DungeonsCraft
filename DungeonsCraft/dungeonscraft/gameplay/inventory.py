@@ -321,7 +321,7 @@ class Inventory:
         self._toss_callback = toss_callback
         self._take_tracked_uses = take_tracked_uses or (lambda area, src, name: None)
         self._on_item_crafted = on_item_crafted or (lambda name, count: None)
-        self._on_offhand_removed = on_offhand_removed or (lambda name: None)
+        self._on_offhand_removed = on_offhand_removed or (lambda name, source_slot=None: None)
         self._on_offhand_equipped = on_offhand_equipped or (lambda name, slot_idx: None)
         self._is_slot_locked = is_slot_locked or (lambda slot_idx: False)
         self._on_item_relocated = on_item_relocated or (lambda old_idx, new_idx: None)
@@ -1171,7 +1171,7 @@ class Inventory:
                             # — this swap path would then have the
                             # exact same used-torch merge risk as the
                             # plain pickup path does.
-                            self._on_offhand_removed(current)
+                            self._on_offhand_removed(current, source_slot)
                             self._on_offhand_equipped(name, source_slot)
                         elif slot_name in crafting.ARMOR_SLOTS:
                             # UNLIKE offhand, this path is genuinely live

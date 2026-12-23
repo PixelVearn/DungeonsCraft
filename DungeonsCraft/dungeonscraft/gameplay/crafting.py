@@ -337,8 +337,11 @@ OFFHAND_ITEMS = {"torch"}
 
 
 def is_offhand_item(item_name: str) -> bool:
-    """True if item_name can be equipped in the off-hand slot."""
-    return item_name in OFFHAND_ITEMS
+    """True if item_name can be equipped in the off-hand slot (torches + spell tomes)."""
+    if item_name in OFFHAND_ITEMS:
+        return True
+    from dungeonscraft.gameplay import magic
+    return item_name in magic.SPELLS
 
 
 # ── Smelting (furnace) ──────────────────────────────────────────────────────

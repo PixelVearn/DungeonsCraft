@@ -215,7 +215,7 @@ class Magic:
             self.energy = self.max_energy
             _say(gp, f"Magic level {self.level}!")
 
-    def cast(self, gp, item: str) -> bool:
+    def cast(self, gp, item: str, offhand: bool = False) -> bool:
         _name, need, cost, cooldown, _uses, power, colour, _ing = SPELLS[item]
         if self.cooldown > 0:
             return False
@@ -259,7 +259,10 @@ class Magic:
 
         self.energy -= cost
         self.cooldown = cooldown
-        gp._consume_tool_durability(gp._selected_slot)
+        if offhand:
+            gp._consume_offhand_tome_durability(item)
+        else:
+            gp._consume_tool_durability(gp._selected_slot)
         return True
 
     def draw_world(self, gp, screen) -> None:
@@ -328,6 +331,9 @@ class Magic:
                 pygame.draw.circle(screen, SPELLS[slot[0]][6], (rect.right - 8, rect.top + 8), 5)
 
         held = gp._held_item_name()
+        offhand = gp.equipped.get("offhand")
+        if held not in SPELLS and offhand in SPELLS:
+            held = offhand
         if held not in SPELLS and self.energy >= self.max_energy:
             return
         x, y, w = 10, 10, 160

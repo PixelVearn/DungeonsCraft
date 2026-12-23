@@ -4988,14 +4988,38 @@ class GamePanel(NetherfallMixin):
         return lookup
 
     def _offhand_durability_display(self):
-        """(seconds_remaining, max_seconds) for the off-hand torch
-        durability bar, or None if no torch is equipped off-hand at
-        all (see _draw_item's "unused/absent = no bar" rule)."""
-        if self.equipped.get("offhand") != "torch":
-            return None
-        if self._torch_offhand_seconds_remaining is None:
-            return None
-        return (self._torch_offhand_seconds_remaining, HELD_TORCH_DURATION_SECONDS)
+        """(remaining, max) for the off-hand item's durability bar: a
+        torch's burn seconds, or a spell tome's remaining casts. None if
+        nothing tracked is equipped off-hand (see _draw_item's
+        "unused/absent = no bar" rule)."""
+        off = self.equipped.get("offhand")
+        if off == "torch":
+            if self._torch_offhand_seconds_remaining is None:
+                return None
+            return (self._torch_offhand_seconds_remaining, HELD_TORCH_DURATION_SECONDS)
+        if off in magic.SPELLS:
+            tracked = self._armor_equipped_uses_remaining.get("offhand")
+            if tracked is not None and tracked[0] == off:
+                return (tracked[1], magic.SPELLS[off][4])
+        return None
+
+    def _consume_offhand_tome_durability(self, item_name: str):
+        """One cast from the spell tome equipped in the off-hand wears
+        that tome (tracked in _armor_equipped_uses_remaining["offhand"],
+        the same equip-slot durability map armor uses). At 0 casts it
+        breaks and the off-hand slot empties."""
+        if self.equipped.get("offhand") != item_name:
+            return
+        max_uses = magic.SPELLS[item_name][4]
+        tracked = self._armor_equipped_uses_remaining.get("offhand")
+        remaining = tracked[1] if tracked is not None and tracked[0] == item_name else max_uses
+        remaining -= 1
+        if remaining <= 0:
+            self._armor_equipped_uses_remaining.pop("offhand", None)
+            self.equipped["offhand"] = None
+            self.sound.play_item_break()
+        else:
+            self._armor_equipped_uses_remaining["offhand"] = (item_name, remaining)
 
     def _equipped_armor_durability(self, slot_name: str):
         """(remaining, max_uses) for the durability bar/tooltip of
@@ -5075,7 +5099,7 @@ class GamePanel(NetherfallMixin):
             self._torch_seconds_remaining[placed_slot] = ("torch", seconds_remaining)
         return leftover
 
-    def _on_offhand_torch_removed(self, item_name: str):
+    def _on_offhand_torch_removed(self, item_name: str, incoming_source_slot: int | None = None):
         """
         Wired as Inventory's on_offhand_removed callback (see
         inventory.Inventory.__init__'s own docstring for the full
@@ -5124,6 +5148,9 @@ class GamePanel(NetherfallMixin):
         like any ordinary item, and tracking nothing for it is
         correct rather than a missed case.
         """
+        if item_name in magic.SPELLS:
+            self._on_offhand_tome_removed(item_name, incoming_source_slot)
+            return
         if item_name != "torch":
             return
 
@@ -5162,6 +5189,49 @@ class GamePanel(NetherfallMixin):
             # exit point in _placed_torch_seconds_remaining's picture.
             self._toss_item_in_front("torch", leftover, torch_seconds_remaining=secs)
 
+    def _on_offhand_tome_removed(self, item_name: str, incoming_source_slot: int | None = None):
+        """A used spell tome just left the off-hand slot: bank its
+        remaining casts into the slot it lands in (mirrors
+        _on_armor_removed), so re-equipping resumes its wear instead of
+        resetting to full."""
+        tracked = self._armor_equipped_uses_remaining.pop("offhand", None)
+        if tracked is None or tracked[0] != item_name:
+            return
+        inv = self.inv_system
+        if inv.dragging != (item_name, 1):
+            self._armor_equipped_uses_remaining["offhand"] = tracked
+            return
+        # Swap: lift the incoming off-hand item's own banked wear out
+        # before placing this one, so it is not overwritten if it lands
+        # in the same slot (same handling as _on_armor_removed).
+        incoming_wear = None
+        incoming_name = inv.equipped.get("offhand")
+        if incoming_source_slot is not None and incoming_name is not None:
+            entry = self._tool_uses_remaining.get(incoming_source_slot)
+            if entry is not None and entry[0] == incoming_name:
+                incoming_wear = self._tool_uses_remaining.pop(incoming_source_slot)
+        leftover, placed_slot = inv.add_item_to_empty_slot_only(item_name, 1)
+        inv.dragging = None
+        inv.drag_src = None
+        inv.drag_src_area = None
+        if placed_slot is not None and leftover == 0:
+            self._tool_uses_remaining[placed_slot] = tracked
+        if leftover > 0:
+            self._toss_item_in_front(item_name, leftover, uses_remaining=tracked[1])
+        if incoming_wear is not None:
+            self._armor_equipped_uses_remaining["offhand"] = incoming_wear
+
+    def _on_offhand_tome_equipped(self, item_name: str, source_slot: int | None):
+        """Resume a spell tome's banked wear (if any) when it enters the
+        off-hand slot, and drop stale wear left by a different tome."""
+        entry = self._armor_equipped_uses_remaining.get("offhand")
+        if entry is not None and entry[0] != item_name:
+            self._armor_equipped_uses_remaining.pop("offhand", None)
+        if source_slot is not None:
+            tracked = self._tool_uses_remaining.get(source_slot)
+            if tracked is not None and tracked[0] == item_name:
+                self._armor_equipped_uses_remaining["offhand"] = self._tool_uses_remaining.pop(source_slot)
+
     def _on_offhand_torch_equipped(self, item_name: str, source_slot: int | None):
         """
         Wired as Inventory's on_offhand_equipped callback — called the
@@ -5193,6 +5263,9 @@ class GamePanel(NetherfallMixin):
         one off-hand slot, so keying on it would be exactly the
         global-counter mistake this replaces.
         """
+        if item_name in magic.SPELLS:
+            self._on_offhand_tome_equipped(item_name, source_slot)
+            return
         if item_name != "torch":
             return
 
@@ -5396,9 +5469,11 @@ class GamePanel(NetherfallMixin):
         if self._nf_try_skull_interact():       # Cursed Skulls <-> skull-gate frames (works empty-handed too)
             return
         if self._selected_slot >= len(self._slots):
+            self._cast_offhand_tome()
             return
         slot = self._slots[self._selected_slot]
         if slot is None:
+            self._cast_offhand_tome()
             return
         name, count = slot
 
@@ -5443,6 +5518,17 @@ class GamePanel(NetherfallMixin):
             self.map_ui.open_map(name)        # RMB with an explorer map in hand: unroll it
         elif name in self.PLACEABLE_ITEMS:
             self._place_block(name)
+        else:
+            # Main hand has no RMB action (sword, bow, tool, ...): let a
+            # spell tome in the off-hand cast instead.
+            self._cast_offhand_tome()
+
+    def _cast_offhand_tome(self) -> bool:
+        """Cast the spell tome equipped in the off-hand slot, if any."""
+        item = self.equipped.get("offhand")
+        if item in magic.SPELLS:
+            return self.magic.cast(self, item, offhand=True)
+        return False
 
     # ── Explorer maps + buried treasure (gameplay/maps.py, ui/map_ui.py) ──────────────
 
