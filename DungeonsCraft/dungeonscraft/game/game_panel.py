@@ -383,6 +383,7 @@ class GamePanel(NetherfallMixin):
         self.lighting = LightingSystem()
         self.lighting.prewarm(self.tile_size)
         self.item_drops = ItemDropSystem()
+        self._drop_anchor = (0, 0)   # the (_cx, _cy) every drop's local position is measured from
         # Save-file-loaded drops waiting for their OWN depth's viewport
         # to actually load before they can be placed at a correct local
         # position — see _materialize_pending_drops for why this can't
@@ -1668,6 +1669,7 @@ class GamePanel(NetherfallMixin):
         self.monsters = [m for m in monsters_before_build] + new_monsters
         self.sheep = [s for s in sheep_before_build]
 
+        self._reanchor_drops()
         self._materialize_pending_drops(DEPTH_OVERWORLD)
         self._restore_stashed_mobs(DEPTH_OVERWORLD)
         self._thaw_window_mobs(DEPTH_OVERWORLD)
@@ -2077,6 +2079,18 @@ class GamePanel(NetherfallMixin):
                 out.extend(entries)
         return out
 
+    def _reanchor_drops(self) -> None:
+        """Move EVERY drop (all depths) along when the viewport centre changes, whether it slid
+        or was rebuilt (stairs, respawn).  Without this, loot lands whole chunks away."""
+        ax, ay = self._drop_anchor
+        dx = (ax - self._cx) * (CHUNK_W - 2) * self.tile_size
+        dy = (ay - self._cy) * (CHUNK_H - 2) * self.tile_size
+        if dx or dy:
+            for drop in self.item_drops.drops:
+                drop.x += dx
+                drop.y += dy
+        self._drop_anchor = (self._cx, self._cy)
+
     def _materialize_pending_drops(self, depth: int):
         """
         Spawn live ItemDrop objects for every drop a save file had on
@@ -2387,10 +2401,12 @@ class GamePanel(NetherfallMixin):
         self.monsters = [m for m in monsters_before_build] + new_monsters
         self._refresh_cart_solids()
 
-        # Carts parked on this level (see _stash_carts) are put back where they were left. This
-        # loader is the one every staircase uses, and it used to skip the restore -- the cart
-        # only reappeared after a save + reload.
-        self._restore_stashed_carts(depth)
+        # This loader is the one every staircase uses: bring back everything left on this level
+        # (loot, parked carts, stashed and frozen monsters).
+        self._reanchor_drops()
+        self._materialize_pending_drops(depth)
+        self._restore_stashed_mobs(depth)
+        self._thaw_window_mobs(depth)
 
     def _load_dungeon(self, spawn_stair: str = "u", depth: int | None = None,
                       target_local: tuple[int, int] | None = None):
@@ -2526,6 +2542,7 @@ class GamePanel(NetherfallMixin):
         self.monsters = new_monsters
         self._refresh_cart_solids()
 
+        self._reanchor_drops()
         self._materialize_pending_drops(depth)
         self._restore_stashed_mobs(depth)
         self._thaw_window_mobs(depth)
@@ -3136,9 +3153,7 @@ class GamePanel(NetherfallMixin):
         # to one side, well outside where the player can see or reach
         # it — which is exactly why leaving the chunk and coming back
         # made dropped items look like they'd vanished.
-        for drop in self.item_drops.drops:
-            drop.x -= px_shift
-            drop.y -= py_shift
+        self._reanchor_drops()
 
         # ── ... and every arrow / egg, flying or stuck, by the same delta ─
         # Without this a stuck arrow was lost the moment you crossed a chunk. Like the drops they
