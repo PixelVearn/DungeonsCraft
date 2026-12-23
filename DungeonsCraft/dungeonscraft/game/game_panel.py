@@ -47,6 +47,7 @@ from dungeonscraft.ui.ui import UI, CRAFT_TABLE_SIZE, CRAFT_ANVIL_SIZE, ITEM_NAM
 from dungeonscraft.ui.book_ui import BookUI              # open-book screen (write at a lectern, read anywhere)
 from dungeonscraft.gameplay import books                 # written-book registry
 from dungeonscraft.gameplay import maps                  # explorer maps + buried treasure
+from dungeonscraft.core import clipboard
 from dungeonscraft.ui.map_ui import MapUI                # the unrolled-map screen
 from dungeonscraft.world.world_map import WorldMap
 from dungeonscraft.world import doors as door_symbols
@@ -734,6 +735,8 @@ class GamePanel(NetherfallMixin):
         self._recipe_ghost: list | None = None
         self._recipe_book_category: str = "all"
         self._recipe_book_scroll: int = 0
+        self._recipe_search: str = ""
+        self._recipe_search_focus: bool = False
 
         # (Equipped armor/off-hand now lives on self.inv_system — see
         # inventory.py — reachable as gp.equipped via the forwarding
@@ -8402,6 +8405,7 @@ class GamePanel(NetherfallMixin):
             crafting.BOOK_CATEGORIES, self._recipe_book_category,
             recipes, self._unlocked_recipes, self._recipe_book_scroll,
             craftable_outputs=craftable,
+            search=self._recipe_search, search_focus=self._recipe_search_focus,
         )
 
     def _toast_dt(self, key: str) -> float:
@@ -10669,6 +10673,20 @@ class GamePanel(NetherfallMixin):
 
         self._sync_slots_to_inv()
 
+    def _paste_into_sign(self, text: str) -> None:
+        """Fill the sign from the active line down; long text carries onto the next lines."""
+        row = self._sign_edit_active_line
+        for i, part in enumerate(text.strip("\n").split("\n")):
+            if i:
+                row += 1
+            while part and row < self.SIGN_MAX_LINES:
+                room = self.SIGN_MAX_LINE_CHARS - len(self._sign_edit_lines[row])
+                self._sign_edit_lines[row] += part[:room]
+                part = part[room:]
+                if part:
+                    row += 1
+        self._sign_edit_active_line = min(row, self.SIGN_MAX_LINES - 1)
+
     def _toggle_recipe_book(self):
         """The book-icon button next to either station's grid — opens
         (resetting to the "All" tab and no scroll, per recipe_book_open's
@@ -10680,6 +10698,27 @@ class GamePanel(NetherfallMixin):
         self.recipe_book_open = not self.recipe_book_open
         if self.recipe_book_open:
             self._recipe_book_category = "all"
+            self._recipe_book_scroll = 0
+        self._recipe_search = ""
+        self._recipe_search_focus = False
+
+    def _recipe_search_key(self, event) -> None:
+        """A key pressed while the recipe book's search box has the cursor."""
+        text = self._recipe_search
+        if event.key == pygame.K_ESCAPE:
+            text = ""
+            self._recipe_search_focus = False
+        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self._recipe_search_focus = False
+        elif clipboard.is_paste(event):
+            text += clipboard.get_line()
+        elif event.key == pygame.K_BACKSPACE:
+            text = text[:-1]
+        elif event.unicode and event.unicode.isprintable():
+            text += event.unicode
+        text = text[:24]
+        if text != self._recipe_search:
+            self._recipe_search = text
             self._recipe_book_scroll = 0
 
     def _recipe_book_visible_recipes(self) -> list:
@@ -10696,7 +10735,8 @@ class GamePanel(NetherfallMixin):
             crafting.CRAFTING_RECIPES_ANVIL if self.anvil_open
             else crafting.CRAFTING_RECIPES_TABLE_FULL
         )
-        cat = self._recipe_book_category
+        query = self._recipe_search.strip().lower()
+        cat = "all" if query else self._recipe_book_category   # a search looks in every tab
         # Locked recipes are hidden completely (vanilla Minecraft
         # behaviour): you only ever see what you have discovered.
         # One row per output item: Suspicious Stew has one recipe per flower
@@ -10706,7 +10746,8 @@ class GamePanel(NetherfallMixin):
         for r in station_recipes:
             if (r.output in self._unlocked_recipes
                     and (cat == "all" or crafting.RECIPE_CATEGORY.get(r.output) == cat)
-                    and r.output not in seen_outputs):
+                    and r.output not in seen_outputs
+                    and query in ITEM_NAMES.get(r.output, r.output.replace("_", " ")).lower()):
                 seen_outputs.add(r.output)
                 matching.append(r)
         return matching
@@ -10743,8 +10784,15 @@ class GamePanel(NetherfallMixin):
         if not self.recipe_book_open:
             return False
 
+        self._recipe_search_focus = layout["search"].collidepoint(mouse_pos)
+        if self._recipe_search_focus:
+            return True
+
         for (cat_id, _label), rect in zip(crafting.BOOK_CATEGORIES, layout["tabs"]):
             if rect.collidepoint(mouse_pos):
+                if self._recipe_search:            # picking a tab ends the search
+                    self._recipe_search = ""
+                    self._recipe_book_scroll = 0
                 if cat_id != self._recipe_book_category:
                     self._recipe_book_category = cat_id
                     self._recipe_book_scroll = 0   # new tab starts at the top,
@@ -12827,6 +12875,13 @@ class GamePanel(NetherfallMixin):
                 if self.map_ui.open and self.map_ui.handle_event(event):
                     continue
 
+                # Recipe search box: typed letters must not reach the key bindings (E would
+                # close the table, Q would drop items).
+                if (self.recipe_book_open and self._recipe_search_focus
+                        and event.type == pygame.KEYDOWN):
+                    self._recipe_search_key(event)
+                    continue
+
                 # ── Sign editor keyboard/mouse capture, while open ──────
                 # Intercepted HERE, before process_event/debug even see
                 # the event, and unconditionally `continue`s — a
@@ -12863,6 +12918,8 @@ class GamePanel(NetherfallMixin):
                         continue
                     if event.key == pygame.K_ESCAPE:
                         self._close_sign_editor(save=True)
+                    elif clipboard.is_paste(event):
+                        self._paste_into_sign(clipboard.get_text())
                     elif event.key == pygame.K_BACKSPACE:
                         line = self._sign_edit_lines[self._sign_edit_active_line]
                         self._sign_edit_lines[self._sign_edit_active_line] = line[:-1]

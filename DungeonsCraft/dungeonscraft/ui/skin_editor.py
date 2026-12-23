@@ -21,6 +21,7 @@ import colorsys
 
 import pygame
 
+from dungeonscraft.core import clipboard
 from dungeonscraft.core import skin
 
 C_BG        = (10, 10, 20)
@@ -242,6 +243,8 @@ class SkinEditor:
                                     say("That name is empty or already used")
                         elif event.key == pygame.K_ESCAPE:
                             typing = None
+                        elif clipboard.is_paste(event):
+                            typing[1] = (typing[1] + clipboard.get_line())[:skin.MAX_NAME]
                         elif event.key == pygame.K_BACKSPACE:
                             typing[1] = typing[1][:-1]
                         elif event.unicode and event.unicode.isprintable() and len(typing[1]) < skin.MAX_NAME:
@@ -560,6 +563,13 @@ class SkinEditor:
                             finish_hex()
                         elif event.key == pygame.K_ESCAPE:
                             hex_edit = False
+                        elif clipboard.is_paste(event):
+                            code = "".join(c for c in clipboard.get_line() if c in HEX_DIGITS)[:6].upper()
+                            if code:
+                                hex_text, hex_fresh = code, False
+                                if len(code) == 6 and _parse_hex(code) is not None:
+                                    set_rgb(_parse_hex(code))
+                                    hex_fresh = True
                         elif event.key == pygame.K_BACKSPACE:
                             hex_text = "" if hex_fresh else hex_text[:-1]
                             hex_fresh = False

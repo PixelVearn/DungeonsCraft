@@ -28,6 +28,7 @@ import random
 
 import pygame
 
+from dungeonscraft.core import clipboard
 from dungeonscraft.gameplay import books
 
 # ── geometry. Wrapping uses fixed pixel sizes so a page saved on one screen can never overflow
@@ -650,13 +651,21 @@ class BookUI:
             elif k in (pygame.K_RETURN, pygame.K_KP_ENTER):
                 if self.title.strip():
                     self._commit(sign=True)
+            elif clipboard.is_paste(event):
+                self.title = (self.title + clipboard.get_line())[:books.MAX_TITLE]
             elif k == pygame.K_BACKSPACE:
                 self.title = self.title[:-1]
             elif event.unicode and event.unicode.isprintable() and len(self.title) < books.MAX_TITLE:
                 self.title += event.unicode
             return
 
-        if k == pygame.K_ESCAPE:
+        if clipboard.is_paste(event):
+            for ch in clipboard.get_text():
+                before = self.pages[self.page]
+                self._type(ch)
+                if ch != " " and self.pages[self.page] == before:
+                    break                                      # page is full
+        elif k == pygame.K_ESCAPE:
             self._commit(sign=False)                           # Esc = Done
         elif k == pygame.K_PAGEUP:
             self._flip(-1)

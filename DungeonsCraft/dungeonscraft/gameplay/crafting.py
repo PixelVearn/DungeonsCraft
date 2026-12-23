@@ -1169,9 +1169,9 @@ RECIPE_CATEGORY: dict[str, str] = {
     "paper": "building",
     "book": "furniture",
     "bookshelf": "furniture",
-    # Food & kitchen (no Food tab: these sit with the other "everything else")
-    "bowl": "furniture", "mushroom_soup": "furniture", "suspicious_soup": "furniture",
-    "bread": "furniture",
+    # ── Food & kitchen ──
+    "bowl": "food", "mushroom_soup": "food", "suspicious_soup": "food",
+    "bread": "food",
 }
 
 RECIPE_CATEGORY.update({_it: "furniture" for _it in _furniture.ALL_ITEMS})
@@ -1185,6 +1185,7 @@ BOOK_CATEGORIES: list[tuple[str, str]] = [
     ("armor", "Armor"),
     ("building", "Building"),
     ("furniture", "Furniture"),
+    ("food", "Food"),
 ]
 
 

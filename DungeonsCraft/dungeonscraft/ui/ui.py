@@ -1408,10 +1408,12 @@ class UI:
         # its own content for no reason. Computing it from
         # tab_h/row_h/ROWS_VISIBLE/arrow_size directly means the two
         # can't drift apart like that again.
-        tab_h = 30
+        tab_h = 24
+        tab_rows = 2
+        search_h = 24
         row_h = 40
         arrow_size = 20
-        rows_top_offset = tab_h + 8
+        rows_top_offset = tab_h * tab_rows + 8 + search_h + 6
         arrow_strip_h = arrow_size + 10   # room for scroll_down below the
                                           # last row, even when this
                                           # category doesn't need
@@ -1429,11 +1431,15 @@ class UI:
         panel_y = max(10, min(grid_top + total_h // 2 - panel_h // 2, screen_h - panel_h - 10))
         panel = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
 
-        tab_w = panel_w // max(1, num_categories)
+        per_row = max(1, -(-num_categories // tab_rows))
+        tab_w = panel_w // per_row
         tabs = [
-            pygame.Rect(panel.x + i * tab_w, panel.y, tab_w, tab_h)
+            pygame.Rect(panel.x + (i % per_row) * tab_w, panel.y + (i // per_row) * tab_h,
+                        tab_w, tab_h)
             for i in range(num_categories)
         ]
+        search = pygame.Rect(panel.x + 8, panel.y + tab_h * tab_rows + 6,
+                             panel_w - arrow_size - 22, search_h)
 
         rows_top = panel.y + rows_top_offset
         rows = [
@@ -1442,7 +1448,7 @@ class UI:
         ]
 
         rows_bottom = rows_top + self.RECIPE_BOOK_ROWS_VISIBLE * row_h
-        scroll_up = pygame.Rect(panel.right - arrow_size - 6, panel.y + tab_h + 4,
+        scroll_up = pygame.Rect(panel.right - arrow_size - 6, search.y + 2,
                                  arrow_size, arrow_size)
         # Anchored to rows_bottom (the dedicated arrow_strip_h space
         # reserved above), not panel.bottom — keeps a consistent gap
@@ -1453,7 +1459,7 @@ class UI:
                                    arrow_size, arrow_size)
 
         return {
-            "button": button, "panel": panel, "tabs": tabs, "rows": rows,
+            "button": button, "panel": panel, "tabs": tabs, "search": search, "rows": rows,
             "scroll_up": scroll_up, "scroll_down": scroll_down,
         }
 
@@ -1489,7 +1495,7 @@ class UI:
     def draw_recipe_book(self, screen, screen_w, screen_h, size,
                           categories, current_category,
                           recipes, unlocked_outputs, scroll,
-                          craftable_outputs=()):
+                          craftable_outputs=(), search="", search_focus=False):
         """
         The book panel itself — only called while recipe_book_open is
         True. `categories` is BOOK_CATEGORIES (list of (id, label)
@@ -1523,7 +1529,7 @@ class UI:
         pygame.draw.rect(screen, (160, 110, 50), panel, 2, border_radius=6)
 
         for (cat_id, label), rect in zip(categories, layout["tabs"]):
-            active = (cat_id == current_category)
+            active = (cat_id == current_category) and not search.strip()
             bg = (70, 50, 30) if active else (48, 40, 32)
             pygame.draw.rect(screen, bg, rect)
             txt_color = (240, 220, 180) if active else (150, 135, 115)
@@ -1539,11 +1545,24 @@ class UI:
             screen.blit(test, (rect.centerx - test.get_width() // 2,
                                rect.centery - test.get_height() // 2))
         pygame.draw.line(screen, (160, 110, 50),
-                         (panel.x, layout["tabs"][0].bottom),
-                         (panel.right, layout["tabs"][0].bottom), 2)
+                         (panel.x, layout["tabs"][-1].bottom),
+                         (panel.right, layout["tabs"][-1].bottom), 2)
+
+        box = layout["search"]
+        pygame.draw.rect(screen, (26, 22, 18), box, border_radius=3)
+        pygame.draw.rect(screen, (230, 190, 110) if search_focus else (110, 90, 66), box, 1,
+                         border_radius=3)
+        caret = "|" if search_focus and (pygame.time.get_ticks() // 500) % 2 == 0 else ""
+        typed = search + caret
+        hint = not search and not search_focus
+        surf = self.font_small.render("Search..." if hint else typed, True,
+                                      (120, 108, 92) if hint else (240, 220, 180))
+        clip = max(0, surf.get_width() - (box.width - 12))       # keep the end of long text visible
+        screen.blit(surf, (box.x + 6, box.centery - surf.get_height() // 2),
+                    pygame.Rect(clip, 0, box.width - 12, surf.get_height()))
 
         if not recipes and layout["rows"]:
-            msg = self.font_small.render("No recipes discovered yet", True, (130, 118, 100))
+            msg = self.font_small.render("No matches" if search.strip() else "No recipes discovered yet", True, (130, 118, 100))
             r0 = layout["rows"][0]
             screen.blit(msg, (r0.x + 8, r0.y + 8))
 

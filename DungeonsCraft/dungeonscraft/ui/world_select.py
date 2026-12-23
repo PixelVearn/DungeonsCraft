@@ -26,6 +26,7 @@ from typing import Optional
 
 import pygame
 
+from dungeonscraft.core import clipboard
 from dungeonscraft.core.fonts import pixel_font
 from dungeonscraft.game.save_manager import SaveSlotInfo
 
@@ -697,6 +698,8 @@ class WorldSelect:
                         elif values[0].strip():
                             self._play("ok")
                             return values
+                    elif clipboard.is_paste(e):
+                        values[active] = (values[active] + clipboard.get_line())[:fields[active][2]]
                     elif e.key == pygame.K_BACKSPACE:
                         values[active] = values[active][:-1]
                     elif e.unicode and e.unicode.isprintable() and len(values[active]) < fields[active][2]:
