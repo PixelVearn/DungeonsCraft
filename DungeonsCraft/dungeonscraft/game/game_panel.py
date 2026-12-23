@@ -1944,11 +1944,22 @@ class GamePanel(NetherfallMixin):
                 snapshot.append((kind, mob, wx, wy, frac_x, frac_y))
         return snapshot
 
+    def _calm_mobs(self) -> None:
+        """Make every mob, live or frozen in an unloaded chunk, forget who it was after.  It has
+        to notice you again (close enough, with a clear line of sight)."""
+        frozen = [entry[1] for entries in self._chunk_mobs.values() for entry in entries]
+        for mob in [*self.monsters, *frozen]:
+            if hasattr(mob, "_drop_target"):
+                mob._drop_target()
+                mob._lose_aggro()
+                self._reset_mob_nav_cache(mob)
+
     def _stash_mobs(self, depth: int):
         """Take every live monster/sheep off the field and remember them as
         belonging to `depth`, by world position, until the viewport for that
         depth is next built (_restore_stashed_mobs). Nothing is lost: if the
         respawn is on the same depth they are back before the next frame."""
+        self._calm_mobs()                  # you died or changed level: every chase is over
         self._stash_carts(depth)
         self._release_all_animal_leads()   # leads are not carried between levels: you get them back
         self.villages.retire_all()        # villagers freeze at their exact position (not in the stash)
