@@ -9,8 +9,8 @@ Central input system:
 
 Keyboard layouts
 ----------------
-QWERTY (default):  WASD move  SPACE attack  X interact  E inventory
-AZERTY (French):   ZQSD move  SPACE attack  X interact  E inventory
+QWERTY (default):  WASD move  SPACE cast magic  RMB interact  E inventory
+AZERTY (French):   ZQSD move  SPACE cast magic  RMB interact  E inventory
 
 The layout only changes the MOVEMENT keys. All other keys are layout-neutral
 (they use the same physical position on both keyboards).
@@ -58,6 +58,7 @@ DEFAULT_BINDINGS_QWERTY: dict[str, int] = {
     "move_right": pygame.K_d,
     "run":        pygame.K_LSHIFT,
     "attack":     "mouse_1",    # LMB = attack
+    "cast_magic": pygame.K_SPACE,  # SPACE = cast the spell tome in hand / off-hand
     "interact":   "mouse_3",    # RMB = interact (chest/door) OR use held item
     "inventory":  pygame.K_e,
     "use_potion": pygame.K_f,   # quick-use potion (legacy)
@@ -235,7 +236,8 @@ class InputManager:
         self.cursor = GameCursor(objects_dir, scale)
 
         # State flags consumed by game_panel
-        self._attack_pressed   = False   # set by mouse LMB or space, cleared each frame
+        self._attack_pressed   = False   # set by mouse LMB, cleared each frame
+        self._cast_magic_pressed = False  # set by the cast_magic binding (Space by default)
         self._interact_pressed  = False
         self._inventory_toggle  = False
         self._use_potion        = False
@@ -266,6 +268,7 @@ class InputManager:
             for action, binding in self.bindings.items():
                 if binding == mb:
                     if action == "attack":     self._attack_pressed   = True
+                    elif action == "cast_magic": self._cast_magic_pressed = True
                     elif action == "interact": self._interact_pressed = True
                     elif action == "inventory":self._inventory_toggle = True
                     elif action == "use_potion":self._use_potion      = True
@@ -292,6 +295,7 @@ class InputManager:
             for action, binding in self.bindings.items():
                 if binding == k:
                     if action == "attack":     self._attack_pressed   = True
+                    elif action == "cast_magic": self._cast_magic_pressed = True
                     elif action == "interact": self._interact_pressed = True
                     elif action == "inventory":self._inventory_toggle = True
                     elif action == "use_potion":self._use_potion      = True
@@ -373,6 +377,11 @@ class InputManager:
     def consume_attack(self) -> bool:
         v = self._attack_pressed
         self._attack_pressed = False
+        return v
+
+    def consume_cast_magic(self) -> bool:
+        v = self._cast_magic_pressed
+        self._cast_magic_pressed = False
         return v
 
     def consume_interact(self) -> bool:

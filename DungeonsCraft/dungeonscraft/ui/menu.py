@@ -938,6 +938,7 @@ class Menu:
             ("move_right", "Move Right"),
             ("run",        "Run (hold)"),
             ("attack",     "Attack (LMB)"),
+            ("cast_magic", "Cast Magic"),
             ("interact",   "Interact / Use Item (RMB)"),
             ("inventory",  "Open / Close Inventory"),
             ("use_potion", "Quick-Use Potion"),

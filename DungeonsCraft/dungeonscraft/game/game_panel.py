@@ -5469,11 +5469,9 @@ class GamePanel(NetherfallMixin):
         if self._nf_try_skull_interact():       # Cursed Skulls <-> skull-gate frames (works empty-handed too)
             return
         if self._selected_slot >= len(self._slots):
-            self._cast_offhand_tome()
             return
         slot = self._slots[self._selected_slot]
         if slot is None:
-            self._cast_offhand_tome()
             return
         name, count = slot
 
@@ -5510,21 +5508,19 @@ class GamePanel(NetherfallMixin):
             self._till_with_hoe()
         elif name and name.endswith("_shovel"):
             self._till_with_shovel()
-        elif name in magic.SPELLS:
-            self.magic.cast(self, name)
         elif books.is_book(name):
             self.book_ui.open_read(name)      # RMB with a written book in hand: read it, no lectern needed
         elif maps.is_map(name):
             self.map_ui.open_map(name)        # RMB with an explorer map in hand: unroll it
         elif name in self.PLACEABLE_ITEMS:
             self._place_block(name)
-        else:
-            # Main hand has no RMB action (sword, bow, tool, ...): let a
-            # spell tome in the off-hand cast instead.
-            self._cast_offhand_tome()
 
-    def _cast_offhand_tome(self) -> bool:
-        """Cast the spell tome equipped in the off-hand slot, if any."""
+    def _cast_magic(self) -> bool:
+        """Cast with the Space action: the spell tome in the main hand first,
+        otherwise a spell tome equipped in the off-hand slot."""
+        held = self._held_item_name()
+        if held in magic.SPELLS:
+            return self.magic.cast(self, held)
         item = self.equipped.get("offhand")
         if item in magic.SPELLS:
             return self.magic.cast(self, item, offhand=True)
@@ -13255,6 +13251,11 @@ class GamePanel(NetherfallMixin):
                 elif attack_pressed and not self.player.sleeping:
                     if self.player and self.player.start_attack():
                         self.sound.play_swing()
+
+                # Cast magic (Space by default): main-hand tome, else off-hand tome.
+                if (self.input_manager.consume_cast_magic() and self.player
+                        and not self.player.sleeping and not self.player.dying):
+                    self._cast_magic()
 
                 # RMB = smart interact:
                 #   1. If adjacent to closed chest AND mouse is over that chest → open chest UI
