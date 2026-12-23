@@ -202,6 +202,20 @@
 
 	treasure map = c17,r13
 
+	Enchanting table = c6,r14
+
+	Enchanted book = c7,r14
+
+	Fire book = c8,r14
+
+	Frost book = c9,r14
+
+	Nature book = c10,r14
+
+	Holy book = c11,r14
+
+	Shadow book = c12,r14
+
  
 
 	empty heart (UI or player health like minecraft) = c0,r0
