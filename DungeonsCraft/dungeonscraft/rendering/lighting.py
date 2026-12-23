@@ -300,7 +300,7 @@ class LightKind:
     TORCH   = (5.0, 255)
     # Daylight falling down the way out of a Dungeon (not the Deep): smaller and softer than a
     # torch, slightly cool.  Enough to find the up stair, not to light a room.
-    STAIR_DAYLIGHT = (3.5, 210, (215, 230, 255))
+    STAIR_DAYLIGHT = (2, 210, (215, 230, 255))
     CAMPFIRE = (6.5, 255)
     FURNACE  = (4, 220)
     # Night Vision potion: a small, dimmer glow around the DRINKER only.
