@@ -48,6 +48,7 @@ from dungeonscraft.ui.book_ui import BookUI              # open-book screen (wri
 from dungeonscraft.gameplay import books                 # written-book registry
 from dungeonscraft.gameplay import maps                  # explorer maps + buried treasure
 from dungeonscraft.core import clipboard
+from dungeonscraft.gameplay import magic
 from dungeonscraft.ui.map_ui import MapUI                # the unrolled-map screen
 from dungeonscraft.world.world_map import WorldMap
 from dungeonscraft.world import doors as door_symbols
@@ -736,6 +737,7 @@ class GamePanel(NetherfallMixin):
         self._recipe_book_category: str = "all"
         self._recipe_book_scroll: int = 0
         self._recipe_search: str = ""
+        self.magic = magic.Magic()
         self._recipe_search_focus: bool = False
 
         # (Equipped armor/off-hand now lives on self.inv_system — see
@@ -1529,6 +1531,7 @@ class GamePanel(NetherfallMixin):
 
         self._root_rng = SeededRNG(self.seed_manager.seed)
         self.world_state = WorldState(self._root_rng)
+        self.magic = magic.Magic()              # a new world starts at magic level 1
         self._init_world()
 
     # ──────────────────────────────────────────────────────────────────
@@ -4323,6 +4326,9 @@ class GamePanel(NetherfallMixin):
         know which of the two systems a given item belongs to."""
         if not item_name:
             return None
+        if item_name in magic.SPELLS:
+            TOOL_DURABILITY[item_name] = magic.SPELLS[item_name][4]
+            return item_name
         if item_name == crafting.BOW:
             return "bow"                  # the bow wears out per arrow shot (TOOL_DURABILITY["bow"])
         for suffix in ("_sword", "_axe", "_pickaxe", "_shovel", "_hoe"):
@@ -5427,6 +5433,8 @@ class GamePanel(NetherfallMixin):
             self._till_with_hoe()
         elif name and name.endswith("_shovel"):
             self._till_with_shovel()
+        elif name in magic.SPELLS:
+            self.magic.cast(self, name)
         elif books.is_book(name):
             self.book_ui.open_read(name)      # RMB with a written book in hand: read it, no lectern needed
         elif maps.is_map(name):
@@ -13377,6 +13385,7 @@ class GamePanel(NetherfallMixin):
                 _traffic = getattr(self.villages, "traffic", None)
                 if _traffic is not None:
                     _traffic.begin_frame(self.monsters, self.tile_size)   # villagers indexed by area
+                self.magic.update(dt)
                 for m in self.monsters:
                     if m.spawn_dry_check:
                         if getattr(m, "is_villager", False):
@@ -13384,6 +13393,9 @@ class GamePanel(NetherfallMixin):
                         elif not m.is_dying() and not self._ensure_dry_spawn(m):
                             m._cull = True            # no dry spot nearby: it just does not spawn
                             continue
+                    if getattr(m, "magic_frozen", 0) > 0:     # Frost Tome holds it still
+                        m.magic_frozen -= dt
+                        continue
                     old_px, old_py = m.pos.x, m.pos.y
                     # Player included alongside other monsters here —
                     # move_and_collide (see entity.py) doesn't care where
@@ -14090,6 +14102,7 @@ class GamePanel(NetherfallMixin):
             self._draw_sign_editor(sw, sh)
         if self.book_ui.open:
             self.book_ui.draw(self.screen, sw, sh)
+        self.magic.draw(self, self.screen)
         if self.map_ui.open:
             self.map_ui.draw(self.screen, sw, sh)
 

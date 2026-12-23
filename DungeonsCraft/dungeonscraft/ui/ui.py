@@ -1,6 +1,7 @@
 import pygame
 from pathlib import Path
 
+from dungeonscraft.gameplay import magic
 from dungeonscraft.core.fonts import legacy_font
 from dungeonscraft.liquids import lava
 from dungeonscraft.world.plants import plant_icon_for_item, PLANT_ITEM_NAMES, PLANT_ITEM_HINTS, PLANT_ITEMS
@@ -484,6 +485,8 @@ class _BookAwareDict(dict):
         return super().get(key, default)
 
 
+ITEM_NAMES.update({k: v[0] for k, v in magic.SPELLS.items()})
+dict.update(_ITEM_TILES1_CELL, {k: _ITEM_TILES1_CELL_BOOK for k in magic.SPELLS})
 ITEM_NAMES = _BookAwareDict(ITEM_NAMES, books.display_name)
 _ITEM_USE_HINT = _BookAwareDict(_ITEM_USE_HINT, books.use_hint)
 _ITEM_TILES1_CELL = _BookAwareDict(_ITEM_TILES1_CELL, lambda _n: _ITEM_TILES1_CELL_BOOK)

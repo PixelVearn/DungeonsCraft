@@ -193,6 +193,9 @@ def _player_ly(gp) -> int:
     return gp.world_state.player_wy % IH
 
 
+from dungeonscraft.gameplay.magic import Magic
+
+
 def _serialise_game(game_panel) -> dict:
     """Extract all mutable state from game_panel into a plain dict."""
     gp = game_panel
@@ -524,6 +527,7 @@ def _serialise_game(game_panel) -> dict:
         "hp":          gp.player.hp if gp.player else 10,
         "max_hp":      gp.player.max_hp if gp.player else 10,
         "hunger":      gp.player.hunger if gp.player else 20,
+        "magic":       gp.magic.to_save(),
         "max_hunger":  gp.player.max_hunger if gp.player else 20,
         "sleeping":    bool(gp.player and getattr(gp.player, "sleeping", False)),
         "sleeping_bed": _sleeping_bed_world_tile(gp),
@@ -737,6 +741,7 @@ def _migrate_lectern_symbol(data: dict) -> None:
 def _deserialise_into(data: dict, game_panel):
     """Apply a save-dict back onto a (just-restarted) game_panel."""
     gp = game_panel
+    gp.magic = Magic(data.get("magic"))
     _migrate_local_keys(data)
     _migrate_wheat_stages(data)
     _migrate_table_to_lectern(data)

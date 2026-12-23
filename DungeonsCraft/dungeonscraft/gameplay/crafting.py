@@ -111,7 +111,7 @@ def stack_limit_for(item_name: str) -> int:
         return 16                       # Minecraft: empty buckets stack to 16
     if item_name in SOUP_ITEMS:
         return NON_STACKABLE_LIMIT      # Minecraft: stews never stack
-    if item_name in (BOW, MINECART):
+    if item_name in (BOW, MINECART) or item_name.endswith("_tome"):
         return NON_STACKABLE_LIMIT      # a bow wears out like a tool, a minecart is a vehicle: neither stacks
     if books.is_book(item_name):
         return NON_STACKABLE_LIMIT      # every written book carries its own text, so none are alike
@@ -911,6 +911,11 @@ CRAFTING_RECIPES_TABLE.append(Recipe("book", 1, _r(
     [None,    "leather", None],
 )))
 
+# Spell books (gameplay/magic.py): a book between two ingredients.
+for _tome, _a, _b in (("fire_tome", "coal", "gold_ingot"), ("heal_tome", "apple", "gold_ingot"),
+                      ("frost_tome", "iron_ingot", "coal"), ("storm_tome", "iron_ingot", "gold_ingot")):
+    CRAFTING_RECIPES_TABLE.append(Recipe(_tome, 1, _r([_a, "book", _b])))
+
 # Bookshelf — Minecraft's shape: a 3x3 with planks on the top and bottom rows
 # and a row of books in the middle.  Six planks + three books.
 CRAFTING_RECIPES_TABLE.append(Recipe("bookshelf", 1, _r(
@@ -1168,6 +1173,7 @@ RECIPE_CATEGORY: dict[str, str] = {
     "bell": "furniture",
     "paper": "building",
     "book": "furniture",
+    "fire_tome": "tools", "heal_tome": "tools", "frost_tome": "tools", "storm_tome": "tools",
     "bookshelf": "furniture",
     # ── Food & kitchen ──
     "bowl": "food", "mushroom_soup": "food", "suspicious_soup": "food",
