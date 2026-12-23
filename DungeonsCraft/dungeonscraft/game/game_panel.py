@@ -1342,6 +1342,7 @@ class GamePanel(NetherfallMixin):
         self.item_drops.rescale_positions(ratio, new_tile_size, new_scale)
         for _pr in self.projectiles:
             _pr.rescale(ratio, new_tile_size)
+        self.magic.rescale(ratio)
         self._proj_img_cache = {}
         self._stuck_img_cache = {}
 
@@ -3178,6 +3179,7 @@ class GamePanel(NetherfallMixin):
         # window slides back; a stuck arrow only goes when its 60 s are up or it is picked up.
         for _pr in self.projectiles:
             _pr.shift(-px_shift, -py_shift)
+        self.magic.shift(-px_shift, -py_shift)
         for _c in self.minecarts:                       # minecarts: same slide, counted in tiles
             _c.shift_cells(shift_x, shift_y)
 
@@ -13385,7 +13387,7 @@ class GamePanel(NetherfallMixin):
                 _traffic = getattr(self.villages, "traffic", None)
                 if _traffic is not None:
                     _traffic.begin_frame(self.monsters, self.tile_size)   # villagers indexed by area
-                self.magic.update(dt)
+                self.magic.update(dt, self)
                 for m in self.monsters:
                     if m.spawn_dry_check:
                         if getattr(m, "is_villager", False):
@@ -13393,7 +13395,7 @@ class GamePanel(NetherfallMixin):
                         elif not m.is_dying() and not self._ensure_dry_spawn(m):
                             m._cull = True            # no dry spot nearby: it just does not spawn
                             continue
-                    if getattr(m, "magic_frozen", 0) > 0:     # Frost Tome holds it still
+                    if getattr(m, "magic_frozen", 0) > 0 and not m.is_dying():     # Frost Tome holds it still
                         m.magic_frozen -= dt
                         continue
                     old_px, old_py = m.pos.x, m.pos.y
@@ -13433,6 +13435,9 @@ class GamePanel(NetherfallMixin):
                     ts=self.tile_size)
 
                 for s in self.sheep:
+                    if getattr(s, "magic_frozen", 0) > 0 and not s.is_dying():
+                        s.magic_frozen -= dt
+                        continue
                     if s.spawn_dry_check and not s.is_dying() and not self._ensure_dry_spawn(s):
                         s._cull = True
                         continue
@@ -13541,7 +13546,7 @@ class GamePanel(NetherfallMixin):
                     self._display_wy_f = wy_f
 
                 for m in self.monsters:
-                    if m.is_dying():
+                    if m.is_dying() or getattr(m, "magic_frozen", 0) > 0:     # frozen: can't attack
                         continue
                     # Weapon-swing sound, once per swing, from wherever the
                     # swinger is (hostile mobs and guard villagers alike).
@@ -14002,6 +14007,7 @@ class GamePanel(NetherfallMixin):
         self._draw_animal_leads()
         self._draw_player_sprite()
         self._draw_projectiles()
+        self.magic.draw_world(self, self.screen)
         self._draw_player_swing_fx()
         self._draw_wheat_cover()
         self.particles.draw(self.screen, int(self.camera.offset.x), int(self.camera.offset.y))

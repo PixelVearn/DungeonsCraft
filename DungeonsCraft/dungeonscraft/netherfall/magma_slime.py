@@ -25,6 +25,7 @@ class MagmaSlime(Slime):
     TOUCH_ATTACK_COOLDOWN = 1.2
 
     fire_immune = True      # lava.update_entity: never burns, never takes lava damage
+    fire_magic_immune = True     # the Fire Tome does nothing to it
     FIRE_AURA = True        # game_panel keeps flame particles rising off it
     FIRE_AURA_RATE = 9.0
 
