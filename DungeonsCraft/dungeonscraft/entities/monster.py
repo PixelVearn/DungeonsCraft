@@ -773,12 +773,19 @@ class Monster(LivingEntity):
                 max(0, min(tile_w - 1, int(self.rect.centerx) // self.tile_size)),
                 max(0, min(tile_h - 1, int(self.rect.centery) // self.tile_size)),
             )
-            if my_tile == goal and to_player.length() > self.tile_size * 0.45:
-                # Already inside the player's tile, so the tile path has nothing
-                # left to give -- but a player standing still is rarely dead-centre
-                # in it, and the path ends within half a tile of the tile's centre.
-                # Without this a touch-damage monster could stop just outside
-                # touch range and never hurt a player who is standing still.
+            # The tile path ends at the CENTRE of the player's tile, and its last node is
+            # dropped as soon as we are within half a tile of that centre. Approaching from
+            # the side that can drop it while we are still on the border of the NEXT tile
+            # (half a tile from the centre = the tile edge): the path is empty, but
+            # `my_tile == goal` is False, so this used to give up right there -- up to a
+            # full tile away from a player standing near the far edge of their tile, just
+            # out of a slime's touch range (0.75 tile), so it touched the player from the
+            # side and never hurt. Close the final gap whenever the target's tile is next
+            # to ours / nearby and the straight line to it is clear (never through a wall).
+            if (to_player.length() > self.tile_size * 0.45
+                    and to_player.length() <= self.tile_size * 1.5
+                    and has_line_of_sight(my_tile[0], my_tile[1], goal[0], goal[1],
+                                          is_blocked_tile)):
                 move = to_player.normalize()
         return move
 
