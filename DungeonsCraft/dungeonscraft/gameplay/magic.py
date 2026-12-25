@@ -294,6 +294,20 @@ class Magic:
             gp.sound.play_at("hit", m.rect.centerx, m.rect.centery)
         return True
 
+    def _chain(self, gp, b, source) -> None:
+        damage = max(1, round(b["damage"] * 0.6))
+        for _ in range(CHAIN_JUMPS[b["level"] - 1]):
+            here = source.hurt_rect.center
+            near = [m for m in _creatures(gp) if m not in b["cast"]["struck"]
+                    and math.dist(m.hurt_rect.center, here) <= CHAIN_TILES * gp.tile_size
+                    and _clear(gp, here, m.hurt_rect.center)]
+            if not near:
+                return
+            source = min(near, key=lambda m: math.dist(m.hurt_rect.center, here))
+            self._effect("arc", [here, source.hurt_rect.center], b["colour"], 0.3)
+            self._spark(*source.hurt_rect.center, b["colour"], gp.tile_size, 10, 3.0)
+            self._strike(gp, source, b, None, damage)
+
     def cast(self, gp, item: str, offhand: bool = False) -> bool:
         spec = SPELLS[item]
         level, colour, kind, power = spec.level, spec.colour, spec.kind, spec.power
