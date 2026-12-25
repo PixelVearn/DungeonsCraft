@@ -489,10 +489,11 @@ class _BookAwareDict(dict):
 
 
 ITEM_NAMES.update({k: v[0] for k, v in magic.SPELLS.items()})
-dict.update(_ITEM_TILES1_CELL, {       # each spell book has its own cover on row 14
-    "fire_tome": (8, 14), "frost_tome": (9, 14), "heal_tome": (10, 14),
-    "storm_tome": (11, 14), "shadow_tome": (12, 14)})
-_ITEM_USE_HINT.update({k: f"SPACE: Cast ({v[2]} energy, magic level {v[1]})" for k, v in magic.SPELLS.items()})
+_BOOK_CELLS = {"fire_tome": (8, 14), "frost_tome": (9, 14), "heal_tome": (10, 14),  # own cover per family
+               "storm_tome": (11, 14), "shadow_tome": (12, 14)}
+dict.update(_ITEM_TILES1_CELL, {k: _BOOK_CELLS[magic.family_of(k)] for k in magic.SPELLS})
+_ITEM_USE_HINT.update({k: f"SPACE: Cast ({v.energy:g} energy) - {magic.ABILITIES[v.kind][v.level - 1]}"
+                       for k, v in magic.SPELLS.items()})
 ITEM_NAMES = _BookAwareDict(ITEM_NAMES, books.display_name)
 _ITEM_USE_HINT = _BookAwareDict(_ITEM_USE_HINT, books.use_hint)
 _ITEM_TILES1_CELL = _BookAwareDict(_ITEM_TILES1_CELL, lambda _n: _ITEM_TILES1_CELL_BOOK)
@@ -668,6 +669,15 @@ class UI:
         can't be loaded."""
         if name in self._item_images:
             return self._item_images[name]
+        if name in magic.SPELLS and magic.SPELLS[name].level > 1:    # family cover + level pips
+            img = self._get_item_image(magic.family_of(name)).copy()
+            px = max(2, img.get_width() // 10)
+            for i in range(magic.SPELLS[name].level):
+                pip = pygame.Rect(1 + i * (px + 2), img.get_height() - px - 2, px, px)
+                pygame.draw.rect(img, (30, 16, 8), pip.inflate(2, 2))
+                pygame.draw.rect(img, (255, 214, 90), pip)
+            self._item_images[name] = img
+            return img
 
         icon_size = (SLOT_SIZE - 8, SLOT_SIZE - 8)
 

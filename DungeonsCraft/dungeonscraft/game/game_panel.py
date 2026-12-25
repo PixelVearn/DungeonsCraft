@@ -1535,7 +1535,7 @@ class GamePanel(NetherfallMixin):
 
         self._root_rng = SeededRNG(self.seed_manager.seed)
         self.world_state = WorldState(self._root_rng)
-        self.magic = magic.Magic()              # a new world starts at magic level 1
+        self.magic = magic.Magic()              # no spells carried into a new world
         self._init_world()
 
     # ──────────────────────────────────────────────────────────────────
@@ -14206,7 +14206,6 @@ class GamePanel(NetherfallMixin):
             self._draw_sign_editor(sw, sh)
         if self.book_ui.open:
             self.book_ui.draw(self.screen, sw, sh)
-        self.magic.draw(self, self.screen)
         if self.enchant_ui.open:
             self.enchant_ui.draw(self.screen, sw, sh)
         if self.map_ui.open:
