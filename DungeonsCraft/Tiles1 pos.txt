@@ -204,17 +204,19 @@
 
 	Enchanting table = c6,r14
 
-	Enchanted book = c7,r14
+	Enchanted tome = c7,r14
 
-	Fire book = c8,r14
+	Fire tome = c8,r14
 
-	Frost book = c9,r14
+	Frost tome = c9,r14
 
-	Nature book = c10,r14
+	Nature tome = c10,r14
 
-	Holy book = c11,r14
+	Holy tome = c11,r14
 
-	Shadow book = c12,r14
+	Shadow tome = c12,r14
+
+	Light tome = c12,r14
 
  
 
