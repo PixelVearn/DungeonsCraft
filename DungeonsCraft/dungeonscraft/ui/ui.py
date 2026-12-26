@@ -490,7 +490,8 @@ class _BookAwareDict(dict):
 
 ITEM_NAMES.update({k: v[0] for k, v in magic.SPELLS.items()})
 _BOOK_CELLS = {"fire_tome": (8, 14), "frost_tome": (9, 14), "heal_tome": (10, 14),  # own cover per family
-               "storm_tome": (11, 14), "shadow_tome": (12, 14)}
+               "storm_tome": (13, 14), "shadow_tome": (12, 14),
+               "light_tome": (11, 14), "arcane_tome": (7, 14)}
 dict.update(_ITEM_TILES1_CELL, {k: _BOOK_CELLS[magic.family_of(k)] for k in magic.SPELLS})
 _ITEM_USE_HINT.update({k: f"SPACE: Cast ({v.energy:g} energy) - {magic.ABILITIES[v.kind][v.level - 1]}"
                        for k, v in magic.SPELLS.items()})

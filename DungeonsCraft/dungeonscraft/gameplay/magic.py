@@ -1,4 +1,5 @@
-"""magic.py -- spell books (levels I-III): Space casts, spends melee energy, wears the book."""
+"""magic.py -- spell books (levels I-III): Space casts, spends melee energy, wears the book.
+The sprites live in assets/spells/<family>/."""
 from __future__ import annotations
 
 import math
@@ -8,10 +9,9 @@ from collections import Counter, namedtuple
 import pygame
 
 from dungeonscraft.entities.monster import PLAYER as PLAYER_TARGET
-from dungeonscraft.netherfall.vearn import _Spells
 from dungeonscraft.paths import ASSETS_DIR
 
-# Five spell families, each with book levels I-III. Casting spends the same energy bar as
+# Seven spell families, each with book levels I-III. Casting spends the same energy bar as
 # a melee swing (player.energy, max 10). Level 1 keeps the plain id ("fire_tome"), so tomes
 # in old saves still work; higher levels are "fire_tome_2" / "fire_tome_3".
 Spell = namedtuple("Spell", "name level energy cooldown uses power colour ingredients kind")
@@ -27,17 +27,22 @@ FAMILIES = {
     "storm_tome":  ("Storm Tome", "storm", (255, 240, 90), ("iron_ingot", "gold_ingot"),
                     (3.5, 4.0, 4.5), (1.8, 1.6, 1.4), (25, 40, 60), (7, 9, 11)),
     "shadow_tome": ("Shadow Tome", "shadow", (170, 100, 230), ("bone", "coal"),
-                    (3.0, 3.5, 4.0), (1.4, 1.3, 1.2), (25, 40, 60), (6, 7, 8)),
+                    (3.0, 3.5, 4.0), (6.0, 4.0, 9.0), (25, 40, 60), (0, 0, 0)),
+    "light_tome":  ("Light Tome", "light", (255, 228, 150), ("gold_ingot", "bone"),
+                    (3.0, 3.5, 4.0), (1.4, 1.3, 1.2), (25, 40, 60), (5, 7, 9)),
+    "arcane_tome": ("Arcane Tome", "arcane", (176, 138, 208), ("iron_ingot", "bone"),
+                    (3.0, 3.5, 4.0), (3.0, 3.0, 3.0), (20, 30, 45), (3, 4, 5)),
 }
 NUMERALS = ("I", "II", "III")
 ABILITIES = {
-    "fire":   ("Fireball that explodes", "Bigger blast, burning ground", "Three fireballs at once"),
-    "heal":   ("Restore health", "Holy burst pushes foes", "Wide burst + regeneration"),
-    "frost":  ("3 freezing shards", "5 shards, longer freeze", "7 piercing shards"),
-    "storm":  ("Homing orb, 1 chain", "Big orb, 2 chains", "4 chains + sky strikes"),
-    "shadow": ("Draining bolt", "Pierces through enemies", "3 homing, piercing bolts"),
+    "fire":   ("Fireball that explodes", "Bigger fireball and blast", "Three hellfire orbs at once"),
+    "heal":   ("Restore health", "Healing burst pushes foes", "Wide burst + regeneration"),
+    "frost":  ("Ice spikes freeze a spot", "Crystal cluster, longer freeze", "Wide glacier crown"),
+    "storm":  ("Lightning strike, 1 chain", "Twin strike, 2 chains", "Tempest cloud, 4 chains"),
+    "shadow": ("Veil: turn unseen", "Step through the shadows", "Decoy that draws foes"),
+    "light":  ("Crescent flash", "Piercing crescent blade", "Moonrise: wide burst"),
+    "arcane": ("2 guarding crystals", "4 guarding crystals", "6 guarding crystals"),
 }
-
 
 def tome_id(family: str, level: int) -> str:
     return family if level == 1 else f"{family}_{level}"
@@ -53,18 +58,56 @@ for _family, (_name, _kind, _colour, _ing, _energy, _cool, _uses, _power) in FAM
         SPELLS[tome_id(_family, _i + 1)] = Spell(f"{_name} {NUMERALS[_i]}", _i + 1, _energy[_i], _cool[_i],
                                                  _uses[_i], _power[_i], _colour, _ing, _kind)
 
-RANGE = 14         # tiles: fireball and storm orb reach
-FROST_RANGE = 12.0 # tiles: frost shards reach
-
+RANGE = 14         # tiles: fireball reach
+CAST_TILES = 8.0   # tiles: how far frost / storm / light can be placed
 # projectile: speed (tiles/s), range (tiles)
-FLIGHT = {"fire": (10.0, RANGE), "frost": (13.0, FROST_RANGE), "storm": (8.5, RANGE), "shadow": (9.0, RANGE)}
+FLIGHT = {"fire": (10.0, RANGE), "light": (11.0, 12)}
 BLAST_TILES = (1.2, 1.8, 1.8)          # fireball explosion radius per level
-FROST_SHARDS = (3, 5, 7)
-FROST_SPREAD = tuple(math.radians(d) for d in (28, 48, 70))
+FROST_RADIUS = (0.7, 1.0, 1.5)
 FREEZE_S = (1.5, 2.5, 3.5)
+STORM_RADIUS = (0.8, 0.9, 1.4)
 CHAIN_JUMPS, CHAIN_TILES = (1, 2, 4), 3.0
 NOVA = (None, (2.0, 2), (3.0, 4))      # healing burst per level: radius (tiles), damage
 REGEN_S = 4.0                          # Healing III: +1 HP each second
+VEIL_S = 4.0                           # Shadow I: seconds unseen
+STEP_TILES = 4.0                       # Shadow II: dash length
+DECOY_S, DECOY_TILES = 5.0, 10.0       # Shadow III: lifetime, how far foes notice it
+ORBIT_S = 8.0                          # Arcane: seconds the crystals last
+ORBIT_PX = (12, 17, 24)                # crystal orbit radius in art pixels, per level
+ORBIT_REHIT_S = 0.8
+
+# name -> (folder, frames, ground row in the art; None = centred on the position)
+ART = {
+    "fire1_fly": ("fire", 4, None), "fire1_impact": ("fire", 4, None),
+    "fire2_fly": ("fire", 4, None), "fire2_impact": ("fire", 4, None),
+    "fire3_fly": ("fire", 4, None), "fire3_impact": ("fire", 4, None),
+    "frost1_spikes": ("frost", 9, 20), "frost2_cluster": ("frost", 11, 26), "frost3_crown": ("frost", 14, 34),
+    "storm1_strike": ("storm", 8, 34), "storm2_fork": ("storm", 10, 41), "storm3_tempest": ("storm", 16, 48),
+    "heal1_back": ("heal", 12, 30), "heal1_front": ("heal", 12, 30),
+    "heal2_back": ("heal", 14, 38), "heal2_front": ("heal", 14, 38),
+    "heal3_back": ("heal", 16, 54), "heal3_front": ("heal", 16, 54),
+    "shadow1_veil": ("shadow", 12, 27), "shadow2_step": ("shadow", 12, 27), "shadow3_decoy": ("shadow", 16, 27),
+    "light1_flash": ("light", 10, None), "light2_crescent": ("light", 8, None),
+    "light3_moonrise": ("light", 16, 54),
+    **{f"arcane{n}_{side}": ("arcane", 8, None) for n in (1, 2, 3) for side in ("back", "front")},
+}
+_FRAMES: dict = {}
+
+
+def frames(name: str, tile_size: int) -> list:
+    """The animation's frames, scaled so one art pixel matches the world's (16 art px = a tile)."""
+    key = (name, tile_size)
+    if key not in _FRAMES:
+        folder, count, _ = ART[name]
+        out = []
+        for i in range(1, count + 1):
+            img = pygame.image.load(str(ASSETS_DIR / "spells" / folder / f"{name}_{i}.png"))
+            if pygame.display.get_surface() is not None:
+                img = img.convert_alpha()
+            out.append(pygame.transform.scale(
+                img, (img.get_width() * tile_size // 16, img.get_height() * tile_size // 16)))
+        _FRAMES[key] = out
+    return _FRAMES[key]
 
 
 def ingredients(tome: str) -> dict:
@@ -83,15 +126,21 @@ class Magic:
     def __init__(self, data: dict | None = None):
         self.cooldown = 0.0
         self.bolts: list[dict] = []      # projectiles in flight
-        self.effects: list[dict] = []    # explosions, lightning arcs, rings
-        self.zones: list[dict] = []      # burning ground
-        self.sparks: list[list] = []     # [x, y, vx, vy, life, max life, colour, size]
+        self.anims: list[dict] = []      # one-shot sprite animations
+        self.events: list[list] = []     # [seconds left, callback(gp)] : delayed hits
+        self.arcs: list[dict] = []       # chain lightning
+        self.orbit: dict | None = None   # Arcane crystals around the player
+        self.decoy: dict | None = None   # Shadow III
         self.regen = [0.0, 0.0]          # Healing III: seconds left, time to next heart point
         self.time = 0.0
-        self._scope = None               # (world, depth) the projectiles belong to
+        self._scope = None               # (world, depth) the effects belong to
 
     def to_save(self) -> dict:
         return {}                        # nothing to keep: energy belongs to the player
+
+    def _clear_world(self) -> None:
+        self.bolts.clear(); self.anims.clear(); self.events.clear(); self.arcs.clear()
+        self.orbit = self.decoy = None
 
     def update(self, dt: float, gp) -> None:
         self.time += dt
@@ -99,90 +148,79 @@ class Magic:
         scope = (id(gp.world), gp.current_depth)
         if scope != self._scope:                 # stairs / portal: nothing follows you
             self._scope = scope
-            self.bolts.clear(); self.effects.clear(); self.sparks.clear(); self.zones.clear()
+            self._clear_world()
+        if gp.player.dying:
+            self.orbit = self.decoy = None
+            self.regen = [0.0, 0.0]
         if self.regen[0] > 0:
             self.regen[0] -= dt
             self.regen[1] -= dt
             if self.regen[1] <= 0:
                 self.regen[1] += 1.0
                 gp.player.hp = min(gp.player.max_hp, gp.player.hp + 1)
-        for z in self.zones:
-            z["left"] -= dt
-            z["tick"] -= dt
-            if random.random() < 0.7:
-                a, r = random.uniform(0, math.tau), random.random() ** 0.5 * z["radius"]
-                self._spark(z["x"] + math.cos(a) * r, z["y"] + math.sin(a) * r, (255, 120, 30),
-                            gp.tile_size, 1, 0.5, 0.5)
-            if z["tick"] <= 0:
-                z["tick"] += 0.6
-                burn = {"kind": "fire", "damage": 1, "cast": {"struck": set()}}
-                for m in _creatures(gp):
-                    if math.dist(m.hurt_rect.center, (z["x"], z["y"])) <= z["radius"]:
-                        self._strike(gp, m, burn, None)
-        self.zones = [z for z in self.zones if z["left"] > 0]
         for b in self.bolts:
             self._fly(gp, b, dt)
         self.bolts = [b for b in self.bolts if b["alive"]]
-        for fx in self.effects:
-            fx["left"] -= dt
-        self.effects = [fx for fx in self.effects if fx["left"] > 0]
-        for p in self.sparks:
-            p[0] += p[2] * dt
-            p[1] += p[3] * dt
-            p[4] -= dt
-        self.sparks = [p for p in self.sparks if p[4] > 0]
+        for e in self.events:
+            e[0] -= dt
+        due = [e for e in self.events if e[0] <= 0]
+        self.events = [e for e in self.events if e[0] > 0]
+        for _left, hit in due:
+            hit(gp)
+        for a in self.anims:
+            a["t"] += dt
+        self.anims = [a for a in self.anims if a["t"] * a["fps"] < ART[a["name"]][1]]
+        for arc in self.arcs:
+            arc["left"] -= dt
+        self.arcs = [arc for arc in self.arcs if arc["left"] > 0]
+        if self.decoy is not None:
+            self.decoy["t"] += dt
+            if self.decoy["t"] >= DECOY_S:
+                self.decoy = None
+        if self.orbit is not None:
+            self._tick_orbit(gp, dt)
 
     def shift(self, dx: float, dy: float) -> None:
         """The loaded map window slid: move everything with it."""
-        for b in self.bolts:
-            b["x"] += dx; b["y"] += dy
-        for fx in self.effects:
-            fx["pts"] = [(x + dx, y + dy) for x, y in fx["pts"]]
-        for p in self.sparks:
-            p[0] += dx; p[1] += dy
-        for z in self.zones:
-            z["x"] += dx; z["y"] += dy
-        for b in self.bolts:
-            b["trail"] = [(x + dx, y + dy) for x, y in b["trail"]]
+        for thing in (*self.bolts, *self.anims):
+            thing["x"] += dx; thing["y"] += dy
+        if self.decoy is not None:
+            self.decoy["x"] += dx; self.decoy["y"] += dy
+        for arc in self.arcs:
+            arc["pts"] = [(x + dx, y + dy) for x, y in arc["pts"]]
+        for _left, hit in self.events:
+            spot = getattr(hit, "spot", None)
+            if spot is not None:
+                spot[0] += dx; spot[1] += dy
 
     def rescale(self, ratio: float) -> None:
         for b in self.bolts:
             for k in ("x", "y", "vx", "vy", "left"):
                 b[k] *= ratio
-        self.effects.clear(); self.sparks.clear(); self.zones.clear()
-        for b in self.bolts:
-            b["trail"] = []
+        self.anims.clear(); self.events.clear(); self.arcs.clear()
+        self.decoy = None
 
-    def _spark(self, x, y, colour, ts, count=1, speed=1.0, life=0.35):
-        for _ in range(count):
-            a, v = random.uniform(0, math.tau), random.uniform(0.2, 1.0) * speed * ts
-            t = random.uniform(0.5, 1.0) * life
-            self.sparks.append([x, y, math.cos(a) * v, math.sin(a) * v, t, t, colour,
-                                max(2, ts // 12)])
+    # ── helpers ──────────────────────────────────────────────────────────────
+    def _play(self, name, x, y, fps, follow=False) -> None:
+        self.anims.append({"name": name, "x": x, "y": y, "t": 0.0, "fps": fps, "follow": follow})
 
-    def _effect(self, kind, pts, colour, life, radius=0.0):
-        self.effects.append({"kind": kind, "pts": pts, "colour": colour,
-                             "left": life, "life": life, "radius": radius})
+    def _later(self, seconds, spot, fn) -> None:
+        def hit(gp):
+            fn(gp, (spot[0], spot[1]))
+        hit.spot = spot                  # shift() moves it with the map
+        self.events.append([seconds, hit])
 
-    def _shoot(self, gp, kind, origin, angle, damage, colour, cast, level, target=None, pierce=0):
+    def _shoot(self, gp, kind, origin, angle, damage, cast, level, pierce=0):
         speed, reach = FLIGHT[kind]
         ts = gp.tile_size
         self.bolts.append({"kind": kind, "x": origin[0], "y": origin[1],
                            "vx": math.cos(angle) * speed * ts, "vy": math.sin(angle) * speed * ts,
-                           "left": reach * ts, "damage": damage, "colour": colour, "level": level,
-                           "cast": cast, "target": target, "pierce": pierce, "trail": [], "alive": True})
+                           "left": reach * ts, "damage": damage, "level": level,
+                           "cast": cast, "pierce": pierce, "alive": True})
 
     def _fly(self, gp, b, dt) -> None:
         ts = gp.tile_size
         speed = math.hypot(b["vx"], b["vy"])
-        t = b["target"]
-        if t is not None and not t.is_dying():        # storm orb curves toward its prey
-            want = math.atan2(t.hurt_rect.centery - b["y"], t.hurt_rect.centerx - b["x"])
-            now = math.atan2(b["vy"], b["vx"])
-            turn = (want - now + math.pi) % math.tau - math.pi
-            now += max(-6.0 * dt, min(6.0 * dt, turn))
-            b["vx"], b["vy"] = math.cos(now) * speed, math.sin(now) * speed
-        b["trail"] = (b["trail"] + [(b["x"], b["y"])])[-(3 + 3 * b["level"]):]
         dist = min(speed * dt, b["left"])
         steps = max(1, math.ceil(dist / (ts * 0.2)))     # small steps: never skips a wall or a mob
         creatures = _creatures(gp)
@@ -200,76 +238,36 @@ class Magic:
                     if not b["pierce"]:
                         return self._impact(gp, b, m)
                     b["pierce"] -= 1                   # pierce: hurt it and fly on
-                    self._pierce_hit(gp, b, m)
+                    self._strike(gp, m, b, None)
+                    b["cast"]["struck"].add(m)
         b["left"] -= dist
-        if b["kind"] == "fire":
-            self._spark(b["x"], b["y"], random.choice(((255, 190, 60), (255, 90, 30))), ts, 2, 1.2)
-        elif random.random() < 0.6:
-            self._spark(b["x"], b["y"], b["colour"], ts, 1, 0.7, 0.25)
         if b["left"] <= 0.5:
             self._impact(gp, b, None)
 
-    def _pierce_hit(self, gp, b, m) -> None:
-        ts = gp.tile_size
-        self._spark(*m.hurt_rect.center, b["colour"], ts, 10, 3.0)
-        if not self._strike(gp, m, b, None):
-            b["cast"]["struck"].add(m)
-        elif b["kind"] == "frost":
-            self._freeze(m, b["level"])
-        elif b["kind"] == "shadow":
-            self._drain(gp, b)
+    def _impact(self, gp, b, hit) -> None:
+        b["alive"] = False
+        ts, pos = gp.tile_size, (b["x"], b["y"])
+        heading = pygame.Vector2(b["vx"], b["vy"])
+        if b["kind"] == "fire":
+            self._play(f"fire{b['level']}_impact", *pos, 12)
+            gp.sound.play_vearn("hellfire_impact", *pos, volume=0.7)
+            self._blast(gp, pos, BLAST_TILES[b["level"] - 1] * ts, b, heading, hit)
+        else:
+            self._play("light1_flash", *pos, 18)
+            if hit is not None:
+                self._strike(gp, hit, b, heading)
 
-    def _freeze(self, m, level) -> None:
-        if not m.is_dying() and not getattr(m, "is_boss", False):
-            m.magic_frozen = FREEZE_S[level - 1]
-
-    def _drain(self, gp, b) -> None:
-        cast = b["cast"]
-        heal = min(2 if b["level"] == 3 else 1, 4 - cast.get("drained", 0))   # at most 4 per cast
-        cast["drained"] = cast.get("drained", 0) + heal
-        gp.player.hp = min(gp.player.max_hp, gp.player.hp + heal)
-
-    def _blast(self, gp, pos, radius, b, heading, hit=None) -> None:
+    def _blast(self, gp, pos, radius, b, heading, hit=None) -> list:
+        """Hurt everything within `radius` that no wall shields. Returns who was hurt."""
+        hurt = []
         for m in _creatures(gp):
             if b["kind"] == "heal" and m in gp.sheep:      # the healing burst spares animals
                 continue
             if (m is hit or math.dist(m.hurt_rect.center, pos) <= radius) and _clear(gp, pos, m.hurt_rect.center):
                 away = pygame.Vector2(m.rect.center) - pygame.Vector2(pos)
-                self._strike(gp, m, b, away if away.length_squared() else heading)
-
-    def _impact(self, gp, b, hit) -> None:
-        b["alive"] = False
-        ts, pos, level = gp.tile_size, (b["x"], b["y"]), b["level"]
-        heading = pygame.Vector2(b["vx"], b["vy"])
-        if b["kind"] == "fire":
-            radius = BLAST_TILES[level - 1] * ts
-            self._effect("blast", [pos], b["colour"], 0.35 + 0.05 * level, radius)
-            self._spark(*pos, (255, 160, 50), ts, 15 * level, 4.0 + level, 0.45)
-            gp.sound.play_vearn("hellfire_impact", *pos, volume=0.7)
-            self._blast(gp, pos, radius, b, heading, hit)
-            if level >= 2:
-                self.zones.append({"x": pos[0], "y": pos[1], "radius": ts * 1.1, "left": 2.0, "tick": 0.6})
-        elif b["kind"] == "frost":
-            self._spark(*pos, (210, 240, 255), ts, 6 + 4 * level, 3.0)
-            if level >= 2:
-                self._effect("ring", [pos], b["colour"], 0.25, ts * 0.7)
-            if hit is not None and self._strike(gp, hit, b, None):
-                self._freeze(hit, level)
-        elif b["kind"] == "shadow":
-            self._spark(*pos, b["colour"], ts, 12 + 6 * level, 3.5, 0.5)
-            self._effect("ring", [pos], b["colour"], 0.3, ts * (0.6 + 0.3 * level))
-            if hit is not None and self._strike(gp, hit, b, heading):
-                self._drain(gp, b)
-        else:
-            self._spark(*pos, b["colour"], ts, 12 * level, 4.0)
-            self._effect("ring", [pos], b["colour"], 0.25, ts * (0.8 + 0.3 * level))
-            if level == 3:                                  # lightning from the sky
-                self._effect("arc", [(pos[0], pos[1] - 6 * ts), pos], b["colour"], 0.35)
-                self._blast(gp, pos, 1.3 * ts, b, heading, hit)
-                if hit is not None:
-                    self._chain(gp, b, hit)
-            elif hit is not None and self._strike(gp, hit, b, heading):
-                self._chain(gp, b, hit)
+                if self._strike(gp, m, b, away if away.length_squared() else heading):
+                    hurt.append(m)
+        return hurt
 
     def _strike(self, gp, m, b, push, damage=None) -> bool:
         """Hurt any creature: monster, villager, elf, boss or animal."""
@@ -304,15 +302,117 @@ class Magic:
             if not near:
                 return
             source = min(near, key=lambda m: math.dist(m.hurt_rect.center, here))
-            self._effect("arc", [here, source.hurt_rect.center], b["colour"], 0.3)
-            self._spark(*source.hurt_rect.center, b["colour"], gp.tile_size, 10, 3.0)
+            self.arcs.append({"pts": [here, source.hurt_rect.center], "left": 0.25})
             self._strike(gp, source, b, None, damage)
+
+    # ── spells placed on the ground ──────────────────────────────────────────
+    def _target_point(self, gp, me, aim):
+        """The mouse point, pulled back to the casting range and to the near side of a wall."""
+        ts = gp.tile_size
+        step = pygame.Vector2(aim) - pygame.Vector2(me)
+        if step.length() > CAST_TILES * ts:
+            step.scale_to_length(CAST_TILES * ts)
+        spot = pygame.Vector2(me)
+        n = max(1, int(step.length() / (ts * 0.2)))
+        for i in range(1, n + 1):
+            probe = pygame.Vector2(me) + step * (i / n)
+            if gp._projectile_colliders(pygame.Rect(int(probe.x) - 1, int(probe.y) - 1, 2, 2)):
+                break
+            spot = probe
+        return [spot.x, spot.y]
+
+    def _frost(self, gp, spot, b) -> None:
+        level = b["level"]
+        self._play(("frost1_spikes", "frost2_cluster", "frost3_crown")[level - 1], *spot, 14)
+
+        def erupt(gp, pos):
+            for m in self._blast(gp, pos, FROST_RADIUS[level - 1] * gp.tile_size, b, pygame.Vector2(0, -1)):
+                if not m.is_dying() and not getattr(m, "is_boss", False):
+                    m.magic_frozen = FREEZE_S[level - 1]
+        self._later(0.14, list(spot), erupt)
+
+    def _storm(self, gp, spot, b) -> None:
+        level, ts = b["level"], gp.tile_size
+        name, fps, when = (("storm1_strike", 14, (0.14,)), ("storm2_fork", 14, (0.14, 0.21)),
+                           ("storm3_tempest", 12, (0.25, 0.5, 0.75, 0.92)))[level - 1]
+        self._play(name, *spot, fps)
+        chained = []                                   # one chain per cast
+        for i, delay in enumerate(when):
+            side = (-0.5, 0.5)[i] * ts if level == 2 else 0.0
+
+            def strike(gp, pos):
+                hurt = self._blast(gp, pos, STORM_RADIUS[level - 1] * gp.tile_size, b, pygame.Vector2(0, 1))
+                if hurt and not chained:
+                    chained.append(True)
+                    self._chain(gp, b, hurt[0])
+            self._later(delay, [spot[0] + side, spot[1]], strike)
+
+    def _light(self, gp, spot, b) -> None:
+        if b["level"] == 1:
+            name, fps, delay, radius = "light1_flash", 14, 0.14, 1.0
+        else:
+            name, fps, delay, radius = "light3_moonrise", 13, 0.46, 2.0
+        self._play(name, *spot, fps)
+        self._later(delay, list(spot),
+                    lambda gp, pos: self._blast(gp, pos, radius * gp.tile_size, b, pygame.Vector2(0, -1)))
+
+    # ── shadow: no damage ────────────────────────────────────────────────────
+    def _shadow(self, gp, level, angle, aim) -> bool:
+        player, ts = gp.player, gp.tile_size
+        feet = _feet(gp)
+        if level == 1:
+            gp._effects["invis"] = max(VEIL_S, gp._effects.get("invis", 0.0))
+            self._play("shadow1_veil", *feet, 12, follow=True)
+        elif level == 2:
+            if player.riding:
+                return False
+            reach = min(STEP_TILES * ts, math.dist(player.aim_origin, aim))
+            before = pygame.Vector2(player.rect.center)
+            player.sweep_move(pygame.Vector2(math.cos(angle), math.sin(angle)) * reach,
+                              gp.world.colliders_for_rect)
+            if before.distance_to(player.rect.center) < ts * 0.5:
+                return False
+            after = _feet(gp)
+            self._play("shadow1_veil", *feet, 20)
+            self._play("shadow1_veil", *after, 20)
+        else:
+            self.decoy = {"x": feet[0], "y": feet[1], "t": 0.0, "w": player.rect.w, "h": player.rect.h}
+        return True
+
+    def lure(self, gp, m, player_rect):
+        """Where monster `m` believes the player is: the decoy, if one is near it."""
+        d = self.decoy
+        if (d is None or getattr(m, "is_boss", False) or getattr(m, "is_villager", False)
+                or math.dist(m.rect.center, (d["x"], d["y"])) > DECOY_TILES * gp.tile_size):
+            return player_rect
+        rect = pygame.Rect(0, 0, d["w"], d["h"])
+        rect.midbottom = (int(d["x"]), int(d["y"] + 2 * gp.tile_size / 16))
+        return rect
+
+    # ── arcane crystals ──────────────────────────────────────────────────────
+    def _tick_orbit(self, gp, dt) -> None:
+        o = self.orbit
+        o["left"] -= dt
+        if o["left"] <= 0:
+            self.orbit = None
+            return
+        ts = gp.tile_size
+        here = pygame.Vector2(gp.player.rect.center)
+        reach = (ORBIT_PX[o["level"] - 1] / 16 + 0.3) * ts
+        o["wait"] = {m: t - dt for m, t in o["wait"].items() if t > dt}
+        for m in _creatures(gp):
+            if m in o["wait"] or m in gp.sheep or getattr(m, "is_villager", False):
+                continue                       # guards against foes only, never bystanders
+            if here.distance_to(m.hurt_rect.center) <= reach and _clear(gp, here, m.hurt_rect.center):
+                o["wait"][m] = ORBIT_REHIT_S
+                b = {"kind": "arcane", "damage": o["damage"], "cast": {"struck": set()}}
+                self._strike(gp, m, b, pygame.Vector2(m.rect.center) - here)
 
     def cast(self, gp, item: str, offhand: bool = False) -> bool:
         spec = SPELLS[item]
-        level, colour, kind, power = spec.level, spec.colour, spec.kind, spec.power
+        level, kind, power = spec.level, spec.kind, spec.power
         player = gp.player
-        if self.cooldown > 0:
+        if self.cooldown > 0 or not player.can_cast():     # never on top of a swing
             return False
         if kind == "heal" and player.hp >= player.max_hp and level == 1:
             _say(gp, "Already at full health")
@@ -327,16 +427,19 @@ class Magic:
         angle = math.atan2(aim[1] - me[1], aim[0] - me[0])
         self._scope = (id(gp.world), gp.current_depth)
         shot = {"struck": set()}                           # one cast hurts each creature once
-        if level > 1:                                      # rune circle under the caster
-            self._effect("rune", [me], colour, 0.45, ts * (0.5 + 0.2 * level))
+        b = {"kind": kind, "damage": power, "cast": shot, "level": level}
 
-        if kind == "heal":
+        if kind == "shadow":
+            if not self._shadow(gp, level, angle, aim):
+                _say(gp, "No room to step")
+                return False
+            gp.sound.play_spell("shadow")
+        elif kind == "heal":
             player.hp = min(player.max_hp, player.hp + power)
-            self._effect("ring", [me], colour, 0.5, ts)
-            self._spark(*me, colour, ts, 14 * level, 2.0, 0.6)
+            for side in ("back", "front"):
+                self._play(f"heal{level}_{side}", *_feet(gp), 14, follow=True)
             if NOVA[level - 1]:
                 tiles, damage = NOVA[level - 1]
-                self._effect("ring", [me], (255, 240, 170), 0.45, tiles * ts)
                 self._blast(gp, me, tiles * ts, {"kind": "heal", "damage": damage, "cast": shot},
                             pygame.Vector2(1, 0))
             if level == 3:
@@ -344,27 +447,25 @@ class Magic:
             gp.sound.play_spell("nature")
         elif kind == "fire":
             for off in ((0.0,) if level < 3 else (-0.28, 0.0, 0.28)):
-                self._shoot(gp, kind, me, angle + off, power, colour, shot, level)
+                self._shoot(gp, kind, me, angle + off, power, shot, level)
             gp.sound.play_vearn("hellfire_orb_launch", *me, volume=0.7)
         elif kind == "frost":
-            count, spread = FROST_SHARDS[level - 1], FROST_SPREAD[level - 1]
-            for i in range(count):
-                off = spread * (i / (count - 1) - 0.5)
-                self._shoot(gp, kind, me, angle + off, power, colour, shot, level,
-                            pierce=2 if level == 3 else 0)
+            self._frost(gp, self._target_point(gp, me, aim), b)
             gp.sound.play_spell("frost")
-        else:
-            prey = [m for m in _creatures(gp) if math.dist(m.hurt_rect.center, aim) <= 3 * ts]
-            target = min(prey, key=lambda m: math.dist(m.hurt_rect.center, aim), default=None)
-            if kind == "storm":
-                self._shoot(gp, kind, me, angle, power, colour, shot, level, target)
-                gp.sound.play_spell("holy")
+        elif kind == "storm":
+            self._storm(gp, self._target_point(gp, me, aim), b)
+            gp.sound.play_spell("holy")
+        elif kind == "light":
+            if level == 2:
+                self._shoot(gp, kind, me, angle, power, shot, level, pierce=3)
             else:
-                for off in ((0.0,) if level < 3 else (-0.5, 0.0, 0.5)):
-                    self._shoot(gp, kind, me, angle + off, power, colour, shot, level,
-                                target if level == 3 else None, pierce=(0, 2, 3)[level - 1])
-                gp.sound.play_spell("shadow")
+                self._light(gp, self._target_point(gp, me, aim), b)
+            gp.sound.play_spell("holy")
+        else:
+            self.orbit = {"level": level, "damage": power, "left": ORBIT_S, "wait": {}}
+            gp.sound.play_spell("enchant")
 
+        player.start_cast(angle)
         player.spend_energy(cost)
         self.cooldown = spec.cooldown
         if offhand:
@@ -373,94 +474,71 @@ class Magic:
             gp._consume_tool_durability(gp._selected_slot)
         return True
 
+    # ── drawing ──────────────────────────────────────────────────────────────
+    def _blit(self, gp, screen, name, index, x, y) -> None:
+        ts = gp.tile_size
+        img = frames(name, ts)[index]
+        ground = ART[name][2]
+        top = y - (img.get_height() // 2 if ground is None else ground * ts // 16)
+        screen.blit(img, (int(x - img.get_width() // 2 - int(gp.camera.offset.x)),
+                          int(top - int(gp.camera.offset.y))))
+
+    def _draw_anims(self, gp, screen, back: bool) -> None:
+        for a in self.anims:
+            if a["name"].endswith("_back") != back:
+                continue
+            x, y = _feet(gp) if a["follow"] else (a["x"], a["y"])
+            self._blit(gp, screen, a["name"], min(ART[a["name"]][1] - 1, int(a["t"] * a["fps"])), x, y)
+
+    def _draw_orbit(self, gp, screen, side: str) -> None:
+        if self.orbit is not None:
+            x, y = gp.player.rect.centerx, gp.player.rect.bottom - gp.tile_size // 2
+            self._blit(gp, screen, f"arcane{self.orbit['level']}_{side}", int(self.time * 12) % 8, x, y)
+
+    def draw_under(self, gp, screen) -> None:
+        """Whatever passes BEHIND the player. Drawn before his sprite."""
+        self._draw_anims(gp, screen, back=True)
+        self._draw_orbit(gp, screen, "back")
+        d = self.decoy
+        if d is not None:                      # rise (0-4), idle (5-12), melt away (13-15)
+            f = d["t"] * 12
+            end = (DECOY_S - d["t"]) * 12
+            index = int(f) if f < 5 else 15 - min(2, int(end)) if end < 3 else 5 + int(f - 5) % 8
+            self._blit(gp, screen, "shadow3_decoy", index, d["x"], d["y"])
+
     def draw_world(self, gp, screen) -> None:
-        """Projectiles, explosions, lightning and ice, drawn in the world (under the HUD)."""
+        """Everything in front of the player (under the HUD)."""
         ox, oy = int(gp.camera.offset.x), int(gp.camera.offset.y)
         ts = gp.tile_size
-        art = _Spells.get(ASSETS_DIR / "boss" / "Vearn" / "Vearn_spells", ts)
 
         for m in _creatures(gp):
             if getattr(m, "magic_frozen", 0) > 0:          # encased in ice
                 r = m.hurt_rect.move(-ox, -oy)
                 ice = pygame.Surface(r.size, pygame.SRCALPHA)
-                pygame.draw.rect(ice, (150, 215, 255, 90), ice.get_rect(), border_radius=ts // 6)
-                pygame.draw.rect(ice, (230, 250, 255, 210), ice.get_rect(), 2, border_radius=ts // 6)
+                ice.fill((150, 215, 255, 90))
+                pygame.draw.rect(ice, (230, 250, 255, 210), ice.get_rect(), max(1, ts // 16))
                 screen.blit(ice, r)
 
-        for z in self.zones:                              # burning ground
-            pos = (z["x"] - ox, z["y"] - oy)
-            flicker = 1 + 0.08 * math.sin(self.time * 18)
-            _glow(screen, pos, z["radius"] * flicker, (110, 40, 0))
-            pygame.draw.circle(screen, (255, 120, 30), pos, z["radius"] * flicker, 2)
-
-        for b in self.bolts:                              # trails grow with the book level
-            pts = [(tx - ox, ty - oy) for tx, ty in b["trail"]] + [(b["x"] - ox, b["y"] - oy)]
-            for i in range(1, len(pts)):                  # thin at the tail, thick at the head
-                width = ts * 0.035 * (1 + b["level"]) * i / len(pts)
-                pygame.draw.line(screen, b["colour"], pts[i - 1], pts[i], max(1, round(width)))
-
-        for x, y, _vx, _vy, left, life, colour, size in self.sparks:
-            d = max(1, int(size * left / life))
-            screen.fill(colour, (int(x) - ox - d // 2, int(y) - oy - d // 2, d, d))
+        self._draw_anims(gp, screen, back=False)
+        self._draw_orbit(gp, screen, "front")
 
         for b in self.bolts:
-            x, y = b["x"] - ox, b["y"] - oy
-            d = pygame.Vector2(b["vx"], b["vy"]).normalize()
-            side = pygame.Vector2(-d.y, d.x)
-            here = pygame.Vector2(x, y)
-            k = 0.8 + 0.25 * (b["level"] - 1)              # bigger projectile each level
-            if b["level"] == 3:
-                _glow(screen, here, ts * 1.1, tuple(c // 4 for c in b["colour"]))
-                for i in range(3):                         # orbiting motes
-                    a = self.time * 12 + i * math.tau / 3
-                    pygame.draw.circle(screen, (255, 255, 255), here + pygame.Vector2(math.cos(a), math.sin(a)) * ts * 0.34, max(1, ts // 20))
-            if b["kind"] == "fire":
-                _glow(screen, here, ts * 0.9, (120, 50, 10))
-                img = _orb_facing(art["orb"][int(self.time * 14) % len(art["orb"])],
-                                  math.atan2(d.y, d.x))
-                img = pygame.transform.scale_by(img, k)
-                screen.blit(img, img.get_rect(center=(int(x), int(y))))
-            elif b["kind"] == "frost":
-                _glow(screen, here, ts * k * 0.45, (30, 70, 120))
-                pts = [here + d * ts * k * 0.35, here + side * ts * k * 0.11,
-                       here - d * ts * k * 0.35, here - side * ts * k * 0.11]
-                pygame.draw.polygon(screen, b["colour"], pts)
-                pygame.draw.line(screen, (255, 255, 255), here - d * ts * k * 0.25, pts[0], 2)
-            elif b["kind"] == "shadow":
-                _glow(screen, here, ts * k * 0.7, (70, 20, 110))
-                pygame.draw.circle(screen, b["colour"], here, ts * k * 0.2)
-                pygame.draw.circle(screen, (15, 6, 25), here, ts * k * 0.12)
-            else:
-                _glow(screen, here, ts * k * 0.8, (100, 90, 30))
-                for _ in range(3 + 2 * b["level"]):         # crackling arms
-                    a = random.uniform(0, math.tau)
-                    end = here + pygame.Vector2(math.cos(a), math.sin(a)) * ts * k * 0.5
-                    _lightning(screen, here, end, b["colour"], ts * 0.12, 2)
-                pygame.draw.circle(screen, (255, 255, 235), here, ts * k * 0.16)
+            name = "light2_crescent" if b["kind"] == "light" else f"fire{b['level']}_fly"
+            index = int(self.time * 14) % ART[name][1]
+            img = frames(name, ts)[index]
+            if b["kind"] == "fire":            # fire art points right: turn it along the flight
+                img = _orb_facing(img, math.atan2(b["vy"], b["vx"]))
+            screen.blit(img, img.get_rect(center=(int(b["x"]) - ox, int(b["y"]) - oy)))
 
-        for fx in self.effects:
-            t = 1 - fx["left"] / fx["life"]                  # 0 -> 1
-            pts = [pygame.Vector2(x - ox, y - oy) for x, y in fx["pts"]]
-            if fx["kind"] == "arc":
-                _lightning(screen, pts[0], pts[1], fx["colour"], ts * 0.3, 4)
-                _lightning(screen, pts[0], pts[1], (255, 255, 255), ts * 0.2, 2)
-                continue
-            r = fx["radius"] * (0.3 + 0.7 * t)
-            if fx["kind"] == "rune":
-                r = fx["radius"]
-                width = 2
-                pygame.draw.circle(screen, fx["colour"], pts[0], r, width)
-                pygame.draw.circle(screen, fx["colour"], pts[0], r * 0.7, 1)
-                star = [pts[0] + pygame.Vector2(r, 0).rotate(t * 180 + i * 144) for i in range(5)]
-                pygame.draw.lines(screen, fx["colour"], True, star, 1)
-                continue
-            if fx["kind"] == "blast":
-                _glow(screen, pts[0], fx["radius"] * 1.3, tuple(int(c * (1 - t) * 0.7) for c in fx["colour"]))
-                img = art["impact"][min(len(art["impact"]) - 1, int(t * len(art["impact"])))]
-                size = int(fx["radius"] * 2)
-                img = pygame.transform.scale(img, (size, size))
-                screen.blit(img, img.get_rect(center=(int(pts[0].x), int(pts[0].y))))
-            pygame.draw.circle(screen, fx["colour"], pts[0], r, max(1, int(5 * (1 - t))))
+        for arc in self.arcs:
+            p, q = (pygame.Vector2(x - ox, y - oy) for x, y in arc["pts"])
+            _lightning(screen, p, q, (255, 216, 90), ts * 0.25, max(2, ts // 8))
+            _lightning(screen, p, q, (255, 255, 235), ts * 0.15, max(1, ts // 16))
+
+
+def _feet(gp) -> tuple:
+    """Where the ground art is anchored under the player."""
+    return (gp.player.rect.centerx, gp.player.rect.bottom - 2 * gp.tile_size // 16)
 
 
 def _creatures(gp) -> list:
@@ -468,7 +546,6 @@ def _creatures(gp) -> list:
     return [m for m in (*gp.monsters, *gp.sheep) if not m.is_dying() and not m.is_dead()]
 
 
-_GLOWS: dict = {}
 _ORB_ROT: dict = {}
 
 
@@ -483,18 +560,6 @@ def _orb_facing(img, heading: float):
     if out is None:
         out = _ORB_ROT[key] = pygame.transform.rotate(img, -steps * 45)
     return out
-
-
-def _glow(screen, pos, radius, colour) -> None:
-    """Soft additive light."""
-    radius = max(2, int(radius))
-    key = (radius, tuple(c // 8 * 8 for c in colour))
-    img = _GLOWS.get(key)
-    if img is None:
-        img = _GLOWS[key] = pygame.Surface((radius * 2, radius * 2))
-        for i in range(8, 0, -1):
-            pygame.draw.circle(img, tuple(c * (9 - i) // 8 for c in key[1]), (radius, radius), radius * i // 8)
-    screen.blit(img, (pos[0] - radius, pos[1] - radius), special_flags=pygame.BLEND_RGB_ADD)
 
 
 def _lightning(screen, a, b, colour, jitter, width) -> None:

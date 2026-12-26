@@ -272,6 +272,9 @@ class Player(LivingEntity):
         # Placing animation — short empty-hand motion played when placing a
         # block in sandbox mode (RMB). Reuses the empty-hand frames but is
         # tracked separately from attacking so the two can't fight over state.
+        self.casting = False          # spell cast: empty-hand motion, no swing until it ends
+        self._cast_t = 0.0
+        self._cast_i = 0
         self.placing = False
         self._place_t = 0.0
         self._place_i = 0
@@ -574,6 +577,8 @@ class Player(LivingEntity):
             return self._death_image()
         if self.attacking:
             return self._active_attack_frames()[self.attack_dir][self._attack_i]
+        if self.casting:
+            return self.empty_attack_frames[self.attack_dir][self._cast_i]
         if self.placing:
             return self.empty_attack_frames[self.attack_dir][self._place_i]
         hurt = hurt_anim.hurt_frame(self.death_frames, self.HURT_FRAMES, self._hurt_start_ms,
@@ -588,7 +593,7 @@ class Player(LivingEntity):
     def _bow_pose_active(self) -> bool:
         """Is the bow pose what is drawn right now? (A swing, placing, a hit flinch, sleeping and
         dying all take priority over it.)"""
-        if self.bow_dir is None or self.sleeping or self.dying or self.attacking or self.placing:
+        if self.bow_dir is None or self.sleeping or self.dying or self.attacking or self.casting or self.placing:
             return False
         return hurt_anim.hurt_frame(self.death_frames, self.HURT_FRAMES, self._hurt_start_ms,
                                     self.HURT_ANIM_S) is None
@@ -627,7 +632,7 @@ class Player(LivingEntity):
         # Flinch (the first death frames, forward and back) -- but not over a swing / placing
         # animation or a bed pose, and a killing blow goes straight to the death animation.
         self._hurt_start_ms = hurt_anim.start(
-            busy=self.hp <= 0 or self.attacking or self.placing or self.sleeping)
+            busy=self.hp <= 0 or self.attacking or self.casting or self.placing or self.sleeping)
         return True
 
     def hit_stun(self, seconds: float = combat.HIT_STUN_PLAYER_S) -> None:
@@ -648,6 +653,7 @@ class Player(LivingEntity):
         self.dying = True
         self._death_t = 0.0
         self.attacking = False
+        self.casting = False
         self.placing = False
         self.stun_t = 0.0
         self._knock_t = 0.0
@@ -759,7 +765,7 @@ class Player(LivingEntity):
         # frames, so it never hits the width-mismatch branch below — but it
         # still needs a direction to anchor against, so treat it like attacking.
         bow_pose = self._bow_pose_active()
-        anchored = self.attacking or self.placing or bow_pose
+        anchored = self.attacking or self.casting or self.placing or bow_pose
         pose_dir = self.bow_dir if bow_pose else self.attack_dir
         base_dir = pose_dir if anchored else self.direction
         normal_w = self.frames[base_dir][0].get_width()
@@ -864,7 +870,7 @@ class Player(LivingEntity):
 
     def start_attack(self):
         # Start an attack if we're not already attacking and the cooldown is finished.
-        if self.attacking or self._attack_cd_t > 0 or self.stun_t > 0:
+        if self.attacking or self.casting or self._attack_cd_t > 0 or self.stun_t > 0:
             return False
         # No energy, no swing (the HUD bar flashes so the player sees why).
         cost = self.ENERGY_ATTACK_COST * (self.ENERGY_SWIM_ATTACK_MULT if self.swimming else 1.0)
@@ -887,6 +893,17 @@ class Player(LivingEntity):
         self.attack_damage_applied = False
         return True
 
+    def can_cast(self) -> bool:
+        """A spell needs a free hand: not mid-swing, mid-cast, placing or stunned."""
+        return not (self.attacking or self.casting or self.placing or self.stun_t > 0)
+
+    def start_cast(self, angle: float) -> None:
+        """Play the empty-hand swing toward `angle`. No hitbox, no lunge."""
+        self.casting = True
+        self.attack_dir = self.direction = combat.facing_from_angle(angle)
+        self._cast_t = 0.0
+        self._cast_i = 0
+
     def start_placing(self):
         """
         Start the short empty-hand placing animation (RMB, sandbox mode).
@@ -894,7 +911,7 @@ class Player(LivingEntity):
         use a weapon swing, so it shouldn't be blocked by the attack
         cooldown, and it shouldn't trigger weapon damage logic either.
         """
-        if self.attacking or self.placing:
+        if self.attacking or self.casting or self.placing:
             return False
         self.placing = True
         self.attack_dir = self.direction  # reuse the same anchor field for sizing
@@ -954,7 +971,7 @@ class Player(LivingEntity):
 
     def ready_to_attack(self) -> bool:
         """Could a swing start right now? (The aim arrow turns red when not.)"""
-        if self.attacking or self._attack_cd_t > 0 or self.stun_t > 0 or self._energy_exhausted:
+        if self.attacking or self.casting or self._attack_cd_t > 0 or self.stun_t > 0 or self._energy_exhausted:
             return False
         cost = self.ENERGY_ATTACK_COST * (self.ENERGY_SWIM_ATTACK_MULT if self.swimming else 1.0)
         return self.energy >= cost
@@ -1151,6 +1168,15 @@ class Player(LivingEntity):
             if self._attack_t >= (self.attack_frame_time * 3):
                 self.attacking = False
                 self._attack_cd_t = self.attack_cooldown
+            self._tick_hunger(dt, moving=False, running=False)
+            return
+
+        # Casting state: stand still for the three empty-hand frames.
+        if self.casting:
+            self._cast_t += dt
+            self._cast_i = min(2, int(self._cast_t // self.attack_frame_time))
+            if self._cast_t >= (self.attack_frame_time * 3):
+                self.casting = False
             self._tick_hunger(dt, moving=False, running=False)
             return
 

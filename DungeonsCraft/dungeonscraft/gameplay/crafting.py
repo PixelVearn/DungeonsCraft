@@ -1179,6 +1179,7 @@ RECIPE_CATEGORY: dict[str, str] = {
     "paper": "building",
     "book": "furniture",
     "fire_tome": "tools", "heal_tome": "tools", "frost_tome": "tools", "storm_tome": "tools", "shadow_tome": "tools",
+    "light_tome": "tools", "arcane_tome": "tools",
     "enchanting_table": "furniture",
     "bookshelf": "furniture",
     # ── Food & kitchen ──

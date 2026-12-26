@@ -128,7 +128,7 @@ class EnchantUI:
         text("ENCHANTING TABLE", panel.centerx, panel.y + 14, GOLD, True)
 
         for i, family in enumerate(magic.FAMILIES):          # family tabs
-            tab = pygame.Rect(panel.centerx - 165 + i * 68, panel.y + 40, 58, 58)
+            tab = pygame.Rect(panel.centerx - (len(magic.FAMILIES) * 68 - 10) // 2 + i * 68, panel.y + 40, 58, 58)
             on = family == self.family
             box(tab, (90, 63, 40) if on or tab.collidepoint(mouse) else (60, 42, 29),
                 GOLD if on else (20, 12, 8))
@@ -156,8 +156,8 @@ class EnchantUI:
                     lines[-1] = trial
             for row, line in enumerate(lines[:2]):
                 text(line, card.centerx, card.y + 82 + row * 16, colour, True)
-            power = "Heal" if spec.kind == "heal" else "Damage"
-            text(f"{power} {spec.power}   Energy {spec.energy:g}", card.centerx, card.y + 118, DIM, True)
+            power = "" if spec.kind == "shadow" else f"{'Heal' if spec.kind == 'heal' else 'Damage'} {spec.power}   "
+            text(f"{power}Energy {spec.energy:g}", card.centerx, card.y + 118, DIM, True)
             text(f"{spec.uses} casts", card.centerx, card.y + 136, DIM, True)
             self._hits.append((card, lambda lv=n: setattr(self, "level", lv)))
 

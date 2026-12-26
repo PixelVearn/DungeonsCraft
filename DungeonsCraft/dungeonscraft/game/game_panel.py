@@ -1285,6 +1285,7 @@ class GamePanel(NetherfallMixin):
             self.player._knock_t = 0.0
             self.player._knock_vel.update(0, 0)
             self.player.attacking = False
+            self.player.casting = False
             self.player._attack_t = 0.0
             self.player._attack_cd_t = 0.0
         # Bed respawn point, if one's been set (see _interact_bed) —
@@ -1522,6 +1523,7 @@ class GamePanel(NetherfallMixin):
             self.player._knock_t = 0.0
             self.player._knock_vel.update(0, 0)
             self.player.attacking = False
+            self.player.casting = False
             self.player._attack_t = 0.0
             self.player._attack_cd_t = 0.0
 
@@ -11957,7 +11959,7 @@ class GamePanel(NetherfallMixin):
         if b["release_t"] > 0.0:                         # the "string let go" frame runs out
             b["release_t"] -= dt
 
-        if b["drawing"] and (p.attacking or self._arrow_count() <= 0):
+        if b["drawing"] and (p.attacking or p.casting or self._arrow_count() <= 0):
             self._bow_cancel()                            # ran out of arrows while drawing
 
         aim = self._player_aim_angle()
@@ -11965,7 +11967,7 @@ class GamePanel(NetherfallMixin):
             if b["release_t"] <= 0.0:
                 # Bow in hand but not drawn: the "ready" pose (bow idle / bowwalk_ready_* when moving).
                 self._bow_set_pose(aim, 0, slow=False)
-            if pressed and b["cd"] <= 0.0 and b["release_t"] <= 0.0 and not p.attacking and not p.placing:
+            if pressed and b["cd"] <= 0.0 and b["release_t"] <= 0.0 and not p.attacking and not p.casting and not p.placing:
                 if self._arrow_count() > 0:
                     b["drawing"] = True
                     b["t"] = 0.0
@@ -12443,8 +12445,8 @@ class GamePanel(NetherfallMixin):
         lift = standing_top - (cart_rect.top - self._RIDER_RISE * s)
         front_y = cart_rect.top + self._CART_FRONT_WALL_ROW.get(frame, 5) * s
         pos = (int(px - off.x), int(py - off.y) - lift)
-        if p.attacking or p.placing or p._bow_pose_active():
-            facing = p.attack_dir if (p.attacking or p.placing) else (p.bow_dir or p.direction)
+        if p.attacking or p.casting or p.placing or p._bow_pose_active():
+            facing = p.attack_dir if (p.attacking or p.casting or p.placing) else (p.bow_dir or p.direction)
             if facing in ("left", "right"):
                 # side poses sit a little lower than the idle one: keep the whole face (eyes!) above
                 # the line that hides his body, and hide only what is below the chin
@@ -12452,7 +12454,7 @@ class GamePanel(NetherfallMixin):
         old = self.screen.get_clip()
         wall_clip = pygame.Rect(-20000, -20000, 40000, 20000 + front_y).clip(old)
         parts = None
-        if p.attacking or p.placing or p._bow_pose_active():
+        if p.attacking or p.casting or p.placing or p._bow_pose_active():
             parts = self._rider_pose_parts(pimg, px, py, front_y - pos[1])
         if parts is None:
             self.screen.set_clip(wall_clip)                        # idle: all of him sits behind the wall
@@ -13511,7 +13513,7 @@ class GamePanel(NetherfallMixin):
                     other_rects = (list(_pool_rects) if _k is None
                                    else _pool_rects[:_k] + _pool_rects[_k + 1:])
                     other_rects.append(self.player.rect)
-                    m.update(dt, self.player.rect, self.world.colliders_for_rect,
+                    m.update(dt, self.magic.lure(self, m, self.player.rect), self.world.colliders_for_rect,
                              self.world.w, self.world.h, self.world.is_wall_tile,
                              other_monster_rects=other_rects,
                              reachable_check=self.world.same_component,
@@ -14103,6 +14105,7 @@ class GamePanel(NetherfallMixin):
         self._nf_draw_air_fx()          # Vearn's orbs, pillars, shockwave
         self._draw_minecarts()
         self._draw_animal_leads()
+        self.magic.draw_under(self, self.screen)
         self._draw_player_sprite()
         self._draw_projectiles()
         self.magic.draw_world(self, self.screen)
