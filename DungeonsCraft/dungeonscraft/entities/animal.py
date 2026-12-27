@@ -3,6 +3,7 @@ import random as _random
 
 import pygame
 
+from dungeonscraft.gameplay import frost_fx
 from dungeonscraft.core import combat
 from dungeonscraft.core.image_loader import load_frames
 from dungeonscraft.entities.entity import LivingEntity, hitbox_size
@@ -506,6 +507,9 @@ class Animal(LivingEntity):
                 img = img.copy()
                 img.set_alpha(max(0, int(255 * (1.0 - fade))))
             shadow_alpha = max(0, int(shadow_alpha * (1.0 - fade)))
+
+        if getattr(self, "magic_frozen", 0) > 0 and not self.dying:     # Frost Tome
+            img = frost_fx.iced(img, self.tile_size)
 
         if self.swimming and not self.dying:
             swim.draw_swimmer(screen, img, x, y, self, int(camera_offset.x), int(camera_offset.y))

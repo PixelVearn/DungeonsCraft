@@ -523,14 +523,6 @@ class Magic:
         ox, oy = int(gp.camera.offset.x), int(gp.camera.offset.y)
         ts = gp.tile_size
 
-        for m in _creatures(gp):
-            if getattr(m, "magic_frozen", 0) > 0:          # encased in ice
-                r = m.hurt_rect.move(-ox, -oy)
-                ice = pygame.Surface(r.size, pygame.SRCALPHA)
-                ice.fill((150, 215, 255, 90))
-                pygame.draw.rect(ice, (230, 250, 255, 210), ice.get_rect(), max(1, ts // 16))
-                screen.blit(ice, r)
-
         self._draw_anims(gp, screen, back=False)
         self._draw_orbit(gp, screen, "front")
 
