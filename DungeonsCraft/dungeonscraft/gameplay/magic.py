@@ -9,6 +9,7 @@ from collections import Counter, namedtuple
 import pygame
 
 from dungeonscraft.entities.monster import PLAYER as PLAYER_TARGET
+from dungeonscraft.core import combat
 from dungeonscraft.paths import ASSETS_DIR
 
 # Seven spell families, each with book levels I-III. Casting spends the same energy bar as
@@ -91,7 +92,14 @@ ART = {
     "light3_moonrise": ("light", 16, 54),
     **{f"arcane{n}_{side}": ("arcane", 8, None) for n in (1, 2, 3) for side in ("back", "front")},
 }
+# Veil and decoy show the player's shape, so they have a set per facing ("down" has no suffix).
+FACING_ART = ("shadow1_veil", "shadow3_decoy")
+ART.update({f"{n}_{d}": ART[n] for n in FACING_ART for d in ("up", "left", "right")})
 _FRAMES: dict = {}
+
+
+def facing_art(name: str, direction: str) -> str:
+    return name if direction == "down" else f"{name}_{direction}"
 
 
 def frames(name: str, tile_size: int) -> list:
@@ -360,6 +368,7 @@ class Magic:
     def _shadow(self, gp, level, angle, aim) -> bool:
         player, ts = gp.player, gp.tile_size
         feet = _feet(gp)
+        facing = combat.facing_from_angle(angle)     # the way this cast turns the player
         if level == 1:
             gp._effects["invis"] = max(VEIL_S, gp._effects.get("invis", 0.0))
             self._play("shadow1_veil", *feet, 12, follow=True)
@@ -373,10 +382,10 @@ class Magic:
             if before.distance_to(player.rect.center) < ts * 0.5:
                 return False
             after = _feet(gp)
-            self._play("shadow1_veil", *feet, 20)
-            self._play("shadow1_veil", *after, 20)
+            self._play(facing_art("shadow1_veil", facing), *feet, 20)
+            self._play(facing_art("shadow1_veil", facing), *after, 20)
         else:
-            self.decoy = {"x": feet[0], "y": feet[1], "t": 0.0, "w": player.rect.w, "h": player.rect.h}
+            self.decoy = {"x": feet[0], "y": feet[1], "t": 0.0, "facing": facing, "w": player.rect.w, "h": player.rect.h}
         return True
 
     def lure(self, gp, m, player_rect):
@@ -488,7 +497,10 @@ class Magic:
             if a["name"].endswith("_back") != back:
                 continue
             x, y = _feet(gp) if a["follow"] else (a["x"], a["y"])
-            self._blit(gp, screen, a["name"], min(ART[a["name"]][1] - 1, int(a["t"] * a["fps"])), x, y)
+            name = a["name"]
+            if a["follow"] and name in FACING_ART:     # the veil turns as you walk
+                name = facing_art(name, gp.player.direction)
+            self._blit(gp, screen, name, min(ART[a["name"]][1] - 1, int(a["t"] * a["fps"])), x, y)
 
     def _draw_orbit(self, gp, screen, side: str) -> None:
         if self.orbit is not None:
@@ -504,7 +516,7 @@ class Magic:
             f = d["t"] * 12
             end = (DECOY_S - d["t"]) * 12
             index = int(f) if f < 5 else 15 - min(2, int(end)) if end < 3 else 5 + int(f - 5) % 8
-            self._blit(gp, screen, "shadow3_decoy", index, d["x"], d["y"])
+            self._blit(gp, screen, facing_art("shadow3_decoy", d["facing"]), index, d["x"], d["y"])
 
     def draw_world(self, gp, screen) -> None:
         """Everything in front of the player (under the HUD)."""
